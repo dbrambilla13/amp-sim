@@ -271,7 +271,7 @@ CPU non cambia in modo misurabile: 23 s di audio in 2,8 s.
 ```
 amp-core/    il modello: nessuna dipendenza da plugin o scheda audio
 amp-cli/     elabora WAV offline: test d'ascolto, misure, confronto con ngspice
-amp-plugin/  nih-plug: parametri dell'host → Controls, CLAP (VST3 opzionale)
+amp-plugin/  nih-plug: parametri dell'host → Controls; si consegna il VST3
 xtask/       bundle del plugin: cargo xtask bundle amp-plugin --release
 ```
 
@@ -294,18 +294,40 @@ Allure Pack (stile AC30 G12, Fender Deluxe P12N, 4x12 Greenback) e ne verifica
 l'hash. Restano fuori da git perché la licenza non ne permette la ridistribuzione:
 dettagli in `irs/README.md`.
 
+## Plugin per Mac
+
+`.github/workflows/macos.yml`, a ogni PR e a ogni push su `main`:
+
+1. compila il VST3 universale (Intel e Apple Silicon) con
+   `cargo xtask bundle-universal amp-plugin --release --features vst3`;
+2. lo firma ad hoc (`codesign --sign -`), perché Apple Silicon rifiuta il codice
+   non firmato;
+3. lo controlla con il validatore ufficiale di Steinberg (VST3 SDK, tag fissato
+   nel workflow): 47 test, tutti passati anche su Linux;
+4. lo carica come artifact `Amp-Sim-VST3-macOS`, zippato con `ditto` per non
+   perdere permessi e firma.
+
+Non è firmato con un certificato Apple né notarizzato: chi lo installa toglie la
+quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
+
 ## Licenze
 
-- **CLAP**: nessun vincolo, è il formato di default.
-- **VST3**: i binding usati da nih-plug sono GPLv3. Una build VST3 (feature
-  `vst3`) va distribuita rispettando la GPLv3. Per uso personale non conta.
+- **VST3**: è l'unico formato che si consegna (scelta dell'utente: Reaper su
+  Mac). I binding usati da nih-plug sono GPLv3: una build VST3 (feature `vst3`)
+  va distribuita rispettando la GPLv3. Per uso personale non conta.
+- **CLAP**: resta nel codice e nella CI, ma non si consegna. Il plugin passa
+  `clap-validator` 0.4.1 tranne due test sullo stato (`state-invalid-random` e
+  `state-reproducibility-*`). Sono limiti di nih-plug alla revisione fissata:
+  dopo il caricamento non chiede all'host di rileggere i parametri, e uno stato
+  corrotto lo fa allocare troppa memoria. Un progetto Reaper salvato dal plugin
+  non li incontra.
 - **AU** (Logic, GarageBand): non supportato direttamente; si può aggiungere con
   `clap-wrapper` in un secondo momento.
 - La licenza del progetto è ancora da scegliere.
 
 ## Piano
 
-1. ✅ Workspace, interfaccia `Amp`/`Controls`, CLI, plugin CLAP, CI.
+1. ✅ Workspace, interfaccia `Amp`/`Controls`, CLI, plugin, CI; VST3 per Mac.
 2. ✅ Sovracampionamento (4×, filtri a latenza minima) e convoluzione IR nella CLI.
 3. ✅ Stadio a triodo con corrente di griglia e bias shift, validato con ngspice;
    DI vere e chitarra sintetica per l'ascolto.
@@ -317,3 +339,5 @@ dettagli in `irs/README.md`.
 8. Calibrazione dei tre archetipi all'ascolto (tutto a ore 12 = tipico) e
    misura del costo di CPU.
 9. Interfaccia grafica del plugin (facoltativa).
+10. App standalone per Mac, semplicissima: scheda audio in ingresso e in uscita,
+    i controlli, l'IR della cassa.

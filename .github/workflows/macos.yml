@@ -1,0 +1,47 @@
+name: macOS VST3
+
+# Builds the VST3 for Intel and Apple Silicon Macs, checks it with Steinberg's validator and
+# uploads it as a downloadable artifact. Install steps: docs/MAC.md.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  VST3_SDK_TAG: v3.8.1_build_84
+
+jobs:
+  vst3:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the universal VST3
+        run: cargo xtask bundle-universal amp-plugin --release --features vst3
+      - name: Ad-hoc signature (Apple Silicon refuses unsigned code)
+        run: codesign --force --deep --sign - "target/bundled/Amp Sim.vst3"
+      - name: Build Steinberg's VST3 validator
+        run: |
+          git clone -q --depth 1 --branch "$VST3_SDK_TAG" --recursive --shallow-submodules \
+            https://github.com/steinbergmedia/vst3sdk.git "$RUNNER_TEMP/vst3sdk"
+          cmake -S "$RUNNER_TEMP/vst3sdk" -B "$RUNNER_TEMP/vst3sdk/build" -DCMAKE_BUILD_TYPE=Release \
+            -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF \
+            -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF -DSMTG_RUN_VST_VALIDATOR=OFF
+          cmake --build "$RUNNER_TEMP/vst3sdk/build" --config Release --target validator -j 4
+      - name: Validate the VST3
+        run: |
+          validator=$(find "$RUNNER_TEMP/vst3sdk/build" -name validator -type f -perm -u+x | head -1)
+          "$validator" "target/bundled/Amp Sim.vst3"
+      - name: Zip, keeping the bundle's permissions and signature
+        run: ditto -c -k --keepParent "target/bundled/Amp Sim.vst3" "Amp-Sim-VST3-macOS.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Amp-Sim-VST3-macOS
+          path: Amp-Sim-VST3-macOS.zip
+          retention-days: 30

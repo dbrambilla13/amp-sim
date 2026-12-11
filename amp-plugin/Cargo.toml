@@ -1,6 +1,6 @@
 [package]
 name = "amp-plugin"
-description = "amp-core as a CLAP plugin (VST3 with the `vst3` feature)."
+description = "amp-core as a VST3 plugin (`vst3` feature); the CLAP build is kept for automated validation."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
