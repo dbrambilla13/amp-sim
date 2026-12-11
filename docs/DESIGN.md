@@ -27,7 +27,7 @@ sono marchi registrati e restano solo come riferimento tecnico.
 
 | Nome | Riferimento | Preamplificatore | Tone stack | Finale | Dove satura |
 | --- | --- | --- | --- | --- | --- |
-| British Chime | Vox AC30 Top Boost | ECC83, canale Top Boost | Top Boost (treble, bass) | 4× EL84 in classe AB polarizzati di catodo, senza controreazione globale | soprattutto nel finale; comprime presto |
+| British Chime | Vox AC30 Top Boost | ECC83, canale Top Boost | valori Top Boost nella forma FMV degli AC30 successivi | 4× EL84 in classe AB polarizzati di catodo, senza controreazione globale | soprattutto nel finale; comprime presto |
 | American Clean | Fender Twin Reverb (blackface) | 12AX7, canale Vibrato | FMV con valori Fender: medi bassi | 4× 6L6 con controreazione | quasi solo a volume alto; resta pulito a lungo |
 | British Crunch | Marshall Plexi (1959 Super Lead) | due triodi 12AX7 in cascata (canali uniti), cathode follower | FMV con valori Marshall dopo il cathode follower: medi alti | 4× EL34 con controreazione e presence | nel preamplificatore e, a master alto, nel finale |
 
@@ -41,7 +41,7 @@ nuova configurazione.
 | --- | --- | --- |
 | Style | archetipo | |
 | Gain | saturazione del preamplificatore | |
-| Bass, Mid, Treble | tone stack dell'archetipo | il Top Boost non ha Mid: lo aggiungiamo come controllo dei medi nello stesso stadio |
+| Bass, Mid, Treble | tone stack dell'archetipo | il Top Boost non ha Mid: al posto della 10k fissa c'è un potenziometro lineare da 20k, che a ore 12 vale 10k |
 | Presence | alti nel finale | sul British Chime sostituisce il Cut, invertito; sul Twin (che non ha Presence) agisce sulla controreazione come sugli altri |
 | Master | quanto si spinge il finale | il Plexi non ha master: a 10 si comporta come il Plexi a volume pieno |
 | Output | livello d'uscita | non cambia il suono |
@@ -153,8 +153,8 @@ Dempwolf come sorgenti B). Placca massima / minima:
 Il test `matches_ngspice` confronta questi valori.
 
 **Preamplificatore provvisorio**: due stadi in cascata con il Gain in mezzo
-(curva logaritmica). Per ora è uguale per i tre archetipi: tra i render cambia
-solo l'IR. Tone stack, finale e sag arrivano con i passi successivi.
+(curva logaritmica) e il tone stack dell'archetipo (sezione seguente). Cathode
+follower, finale e sag arrivano con i passi successivi.
 
 **Livelli**: un campione di 1,0 è 1 V all'ingresso dell'amplificatore
 (`FULL_SCALE_VOLTS`). Un pickup single coil dà picchi intorno a 0,5 V, un
@@ -163,6 +163,46 @@ saturazione dipende dal livello vero.
 
 **CPU**: 23 s di audio con due stadi a 4× si elaborano in 2,8 s, circa 8 volte
 più veloce del tempo reale su un core.
+
+## Tone stack
+
+`amp-core/src/tonestack.rs`: i tre archetipi usano la topologia FMV (treble,
+middle, bass), ciascuno con i suoi valori. Il circuito è risolto per nodi:
+condensatori trapezoidali, cioè la trasformata bilineare del circuito analogico.
+La matrice dipende solo dalle manopole: la sua inversa si ricalcola quando una
+manopola si muove (al massimo ogni 16 campioni interni) e ogni campione costa un
+prodotto matrice-vettore 6×6. Lo stato dei condensatori resta, quindi girare una
+manopola non fa click. Gira alla frequenza sovracampionata: niente
+deformazione della bilineare in banda audio.
+
+| | American Clean | British Crunch | British Chime |
+| --- | --- | --- | --- |
+| Riferimento | Twin Reverb AB763 | 1959 Super Lead | AC30 Top Boost |
+| Slope | 100k | 33k | 100k |
+| Treble | 250 pF, 250k log | 470 pF, 220k lin | 50 pF, 1M lin |
+| Bass | 100 nF, 250k log | 22 nF, 1M log | 22 nF, 1M log |
+| Mid | 47 nF, 10k log | 22 nF, 25k log | 22 nF, 20k lin |
+| Pilotato da | placca del primo triodo (38k) | cathode follower (1k, ideale per ora) | cathode follower (1k, ideale per ora) |
+| Posizione | tra i due stadi | dopo i due stadi | dopo i due stadi |
+
+Curva log: 10% della resistenza a ore 12. Carico: 1M per tutti.
+
+La posizione conta quanto i valori. Sull'American Clean la perdita del tone
+stack (da −20 a −32 dB a ore 12, secondo la frequenza) sta prima del secondo stadio, quindi resta pulito
+anche a Gain alto, come il Twin. Sui due British l'equalizzazione arriva dopo la
+saturazione. Finché non c'è il finale, uno stack che chiude la catena è
+normalizzato a 0 dB a 500 Hz con le manopole a ore 12, così i livelli restano
+confrontabili.
+
+Il Top Boost originale degli anni '60 ha una topologia un po' diversa. Usiamo la
+forma FMV degli AC30 successivi con i valori Top Boost: è lo stile che conta, non
+la copia.
+
+Validazione: `spice/tone_stacks.cir` calcola con ngspice la risposta dei tre stack
+in due posizioni delle manopole a 100 Hz, 300 Hz, 1 kHz, 3 kHz e 8 kHz. Il test
+`matches_ngspice` confronta la risposta analogica entro 0,01 dB. Un secondo test
+verifica che lo stack digitale segua quello analogico entro 0,05 dB. Il costo di
+CPU non cambia in modo misurabile: 23 s di audio in 2,8 s.
 
 ## Ingressi di prova
 
@@ -219,7 +259,7 @@ dettagli in `irs/README.md`.
 2. ✅ Sovracampionamento (4×, filtri a latenza minima) e convoluzione IR nella CLI.
 3. ✅ Stadio a triodo con corrente di griglia e bias shift, validato con ngspice;
    DI vere e chitarra sintetica per l'ascolto.
-4. Tone stack FMV (valori Fender e Marshall) e Top Boost, con la mappatura dei
+4. ✅ Tone stack FMV (valori Fender e Marshall) e Top Boost, con la mappatura dei
    controlli comuni.
 5. Cathode follower e catena del preamplificatore per i tre archetipi.
 6. Inverter di fase, finale push-pull, controreazione e presence.
