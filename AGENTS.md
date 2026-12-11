@@ -13,5 +13,8 @@ no cabinet or reverb) and the build order. Update it in the same change when a d
 - Cabinet IRs never enter git (`irs/` is ignored); note source and licence in `irs/README.md`.
 - Docs for the musician are in Italian; code, comments and commit messages in English.
 
+Pull requests: the session that opens one follows it to green CI, then reviews, fixes, squash-merges
+and deletes the branch under the rules in `docs/AUTOMATION.md`.
+
 Checks before every push: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace`. CI runs the same on every PR.
