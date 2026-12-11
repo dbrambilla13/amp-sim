@@ -1,4 +1,7 @@
-use crate::{Controls, Factor, Oversampler, Smoothed, StageValues, TriodeStage};
+use crate::{
+    Archetype, Controls, Factor, Oversampler, Smoothed, StageValues, ToneStack, ToneStackValues,
+    TriodeStage,
+};
 
 const SMOOTHING_MS: f32 = 20.0;
 /// Longest slice the oversampler handles at once; longer blocks are split.
@@ -8,6 +11,11 @@ const MAX_CHUNK: usize = 256;
 pub const FULL_SCALE_VOLTS: f64 = 1.0;
 /// Plate swing that maps to a sample of 1.0 on the way out, until the power amp exists.
 const OUTPUT_REF_VOLTS: f64 = 250.0;
+/// The tone stack follows its smoothed knobs every this many internal samples.
+const KNOB_UPDATE_EVERY: u32 = 16;
+/// Frequency at which a stack that ends the chain is normalised to unity (knobs at noon), so the
+/// three archetypes come out at similar levels until the power amp sets the level.
+const TRIM_HZ: f64 = 500.0;
 /// High-pass on the output, to remove the DC that bias shift leaves behind.
 const DC_BLOCK_HZ: f64 = 5.0;
 
@@ -19,8 +27,9 @@ const FIRST_STAGE: StageValues = StageValues {
 
 /// The whole amplifier: one instance per mono signal.
 ///
-/// Today: two cascaded 12AX7 stages with the Gain pot between them, the same for every
-/// archetype, then the output level. Tone stacks, the power amp and the supply come next
+/// Today: two cascaded 12AX7 stages with the Gain pot between them and the archetype's tone
+/// stack: between the stages on the American Clean (as on the Twin, so the stack's loss keeps it
+/// clean), after them on the British archetypes (driven by a cathode follower there). Tone stacks, the power amp and the supply come next
 /// (`docs/DESIGN.md`, plan); each is added behind this same interface, so the CLI and the plugin
 /// do not change. The nonlinear stages run at the oversampled rate.
 pub struct Amp {
@@ -30,6 +39,12 @@ pub struct Amp {
     v1: TriodeStage,
     v2: TriodeStage,
     gain: Smoothed,
+    stack: ToneStack,
+    /// Stack between the two stages (true) or after them.
+    stack_first: bool,
+    stack_trim: f64,
+    knobs: [Smoothed; 3],
+    knob_clock: u32,
     dc_block: DcBlock,
     output_gain: Smoothed,
 }
@@ -44,9 +59,19 @@ impl Amp {
             v1: TriodeStage::new(FIRST_STAGE, sample_rate as f64 * 4.0),
             v2: TriodeStage::new(StageValues::ECC83_PREAMP, sample_rate as f64 * 4.0),
             gain: Smoothed::new(gain_taper(controls.gain), SMOOTHING_MS, sample_rate * 4.0),
+            stack: ToneStack::new(
+                ToneStackValues::for_archetype(controls.archetype),
+                sample_rate as f64 * 4.0,
+            ),
+            stack_first: false,
+            stack_trim: 1.0,
+            knobs: [controls.bass, controls.mid, controls.treble]
+                .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
+            knob_clock: 0,
             dc_block: DcBlock::default(),
             output_gain: Smoothed::new(db_to_gain(controls.output_db), SMOOTHING_MS, sample_rate),
         };
+        amp.configure_archetype(controls.archetype);
         amp.set_sample_rate(sample_rate);
         amp
     }
@@ -87,7 +112,23 @@ impl Amp {
         self.v1.set_sample_rate(rate as f64);
         self.v2.set_sample_rate(rate as f64);
         self.gain.set_time(SMOOTHING_MS, rate);
+        self.stack.set_sample_rate(rate as f64);
+        for knob in &mut self.knobs {
+            knob.set_time(SMOOTHING_MS, rate);
+        }
         self.dc_block.set(DC_BLOCK_HZ, self.sample_rate as f64);
+    }
+
+    /// Real-time safe. Clears the tone stack's state: a style change is not glitch-free.
+    fn configure_archetype(&mut self, archetype: Archetype) {
+        let values = ToneStackValues::for_archetype(archetype);
+        self.stack.set_values(values);
+        self.stack_first = archetype == Archetype::AmericanClean;
+        self.stack_trim = if self.stack_first {
+            1.0
+        } else {
+            1.0 / values.analog_response(0.5, 0.5, 0.5, TRIM_HZ).0
+        };
     }
 
     pub fn controls(&self) -> Controls {
@@ -97,7 +138,17 @@ impl Amp {
     /// Takes effect smoothly over the next few milliseconds. Real-time safe.
     pub fn set_controls(&mut self, controls: Controls) {
         let controls = controls.clamped();
+        if controls.archetype != self.controls.archetype {
+            self.configure_archetype(controls.archetype);
+        }
         self.controls = controls;
+        for (knob, target) in
+            self.knobs
+                .iter_mut()
+                .zip([controls.bass, controls.mid, controls.treble])
+        {
+            knob.set_target(target);
+        }
         self.gain.set_target(gain_taper(controls.gain));
         self.output_gain.set_target(db_to_gain(controls.output_db));
     }
@@ -108,6 +159,12 @@ impl Amp {
         self.v1.reset();
         self.v2.reset();
         self.gain.snap();
+        for knob in &mut self.knobs {
+            knob.snap();
+        }
+        let [bass, mid, treble] = self.knobs.map(|k| k.target() as f64);
+        self.stack.set_knobs(bass, mid, treble);
+        self.stack.reset();
         self.dc_block.reset();
         self.output_gain.snap();
     }
@@ -119,14 +176,31 @@ impl Amp {
             v1,
             v2,
             gain,
+            stack,
+            stack_first,
+            stack_trim,
+            knobs,
+            knob_clock,
             ..
         } = self;
+        let (stack_first, stack_trim) = (*stack_first, *stack_trim);
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
-                let vin = *sample as f64 * FULL_SCALE_VOLTS;
-                let a = v1.process(vin);
-                let b = v2.process(a * gain.next_value() as f64);
-                *sample = (b / OUTPUT_REF_VOLTS) as f32;
+                let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
+                *knob_clock += 1;
+                if *knob_clock >= KNOB_UPDATE_EVERY {
+                    *knob_clock = 0;
+                    stack.set_knobs(bass, mid, treble);
+                }
+                let mut x = v1.process(*sample as f64 * FULL_SCALE_VOLTS);
+                if stack_first {
+                    x = stack.process(x);
+                }
+                x = v2.process(x * gain.next_value() as f64);
+                if !stack_first {
+                    x = stack.process(x) * stack_trim;
+                }
+                *sample = (x / OUTPUT_REF_VOLTS) as f32;
             }
         });
         for sample in block {
@@ -202,23 +276,120 @@ mod tests {
         assert!(block.iter().all(|&s| s.abs() < 1e-6), "{:?}", &block[..8]);
     }
 
+    fn render(controls: Controls, input: f32) -> Vec<f32> {
+        let mut amp = Amp::new(48_000.0);
+        amp.set_controls(controls);
+        amp.reset();
+        let mut x = sine(220.0, input, 0.5, 48_000.0);
+        amp.process(&mut x);
+        x.split_off(12_000)
+    }
+
+    /// Harmonics 2–6 over the fundamental of a 220 Hz tone.
+    fn thd(x: &[f32]) -> f32 {
+        let n = x.len() as f32;
+        let level = |f: f32| {
+            let c = 2.0 * (TAU * f / 48_000.0).cos();
+            let (mut s1, mut s2) = (0.0f32, 0.0f32);
+            for (i, &v) in x.iter().enumerate() {
+                let w = 0.5 - 0.5 * (TAU * i as f32 / n).cos();
+                let s0 = v * w + c * s1 - s2;
+                s2 = s1;
+                s1 = s0;
+            }
+            (s1 * s1 + s2 * s2 - c * s1 * s2).sqrt()
+        };
+        let h: Vec<f32> = (1..=6).map(|k| level(220.0 * k as f32)).collect();
+        (h[1..].iter().map(|v| v * v).sum::<f32>()).sqrt() / h[0]
+    }
+
     #[test]
     fn gain_knob_raises_the_level_and_saturates() {
-        let render = |gain: f32| {
-            let mut amp = Amp::new(48_000.0);
-            amp.set_controls(Controls {
-                gain,
+        for archetype in [Archetype::BritishCrunch, Archetype::BritishChime] {
+            let level = |gain: f32| {
+                let controls = Controls {
+                    archetype,
+                    gain,
+                    ..Controls::default()
+                };
+                rms(&render(controls, 0.3))
+            };
+            let (low, mid, high) = (level(0.1), level(0.5), level(1.0));
+            assert!(low < mid && mid < high, "{archetype:?}: {low} {mid} {high}");
+            // Saturation: ten times the drive (40 dB on the pot) gives far less than 40 dB more.
+            assert!(
+                20.0 * (high / mid).log10() < 15.0,
+                "{archetype:?}: {mid} {high}"
+            );
+        }
+    }
+
+    #[test]
+    fn american_clean_stays_cleaner_than_british_crunch() {
+        // The Twin's tone stack sits between the stages and its loss keeps the second one clean.
+        let at = |archetype| {
+            let controls = Controls {
+                archetype,
+                gain: 0.7,
                 ..Controls::default()
-            });
+            };
+            thd(&render(controls, 0.3))
+        };
+        let (clean, crunch) = (at(Archetype::AmericanClean), at(Archetype::BritishCrunch));
+        assert!(clean * 3.0 < crunch, "clean {clean}, crunch {crunch}");
+    }
+
+    #[test]
+    fn tone_knobs_shape_every_archetype() {
+        for archetype in Archetype::ALL {
+            let band = |bass: f32, treble: f32, hz: f32| {
+                let controls = Controls {
+                    archetype,
+                    gain: 0.2,
+                    bass,
+                    treble,
+                    ..Controls::default()
+                };
+                let mut amp = Amp::new(48_000.0);
+                amp.set_controls(controls);
+                amp.reset();
+                let mut x = sine(hz, 0.02, 0.5, 48_000.0);
+                amp.process(&mut x);
+                rms(&x[12_000..])
+            };
+            assert!(
+                band(1.0, 0.5, 100.0) > 2.0 * band(0.0, 0.5, 100.0),
+                "{archetype:?} bass"
+            );
+            assert!(
+                band(0.5, 1.0, 4_000.0) > 2.0 * band(0.5, 0.0, 4_000.0),
+                "{archetype:?} treble"
+            );
+        }
+    }
+
+    #[test]
+    fn archetypes_sound_different() {
+        let level = |archetype, hz| {
+            let controls = Controls {
+                archetype,
+                gain: 0.2,
+                ..Controls::default()
+            };
+            let mut amp = Amp::new(48_000.0);
+            amp.set_controls(controls);
             amp.reset();
-            let mut x = sine(220.0, 0.3, 0.5, 48_000.0);
+            let mut x = sine(hz, 0.02, 0.5, 48_000.0);
             amp.process(&mut x);
             rms(&x[12_000..])
         };
-        let (low, mid, high) = (render(0.1), render(0.5), render(1.0));
-        assert!(low < mid && mid < high, "{low} {mid} {high}");
-        // Saturation: ten times the drive (40 dB on the pot) gives far less than 40 dB more.
-        assert!(20.0 * (high / mid).log10() < 15.0, "{mid} {high}");
+        // Treble over mids: the Chime's 50 pF treble cap and 1M pot make it the brightest.
+        let tilt = |a| level(a, 4_000.0) / level(a, 1_000.0);
+        let (chime, crunch) = (
+            tilt(Archetype::BritishChime),
+            tilt(Archetype::BritishCrunch),
+        );
+        assert!(chime > crunch * 1.2, "chime {chime}, crunch {crunch}");
     }
 
     #[test]
@@ -243,33 +414,12 @@ mod tests {
     #[test]
     fn harder_picking_breaks_up_more() {
         // The touch: at the same settings a soft note stays cleaner than a hard one.
-        let thd = |amp_in: f32| {
-            let mut amp = Amp::new(48_000.0);
-            amp.set_controls(Controls {
-                gain: 0.4,
-                ..Controls::default()
-            });
-            amp.reset();
-            let mut x = sine(200.0, amp_in, 0.5, 48_000.0);
-            amp.process(&mut x);
-            let tail = &x[12_000..];
-            let level = |f: f32| {
-                let n = tail.len() as f32;
-                let c = 2.0 * (TAU * f / 48_000.0).cos();
-                let (mut s1, mut s2) = (0.0f32, 0.0f32);
-                for (i, &v) in tail.iter().enumerate() {
-                    let w = 0.5 - 0.5 * (TAU * i as f32 / n).cos();
-                    let s0 = v * w + c * s1 - s2;
-                    s2 = s1;
-                    s1 = s0;
-                }
-                (s1 * s1 + s2 * s2 - c * s1 * s2).sqrt()
-            };
-            let h: Vec<f32> = (1..=6).map(|k| level(200.0 * k as f32)).collect();
-            (h[1..].iter().map(|v| v * v).sum::<f32>()).sqrt() / h[0]
+        let controls = Controls {
+            gain: 0.4,
+            ..Controls::default()
         };
-        let soft = thd(0.02);
-        let hard = thd(0.5);
+        let soft = thd(&render(controls, 0.02));
+        let hard = thd(&render(controls, 0.5));
         assert!(hard > soft * 5.0, "soft {soft}, hard {hard}");
     }
 

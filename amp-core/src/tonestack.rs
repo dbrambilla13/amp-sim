@@ -1,0 +1,432 @@
+//! Passive FMV tone stack (treble, middle, bass), solved as a linear circuit.
+//!
+//! All three archetypes use the FMV topology with their own values:
+//!
+//! ```text
+//!  in ─Rs─┬─C1─ T ─┐ treble pot (top part)
+//!         │        W ──── out ── Rload ── gnd
+//!         │        │ treble pot (bottom part)
+//!         │        A ──── bass pot ──── M ── mid pot ── gnd
+//!         └─R1─ X ─┤C2 (X–A)            │
+//!                  └──────C3 (X–M)──────┘
+//! ```
+//!
+//! Capacitors are trapezoidal companion models, so the digital stack is the bilinear transform
+//! of the analog one. The nodal matrix depends only on the knobs: its inverse is recomputed when
+//! a knob moves, and each sample costs one 6×6 matrix-vector product.
+
+use crate::Archetype;
+
+const NODES: usize = 6;
+const IN: usize = 0;
+const TOP: usize = 1;
+const OUT: usize = 2;
+const A: usize = 3;
+const X: usize = 4;
+const M: usize = 5;
+/// End resistance of a pot, so no branch ever has zero ohms.
+const POT_END_OHMS: f64 = 10.0;
+
+/// How a pot's resistance follows its knob.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Taper {
+    Linear,
+    /// Audio taper: 10% of the resistance at noon.
+    Log,
+}
+
+impl Taper {
+    pub fn fraction(self, knob: f64) -> f64 {
+        let k = knob.clamp(0.0, 1.0);
+        match self {
+            Taper::Linear => k,
+            Taper::Log => (81f64.powf(k) - 1.0) / 80.0,
+        }
+    }
+}
+
+/// Component values of one FMV stack and of what drives and loads it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ToneStackValues {
+    /// Output impedance of the stage that drives the stack.
+    pub source: f64,
+    pub slope: f64,
+    pub c_treble: f64,
+    pub c_bass: f64,
+    pub c_mid: f64,
+    pub treble: (f64, Taper),
+    pub bass: (f64, Taper),
+    pub mid: (f64, Taper),
+    /// What the stack drives: the next volume pot or grid.
+    pub load: f64,
+}
+
+impl ToneStackValues {
+    /// Reference: Fender Twin Reverb (AB763), driven by the first triode's plate.
+    pub const AMERICAN_CLEAN: Self = Self {
+        source: 38e3,
+        slope: 100e3,
+        c_treble: 250e-12,
+        c_bass: 100e-9,
+        c_mid: 47e-9,
+        treble: (250e3, Taper::Log),
+        bass: (250e3, Taper::Log),
+        mid: (10e3, Taper::Log),
+        load: 1e6,
+    };
+
+    /// Reference: Marshall 1959 Super Lead, driven by the cathode follower.
+    pub const BRITISH_CRUNCH: Self = Self {
+        source: 1e3,
+        slope: 33e3,
+        c_treble: 470e-12,
+        c_bass: 22e-9,
+        c_mid: 22e-9,
+        treble: (220e3, Taper::Linear),
+        bass: (1e6, Taper::Log),
+        mid: (25e3, Taper::Log),
+        load: 1e6,
+    };
+
+    /// Reference: Vox AC30 Top Boost values (50 pF, 1M pots, 22 nF) in the FMV form of later
+    /// AC30s. The original has a fixed 10k where the mid pot is: a linear 20k gives it at noon.
+    pub const BRITISH_CHIME: Self = Self {
+        source: 1e3,
+        slope: 100e3,
+        c_treble: 50e-12,
+        c_bass: 22e-9,
+        c_mid: 22e-9,
+        treble: (1e6, Taper::Linear),
+        bass: (1e6, Taper::Log),
+        mid: (20e3, Taper::Linear),
+        load: 1e6,
+    };
+
+    pub fn for_archetype(archetype: Archetype) -> Self {
+        match archetype {
+            Archetype::AmericanClean => Self::AMERICAN_CLEAN,
+            Archetype::BritishCrunch => Self::BRITISH_CRUNCH,
+            Archetype::BritishChime => Self::BRITISH_CHIME,
+        }
+    }
+
+    /// Resistors (node, other node or ground, ohms) for knobs in `0..=1`.
+    fn resistors(&self, bass: f64, mid: f64, treble: f64) -> [(usize, Option<usize>, f64); 7] {
+        let pot = |(ohms, taper): (f64, Taper), knob: f64| ohms * taper.fraction(knob);
+        let t = pot(self.treble, treble);
+        [
+            (IN, None, self.source),
+            (TOP, Some(OUT), self.treble.0 - t + POT_END_OHMS),
+            (OUT, Some(A), t + POT_END_OHMS),
+            (OUT, None, self.load),
+            (IN, Some(X), self.slope),
+            (A, Some(M), pot(self.bass, bass) + POT_END_OHMS),
+            (M, None, pot(self.mid, mid) + POT_END_OHMS),
+        ]
+    }
+
+    /// Capacitors (node, node, farads).
+    fn capacitors(&self) -> [(usize, usize, f64); 3] {
+        [
+            (IN, TOP, self.c_treble),
+            (X, A, self.c_bass),
+            (X, M, self.c_mid),
+        ]
+    }
+
+    /// Analog response from the source voltage to the output at `hz`, as (magnitude, phase).
+    /// Knobs in `0..=1`. For tests and calibration, not for the audio thread.
+    pub fn analog_response(&self, bass: f64, mid: f64, treble: f64, hz: f64) -> (f64, f64) {
+        // (G + jB) v = i, solved as the real system [G −B; B G].
+        let w = std::f64::consts::TAU * hz;
+        let mut m = [[0.0; 2 * NODES]; 2 * NODES];
+        let mut g = [[0.0; NODES]; NODES];
+        let mut b = [[0.0; NODES]; NODES];
+        for (p, q, ohms) in self.resistors(bass, mid, treble) {
+            stamp(&mut g, p, q, 1.0 / ohms);
+        }
+        for (p, q, farads) in self.capacitors() {
+            stamp(&mut b, p, Some(q), w * farads);
+        }
+        for r in 0..NODES {
+            for c in 0..NODES {
+                m[r][c] = g[r][c];
+                m[r][c + NODES] = -b[r][c];
+                m[r + NODES][c] = b[r][c];
+                m[r + NODES][c + NODES] = g[r][c];
+            }
+        }
+        let mut i = [0.0; 2 * NODES];
+        i[IN] = 1.0 / self.source;
+        let v = solve(m, i);
+        let (re, im) = (v[OUT], v[OUT + NODES]);
+        (re.hypot(im), im.atan2(re))
+    }
+}
+
+/// Add a conductance between `p` and `q` (or ground) to a nodal matrix.
+fn stamp<const N: usize>(m: &mut [[f64; N]; N], p: usize, q: Option<usize>, g: f64) {
+    m[p][p] += g;
+    if let Some(q) = q {
+        m[q][q] += g;
+        m[p][q] -= g;
+        m[q][p] -= g;
+    }
+}
+
+/// Gaussian elimination with partial pivoting. The nodal matrices here are never singular.
+fn solve<const N: usize>(mut m: [[f64; N]; N], mut b: [f64; N]) -> [f64; N] {
+    for col in 0..N {
+        let pivot = (col..N)
+            .max_by(|&i, &j| m[i][col].abs().total_cmp(&m[j][col].abs()))
+            .unwrap_or(col);
+        m.swap(col, pivot);
+        b.swap(col, pivot);
+        for row in col + 1..N {
+            let f = m[row][col] / m[col][col];
+            if f != 0.0 {
+                let pivot_row = m[col];
+                for (x, p) in m[row][col..].iter_mut().zip(&pivot_row[col..]) {
+                    *x -= f * p;
+                }
+                b[row] -= f * b[col];
+            }
+        }
+    }
+    let mut x = [0.0; N];
+    for row in (0..N).rev() {
+        let tail: f64 = (row + 1..N).map(|k| m[row][k] * x[k]).sum();
+        x[row] = (b[row] - tail) / m[row][row];
+    }
+    x
+}
+
+/// One tone stack running sample by sample. Real-time safe.
+pub struct ToneStack {
+    values: ToneStackValues,
+    sample_rate: f64,
+    knobs: [f64; 3],
+    inverse: [[f64; NODES]; NODES],
+    /// Companion conductance and history current of each capacitor.
+    gc: [f64; 3],
+    history: [f64; 3],
+}
+
+impl ToneStack {
+    pub fn new(values: ToneStackValues, sample_rate: f64) -> Self {
+        let mut stack = Self {
+            values,
+            sample_rate,
+            knobs: [0.5; 3],
+            inverse: [[0.0; NODES]; NODES],
+            gc: [0.0; 3],
+            history: [0.0; 3],
+        };
+        stack.set_sample_rate(sample_rate);
+        stack
+    }
+
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        self.sample_rate = sample_rate;
+        for (gc, (_, _, farads)) in self.gc.iter_mut().zip(self.values.capacitors()) {
+            *gc = 2.0 * farads * sample_rate;
+        }
+        self.rebuild();
+        self.reset();
+    }
+
+    /// Switch to other component values. Clears the state.
+    pub fn set_values(&mut self, values: ToneStackValues) {
+        self.values = values;
+        self.set_sample_rate(self.sample_rate);
+    }
+
+    pub fn values(&self) -> ToneStackValues {
+        self.values
+    }
+
+    /// Knobs in `0..=1`. The capacitor state carries over, so moving a knob does not click.
+    pub fn set_knobs(&mut self, bass: f64, mid: f64, treble: f64) {
+        let knobs = [bass, mid, treble];
+        if knobs != self.knobs {
+            self.knobs = knobs;
+            self.rebuild();
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.history = [0.0; 3];
+    }
+
+    fn rebuild(&mut self) {
+        let [bass, mid, treble] = self.knobs;
+        let mut g = [[0.0; NODES]; NODES];
+        for (p, q, ohms) in self.values.resistors(bass, mid, treble) {
+            stamp(&mut g, p, q, 1.0 / ohms);
+        }
+        for (&gc, (p, q, _)) in self.gc.iter().zip(self.values.capacitors()) {
+            stamp(&mut g, p, Some(q), gc);
+        }
+        for col in 0..NODES {
+            let mut unit = [0.0; NODES];
+            unit[col] = 1.0;
+            let x = solve(g, unit);
+            for (row, value) in self.inverse.iter_mut().zip(x) {
+                row[col] = value;
+            }
+        }
+    }
+
+    /// One sample: source voltage in, output voltage out.
+    #[inline]
+    pub fn process(&mut self, vin: f64) -> f64 {
+        let caps = self.values.capacitors();
+        let mut i = [0.0; NODES];
+        i[IN] = vin / self.values.source;
+        for (&j, &(p, q, _)) in self.history.iter().zip(&caps) {
+            i[p] += j;
+            i[q] -= j;
+        }
+        let mut v = [0.0; NODES];
+        for (vr, row) in v.iter_mut().zip(&self.inverse) {
+            *vr = row.iter().zip(&i).map(|(a, b)| a * b).sum();
+        }
+        for ((j, &gc), &(p, q, _)) in self.history.iter_mut().zip(&self.gc).zip(&caps) {
+            // Trapezoidal rule: next history = 2·G·v − history.
+            *j = 2.0 * gc * (v[p] - v[q]) - *j;
+        }
+        v[OUT]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FREQS: [f64; 5] = [100.0, 300.0, 1_000.0, 3_000.0, 8_000.0];
+
+    fn db(values: &ToneStackValues, (bass, mid, treble): (f64, f64, f64), hz: f64) -> f64 {
+        20.0 * values.analog_response(bass, mid, treble, hz).0.log10()
+    }
+
+    #[test]
+    fn matches_ngspice() {
+        // `ngspice -b spice/tone_stacks.cir`, vdb at 100, 300, 1k, 3k, 8k Hz.
+        let noon = (0.5, 0.5, 0.5);
+        let set2 = (0.8, 0.2, 0.3);
+        let cases = [
+            (
+                ToneStackValues::AMERICAN_CLEAN,
+                noon,
+                [-19.7381, -23.9346, -31.8032, -25.2470, -23.2412],
+            ),
+            (
+                ToneStackValues::AMERICAN_CLEAN,
+                set2,
+                [-14.1457, -22.2896, -33.9516, -35.2218, -32.9434],
+            ),
+            (
+                ToneStackValues::BRITISH_CRUNCH,
+                noon,
+                [-5.45698, -7.74485, -13.0043, -7.55307, -6.32138],
+            ),
+            (
+                ToneStackValues::BRITISH_CRUNCH,
+                set2,
+                [-2.50823, -6.33102, -16.5676, -12.5139, -11.0956],
+            ),
+            (
+                ToneStackValues::BRITISH_CHIME,
+                noon,
+                [-12.6803, -17.0483, -19.5189, -11.5380, -8.14623],
+            ),
+            (
+                ToneStackValues::BRITISH_CHIME,
+                set2,
+                [-8.51404, -16.1631, -25.1978, -15.4673, -12.1938],
+            ),
+        ];
+        for (values, knobs, expected) in cases {
+            for (hz, want) in FREQS.into_iter().zip(expected) {
+                let got = db(&values, knobs, hz);
+                assert!(
+                    (got - want).abs() < 0.01,
+                    "{values:?} {knobs:?} {hz} Hz: {got} vs {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn digital_stack_follows_the_analog_one() {
+        let sr = 192_000.0;
+        for archetype in Archetype::ALL {
+            let values = ToneStackValues::for_archetype(archetype);
+            let mut stack = ToneStack::new(values, sr);
+            stack.set_knobs(0.7, 0.3, 0.6);
+            for hz in FREQS {
+                stack.reset();
+                let n = (sr * 0.25) as usize;
+                let w = std::f64::consts::TAU * hz / sr;
+                let out: Vec<f64> = (0..n)
+                    .map(|i| stack.process((w * i as f64).sin()))
+                    .collect();
+                let tail = &out[n / 2..];
+                let peak = tail.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+                let want = values.analog_response(0.7, 0.3, 0.6, hz).0;
+                let err = 20.0 * (peak / want).log10();
+                assert!(err.abs() < 0.05, "{archetype:?} {hz} Hz: {err} dB");
+            }
+        }
+    }
+
+    #[test]
+    fn each_knob_does_its_job() {
+        for archetype in Archetype::ALL {
+            let v = ToneStackValues::for_archetype(archetype);
+            let rise =
+                |lo: (f64, f64, f64), hi: (f64, f64, f64), hz: f64| db(&v, hi, hz) - db(&v, lo, hz);
+            assert!(
+                rise((0.0, 0.5, 0.5), (1.0, 0.5, 0.5), 100.0) > 6.0,
+                "{archetype:?} bass"
+            );
+            assert!(
+                rise((0.5, 0.0, 0.5), (0.5, 1.0, 0.5), 600.0) > 6.0,
+                "{archetype:?} mid"
+            );
+            assert!(
+                rise((0.5, 0.5, 0.0), (0.5, 0.5, 1.0), 4_000.0) > 6.0,
+                "{archetype:?} treble"
+            );
+        }
+    }
+
+    #[test]
+    fn knob_moves_do_not_click() {
+        let mut stack = ToneStack::new(ToneStackValues::BRITISH_CRUNCH, 192_000.0);
+        let w = std::f64::consts::TAU * 220.0 / 192_000.0;
+        let mut prev = 0.0;
+        let mut max_step = 0.0f64;
+        for i in 0..96_000 {
+            if i % 16 == 0 {
+                let k = (i as f64 / 96_000.0).min(1.0);
+                stack.set_knobs(k, 1.0 - k, k);
+            }
+            let y = stack.process((w * i as f64).sin());
+            if i > 1_000 {
+                max_step = max_step.max((y - prev).abs());
+            }
+            prev = y;
+        }
+        // A full-scale 220 Hz sine moves at most 0.0072 per sample at 192 kHz.
+        assert!(max_step < 0.0072, "{max_step}");
+    }
+
+    #[test]
+    fn audio_taper_is_ten_percent_at_noon() {
+        assert!((Taper::Log.fraction(0.5) - 0.1).abs() < 1e-12);
+        assert_eq!(Taper::Log.fraction(0.0), 0.0);
+        assert!((Taper::Log.fraction(1.0) - 1.0).abs() < 1e-12);
+        assert_eq!(Taper::Linear.fraction(2.0), 1.0);
+    }
+}

@@ -11,6 +11,7 @@ mod archetype;
 mod controls;
 mod oversample;
 mod smooth;
+mod tonestack;
 mod triode;
 
 pub use amp::Amp;
@@ -18,4 +19,5 @@ pub use archetype::Archetype;
 pub use controls::Controls;
 pub use oversample::{Factor, Oversampler};
 pub use smooth::Smoothed;
+pub use tonestack::{Taper, ToneStack, ToneStackValues};
 pub use triode::{OperatingPoint, StageValues, TriodeStage, Tube};
