@@ -1,0 +1,30 @@
+* 12AX7 cathode follower (330 V on the plate): the circuit of amp-core/src/follower.rs (FollowerValues::ECC83_FOLLOWER),
+* driven by the plate of StageValues::ECC83_PREAMP at rest (170.1017 V) plus a sine.
+* Koren plate current, Dempwolf grid current. Run: ngspice -b spice/cathode_follower.cir
+.param mu=100 ex=1.4 kg1=1060 kp=600 kvb=300
+.param gg=6.06e-4 cg=13.9 xi=1.354
+
+.func sp(x) {ln(1+exp(x))}
+.func e1(vgk,vpk) {vpk/kp*sp(kp*(1/mu+vgk/sqrt(kvb+vpk*vpk)))}
+
+vbp bp 0 330
+.param amp=1
+vin in 0 sin(170.1017 {amp} 200)
+rs in g 330k
+rk k 0 100k
+* plate current from B+ to K, grid current from G to K
+bp bp k i = 2/kg1*pwr(max(e1(v(g,k),max(v(bp,k),0)),0),ex)
+bg g k i = gg*pwr(sp(cg*v(g,k))/cg,xi)
+
+.control
+foreach a 1 80
+  alterparam amp = $a
+  reset
+  op
+  print v(k) v(g)
+  tran 5u 20m 0 5u
+  meas tran kmax max v(k) from=10m to=20m
+  meas tran kmin min v(k) from=10m to=20m
+end
+.endc
+.end

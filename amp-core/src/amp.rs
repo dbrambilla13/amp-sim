@@ -1,6 +1,6 @@
 use crate::{
-    Archetype, Controls, Factor, Oversampler, Smoothed, StageValues, ToneStack, ToneStackValues,
-    TriodeStage,
+    Archetype, CathodeFollower, Chain, Controls, Factor, FollowerValues, Oversampler, Smoothed,
+    ToneStack, TriodeStage,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -19,17 +19,11 @@ const TRIM_HZ: f64 = 500.0;
 /// High-pass on the output, to remove the DC that bias shift leaves behind.
 const DC_BLOCK_HZ: f64 = 5.0;
 
-/// The first stage takes the guitar directly: no coupling capacitor in practice, so a large one.
-const FIRST_STAGE: StageValues = StageValues {
-    cin: 1e-6,
-    ..StageValues::ECC83_PREAMP
-};
-
 /// The whole amplifier: one instance per mono signal.
 ///
-/// Today: two cascaded 12AX7 stages with the Gain pot between them and the archetype's tone
-/// stack: between the stages on the American Clean (as on the Twin, so the stack's loss keeps it
-/// clean), after them on the British archetypes (driven by a cathode follower there). Tone stacks, the power amp and the supply come next
+/// Today: the archetype's preamp ([`Chain`]): two 12AX7 stages with the Gain pot between them
+/// and the tone stack, between the stages on the American Clean (as on the Twin, so the stack's
+/// loss keeps it clean), after a cathode follower on the British archetypes. Tone stacks, the power amp and the supply come next
 /// (`docs/DESIGN.md`, plan); each is added behind this same interface, so the CLI and the plugin
 /// do not change. The nonlinear stages run at the oversampled rate.
 pub struct Amp {
@@ -38,6 +32,8 @@ pub struct Amp {
     oversampler: Oversampler,
     v1: TriodeStage,
     v2: TriodeStage,
+    follower: CathodeFollower,
+    has_follower: bool,
     gain: Smoothed,
     stack: ToneStack,
     /// Stack between the two stages (true) or after them.
@@ -52,17 +48,17 @@ pub struct Amp {
 impl Amp {
     pub fn new(sample_rate: f32) -> Self {
         let controls = Controls::default();
+        let chain = Chain::for_archetype(controls.archetype);
         let mut amp = Self {
             sample_rate,
             controls,
             oversampler: Oversampler::new(Factor::default(), MAX_CHUNK),
-            v1: TriodeStage::new(FIRST_STAGE, sample_rate as f64 * 4.0),
-            v2: TriodeStage::new(StageValues::ECC83_PREAMP, sample_rate as f64 * 4.0),
+            v1: TriodeStage::new(chain.v1, sample_rate as f64 * 4.0),
+            v2: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
+            follower: CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, 0.0),
+            has_follower: false,
             gain: Smoothed::new(gain_taper(controls.gain), SMOOTHING_MS, sample_rate * 4.0),
-            stack: ToneStack::new(
-                ToneStackValues::for_archetype(controls.archetype),
-                sample_rate as f64 * 4.0,
-            ),
+            stack: ToneStack::new(chain.stack, sample_rate as f64 * 4.0),
             stack_first: false,
             stack_trim: 1.0,
             knobs: [controls.bass, controls.mid, controls.treble]
@@ -119,15 +115,22 @@ impl Amp {
         self.dc_block.set(DC_BLOCK_HZ, self.sample_rate as f64);
     }
 
-    /// Real-time safe. Clears the tone stack's state: a style change is not glitch-free.
+    /// Real-time safe (no allocation). Resets the preamp: a style change is not glitch-free.
     fn configure_archetype(&mut self, archetype: Archetype) {
-        let values = ToneStackValues::for_archetype(archetype);
-        self.stack.set_values(values);
-        self.stack_first = archetype == Archetype::AmericanClean;
+        let chain = Chain::for_archetype(archetype);
+        let rate = self.internal_rate() as f64;
+        self.v1 = TriodeStage::new(chain.v1, rate);
+        self.v2 = TriodeStage::new(chain.v2, rate);
+        self.has_follower = chain.follower.is_some();
+        if let Some(values) = chain.follower {
+            self.follower = CathodeFollower::new(values, self.v2.operating_point().plate);
+        }
+        self.stack.set_values(chain.stack);
+        self.stack_first = chain.stack_first;
         self.stack_trim = if self.stack_first {
             1.0
         } else {
-            1.0 / values.analog_response(0.5, 0.5, 0.5, TRIM_HZ).0
+            1.0 / chain.stack.analog_response(0.5, 0.5, 0.5, TRIM_HZ).0
         };
     }
 
@@ -158,6 +161,7 @@ impl Amp {
         self.oversampler.reset();
         self.v1.reset();
         self.v2.reset();
+        self.follower.reset();
         self.gain.snap();
         for knob in &mut self.knobs {
             knob.snap();
@@ -175,6 +179,8 @@ impl Amp {
             oversampler,
             v1,
             v2,
+            follower,
+            has_follower,
             gain,
             stack,
             stack_first,
@@ -183,7 +189,7 @@ impl Amp {
             knob_clock,
             ..
         } = self;
-        let (stack_first, stack_trim) = (*stack_first, *stack_trim);
+        let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
                 let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
@@ -197,6 +203,9 @@ impl Amp {
                     x = stack.process(x);
                 }
                 x = v2.process(x * gain.next_value() as f64);
+                if has_follower {
+                    x = follower.process(x);
+                }
                 if !stack_first {
                     x = stack.process(x) * stack_trim;
                 }

@@ -1,0 +1,138 @@
+//! Which stages each archetype puts in its preamp, in which order, with which values.
+
+use crate::{Archetype, FollowerValues, StageValues, ToneStackValues};
+
+/// An archetype's preamp: first triode, Gain pot, second triode, then either the tone stack
+/// alone (between the triodes when `stack_first`) or a cathode follower driving it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Chain {
+    pub v1: StageValues,
+    pub v2: StageValues,
+    pub follower: Option<FollowerValues>,
+    pub stack: ToneStackValues,
+    /// Tone stack between the two triodes (before the Gain pot) instead of after the chain.
+    pub stack_first: bool,
+}
+
+/// The input stage takes the guitar directly: no coupling capacitor, so a large one.
+const INPUT_CIN: f64 = 1e-6;
+
+impl Chain {
+    /// Reference: Twin Reverb AB763. Triode, tone stack, volume, triode; both cathodes fully
+    /// bypassed by 25 µF.
+    pub const AMERICAN_CLEAN: Self = Self {
+        v1: StageValues {
+            ck: 25e-6,
+            cin: INPUT_CIN,
+            ..StageValues::ECC83_PREAMP
+        },
+        v2: StageValues {
+            ck: 25e-6,
+            ..StageValues::ECC83_PREAMP
+        },
+        follower: None,
+        stack: ToneStackValues::AMERICAN_CLEAN,
+        stack_first: true,
+    };
+
+    /// Reference: 1959 Super Lead, high-treble input. The first cathode is bypassed by only
+    /// 0.68 µF (bass stays tight before the drive), the second is not bypassed (820 Ω), and a
+    /// cathode follower drives the tone stack.
+    pub const BRITISH_CRUNCH: Self = Self {
+        v1: StageValues {
+            rk: 2.7e3,
+            ck: 0.68e-6,
+            cin: INPUT_CIN,
+            ..StageValues::ECC83_PREAMP
+        },
+        v2: StageValues {
+            rk: 820.0,
+            ck: 0.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        follower: Some(FollowerValues::ECC83_FOLLOWER),
+        stack: ToneStackValues::BRITISH_CRUNCH,
+        stack_first: false,
+    };
+
+    /// Reference: AC30 with the Top Boost: a gain stage and a cathode follower before the tone
+    /// controls, 220k plate loads. Typical values, not a copy of one schematic.
+    pub const BRITISH_CHIME: Self = Self {
+        v1: StageValues {
+            ra: 220e3,
+            ck: 25e-6,
+            cin: INPUT_CIN,
+            ..StageValues::ECC83_PREAMP
+        },
+        v2: StageValues {
+            ra: 220e3,
+            ck: 25e-6,
+            ..StageValues::ECC83_PREAMP
+        },
+        follower: Some(FollowerValues {
+            // 100k grid stopper plus the 220k plate's output impedance.
+            r_series: 150e3,
+            ..FollowerValues::ECC83_FOLLOWER
+        }),
+        stack: ToneStackValues::BRITISH_CHIME,
+        stack_first: false,
+    };
+
+    pub fn for_archetype(archetype: Archetype) -> Self {
+        match archetype {
+            Archetype::AmericanClean => Self::AMERICAN_CLEAN,
+            Archetype::BritishCrunch => Self::BRITISH_CRUNCH,
+            Archetype::BritishChime => Self::BRITISH_CHIME,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CathodeFollower, TriodeStage};
+
+    #[test]
+    fn operating_points_are_sane() {
+        for archetype in Archetype::ALL {
+            let chain = Chain::for_archetype(archetype);
+            for values in [chain.v1, chain.v2] {
+                let op = TriodeStage::new(values, 192_000.0).operating_point();
+                assert!(
+                    (0.3..0.85).contains(&(op.plate / values.b_plus)),
+                    "{archetype:?}: plate {} V",
+                    op.plate
+                );
+            }
+            if let Some(values) = chain.follower {
+                let plate = TriodeStage::new(chain.v2, 192_000.0)
+                    .operating_point()
+                    .plate;
+                let f = CathodeFollower::new(values, plate);
+                // At rest the grid sits below the cathode: no grid current.
+                let (g, k) = f.nodes();
+                assert!(g < k, "{archetype:?}: grid {g} V, cathode {k} V");
+            }
+        }
+    }
+
+    #[test]
+    fn crunch_input_stage_keeps_the_bass_tight() {
+        // A 0.68 µF cathode bypass lifts the gain above the low end only.
+        let gain = |values: StageValues, hz: f64| {
+            let sr = 192_000.0;
+            let mut s = TriodeStage::new(values, sr);
+            let w = std::f64::consts::TAU * hz / sr;
+            let n = (sr * 0.5) as usize;
+            let out: Vec<f64> = (0..n)
+                .map(|i| s.process(0.01 * (w * i as f64).sin()))
+                .collect();
+            out[n / 2..].iter().fold(0.0f64, |m, v| m.max(v.abs())) / 0.01
+        };
+        let crunch = Chain::BRITISH_CRUNCH.v1;
+        let clean = Chain::AMERICAN_CLEAN.v1;
+        let tilt = |v| 20.0 * (gain(v, 1_000.0) / gain(v, 60.0)).log10();
+        assert!(tilt(crunch) > 3.0, "crunch {}", tilt(crunch));
+        assert!(tilt(clean).abs() < 1.0, "clean {}", tilt(clean));
+    }
+}

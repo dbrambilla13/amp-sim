@@ -1,0 +1,189 @@
+//! Cathode follower, DC-coupled to the plate of the stage before it.
+//!
+//! ```text
+//!  previous plate ── Rsource+Rstopper ── G
+//!                                        │  plate tied to B+
+//!                                        K ── Rk ── gnd
+//!                                        └── out (to the tone stack)
+//! ```
+//!
+//! The grid sits at the previous plate's DC voltage, a couple of volts below the cathode. When
+//! the previous stage cuts off its plate rises towards B+, the grid passes the cathode, grid
+//! current flows through the series resistance and the top of the wave flattens: the follower's
+//! own, asymmetric clipping. There are no capacitors, so each sample is a 2×2 Newton solve.
+
+use crate::Tube;
+
+const MAX_ITER: usize = 16;
+const TOL: f64 = 1e-7;
+
+/// Component values of a cathode follower, in volts and ohms.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FollowerValues {
+    pub tube: Tube,
+    pub b_plus: f64,
+    /// Grid stopper plus the output impedance of the plate that drives it.
+    pub r_series: f64,
+    pub rk: f64,
+}
+
+impl FollowerValues {
+    /// 270k grid stopper (plus about 60k from the driving plate) and a 100k cathode resistor, as
+    /// after the second triode of a 1959 Super Lead. The plate takes a higher supply node than
+    /// the gain stages: at 250 V the tube could not carry the cathode current and would sit in
+    /// grid conduction at rest.
+    pub const ECC83_FOLLOWER: Self = Self {
+        tube: Tube::ECC83,
+        b_plus: 330.0,
+        r_series: 330e3,
+        rk: 100e3,
+    };
+}
+
+/// One cathode follower running sample by sample. Real-time safe.
+pub struct CathodeFollower {
+    v: FollowerValues,
+    /// DC voltage of the plate that drives the grid.
+    input_rest: f64,
+    g: f64,
+    k: f64,
+    k_rest: f64,
+}
+
+impl CathodeFollower {
+    /// `input_rest` is the DC voltage of the plate that drives it.
+    pub fn new(values: FollowerValues, input_rest: f64) -> Self {
+        let mut f = Self {
+            v: values,
+            input_rest,
+            g: input_rest,
+            k: input_rest,
+            k_rest: 0.0,
+        };
+        f.reset();
+        f
+    }
+
+    /// Settle at the quiescent point. Allocation-free.
+    pub fn reset(&mut self) {
+        self.g = self.input_rest;
+        self.k = self.input_rest;
+        for _ in 0..200 {
+            if self.solve(self.input_rest) < TOL {
+                break;
+            }
+        }
+        self.k_rest = self.k;
+    }
+
+    /// Cathode voltage at rest.
+    pub fn cathode_rest(&self) -> f64 {
+        self.k_rest
+    }
+
+    /// One Newton step towards the solution for the driving voltage `vs`; returns its size.
+    #[inline]
+    fn solve(&mut self, vs: f64) -> f64 {
+        let v = &self.v;
+        let vgk = self.g - self.k;
+        let (ip, dip_g, dip_p) = v.tube.plate(vgk, v.b_plus - self.k);
+        let (ig, dig) = v.tube.grid(vgk);
+
+        // Residuals: current into the grid node and out of the cathode node.
+        let f1 = (vs - self.g) / v.r_series - ig;
+        let f2 = ip + ig - self.k / v.rk;
+        // Jacobian over (g, k). d(vpk)/dk = -1.
+        let j11 = -1.0 / v.r_series - dig;
+        let j12 = dig;
+        let j21 = dip_g + dig;
+        let j22 = -dip_g - dip_p - dig - 1.0 / v.rk;
+        let det = j11 * j22 - j12 * j21;
+        if det.abs() < 1e-30 {
+            return 0.0;
+        }
+        let dg = ((-f1) * j22 - j12 * (-f2)) / det;
+        let dk = (j11 * (-f2) - j21 * (-f1)) / det;
+        let dg = dg.clamp(-20.0, 20.0);
+        let dk = dk.clamp(-20.0, 20.0);
+        self.g += dg;
+        self.k = (self.k + dk).clamp(0.0, v.b_plus);
+        dg.abs().max(dk.abs())
+    }
+
+    /// One sample: the driving plate's swing around its DC point in, the cathode's swing out.
+    #[inline]
+    pub fn process(&mut self, swing: f64) -> f64 {
+        let vs = self.input_rest + swing;
+        for _ in 0..MAX_ITER {
+            if self.solve(vs) < TOL {
+                break;
+            }
+        }
+        self.k - self.k_rest
+    }
+
+    /// Grid and cathode voltages after the last sample.
+    pub fn nodes(&self) -> (f64, f64) {
+        (self.g, self.k)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Plate of `StageValues::ECC83_PREAMP` at rest.
+    const PLATE_REST: f64 = 170.1017;
+
+    fn peaks(amp: f64) -> (f64, f64) {
+        let mut f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, PLATE_REST);
+        let sr = 200_000.0;
+        let w = std::f64::consts::TAU * 200.0 / sr;
+        (0..4_000).fold((f64::MIN, f64::MAX), |(hi, lo), i| {
+            let k = f.process(amp * (w * i as f64).sin()) + f.cathode_rest();
+            (hi.max(k), lo.min(k))
+        })
+    }
+
+    #[test]
+    fn matches_ngspice() {
+        // `ngspice -b spice/cathode_follower.cir`.
+        let f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, PLATE_REST);
+        assert!(
+            (f.cathode_rest() - 170.7747).abs() < 0.01,
+            "{}",
+            f.cathode_rest()
+        );
+        for (amp, max, min) in [(1.0, 171.7606, 169.7888), (80.0, 231.9688, 91.98744)] {
+            let (hi, lo) = peaks(amp);
+            assert!((hi - max).abs() < 0.05, "{amp} V: max {hi} vs {max}");
+            assert!((lo - min).abs() < 0.05, "{amp} V: min {lo} vs {min}");
+        }
+    }
+
+    #[test]
+    fn follows_with_unity_gain_and_no_inversion() {
+        let (hi, lo) = peaks(1.0);
+        let gain = (hi - lo) / 2.0;
+        assert!((0.95..1.0).contains(&gain), "{gain}");
+    }
+
+    #[test]
+    fn large_swings_flatten_the_top() {
+        // Grid current through the series resistance holds the cathode back when the grid
+        // goes up; the bottom just follows.
+        let f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, PLATE_REST);
+        let (hi, lo) = peaks(80.0);
+        let (up, down) = (hi - f.cathode_rest(), f.cathode_rest() - lo);
+        assert!(up < 0.85 * down, "up {up}, down {down}");
+    }
+
+    #[test]
+    fn returns_to_rest() {
+        let mut f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, PLATE_REST);
+        for i in 0..1_000 {
+            f.process(if i % 2 == 0 { 100.0 } else { -100.0 });
+        }
+        assert!(f.process(0.0).abs() < 1e-6);
+    }
+}

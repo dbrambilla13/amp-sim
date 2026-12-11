@@ -19,7 +19,7 @@
 //! Newton–Raphson on the node equations, starting from the previous sample.
 
 /// Koren's 12AX7 plate-current parameters and Dempwolf's grid-current parameters.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tube {
     pub mu: f64,
     pub ex: f64,
@@ -46,7 +46,7 @@ impl Tube {
 
     /// Plate current and its derivatives with respect to Vgk and Vpk.
     #[inline]
-    fn plate(&self, vgk: f64, vpk: f64) -> (f64, f64, f64) {
+    pub(crate) fn plate(&self, vgk: f64, vpk: f64) -> (f64, f64, f64) {
         let vpk = vpk.max(0.0);
         let s = (self.kvb + vpk * vpk).sqrt();
         let z = self.kp * (1.0 / self.mu + vgk / s);
@@ -65,7 +65,7 @@ impl Tube {
 
     /// Grid current and its derivative with respect to Vgk.
     #[inline]
-    fn grid(&self, vgk: f64) -> (f64, f64) {
+    pub(crate) fn grid(&self, vgk: f64) -> (f64, f64) {
         let x = self.cg * vgk;
         let base = softplus(x) / self.cg;
         if base <= 0.0 {
@@ -92,7 +92,7 @@ fn sigmoid(x: f64) -> f64 {
 }
 
 /// Component values of one stage, in volts, ohms and farads.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StageValues {
     pub tube: Tube,
     pub b_plus: f64,
