@@ -1,0 +1,455 @@
+//! A common-cathode triode gain stage, solved as a circuit at every sample.
+//!
+//! ```text
+//!   in ──┤├── A ──Rs── G     B+
+//!        Cin  │        │      │
+//!            Rleak    ┌┴┐    Ra
+//!             │       │T├────┴── P (output)
+//!            gnd      └┬┘
+//!                      K ──┬── Rk ── gnd
+//!                          └── Ck ── gnd
+//! ```
+//!
+//! The plate current follows Koren's triode model; the grid current follows Dempwolf et al.
+//! Grid current is what makes the stage respond to the hand: on a hard pick the grid conducts,
+//! `Cin` charges through `Rs`, the bias moves colder and the stage compresses, then recovers as
+//! `Cin` discharges through `Rleak`. The cathode bypass `Ck` charges with the signal too.
+//!
+//! Capacitors use trapezoidal companion models; the three node voltages (G, P, K) come from
+//! Newton–Raphson on the node equations, starting from the previous sample.
+
+/// Koren's 12AX7 plate-current parameters and Dempwolf's grid-current parameters.
+#[derive(Debug, Clone, Copy)]
+pub struct Tube {
+    pub mu: f64,
+    pub ex: f64,
+    pub kg1: f64,
+    pub kp: f64,
+    pub kvb: f64,
+    /// Grid current: Ig = gg · (softplus(cg · Vgk) / cg)^xi.
+    pub gg: f64,
+    pub cg: f64,
+    pub xi: f64,
+}
+
+impl Tube {
+    pub const ECC83: Tube = Tube {
+        mu: 100.0,
+        ex: 1.4,
+        kg1: 1060.0,
+        kp: 600.0,
+        kvb: 300.0,
+        gg: 6.06e-4,
+        cg: 13.9,
+        xi: 1.354,
+    };
+
+    /// Plate current and its derivatives with respect to Vgk and Vpk.
+    #[inline]
+    fn plate(&self, vgk: f64, vpk: f64) -> (f64, f64, f64) {
+        let vpk = vpk.max(0.0);
+        let s = (self.kvb + vpk * vpk).sqrt();
+        let z = self.kp * (1.0 / self.mu + vgk / s);
+        let sp = softplus(z);
+        let e1 = vpk / self.kp * sp;
+        if e1 <= 0.0 {
+            return (0.0, 0.0, 0.0);
+        }
+        let sig = sigmoid(z);
+        let de1_dvgk = vpk * sig / s;
+        let de1_dvpk = sp / self.kp - vpk * vpk * vgk * sig / (s * s * s);
+        let ip = 2.0 / self.kg1 * e1.powf(self.ex);
+        let dip_de1 = self.ex * ip / e1;
+        (ip, dip_de1 * de1_dvgk, dip_de1 * de1_dvpk)
+    }
+
+    /// Grid current and its derivative with respect to Vgk.
+    #[inline]
+    fn grid(&self, vgk: f64) -> (f64, f64) {
+        let x = self.cg * vgk;
+        let base = softplus(x) / self.cg;
+        if base <= 0.0 {
+            return (0.0, 0.0);
+        }
+        let ig = self.gg * base.powf(self.xi);
+        (ig, self.xi * ig / base * sigmoid(x))
+    }
+}
+
+#[inline]
+fn softplus(x: f64) -> f64 {
+    if x > 30.0 { x } else { x.exp().ln_1p() }
+}
+
+#[inline]
+fn sigmoid(x: f64) -> f64 {
+    if x >= 0.0 {
+        1.0 / (1.0 + (-x).exp())
+    } else {
+        let e = x.exp();
+        e / (1.0 + e)
+    }
+}
+
+/// Component values of one stage, in volts, ohms and farads.
+#[derive(Debug, Clone, Copy)]
+pub struct StageValues {
+    pub tube: Tube,
+    pub b_plus: f64,
+    pub ra: f64,
+    pub rk: f64,
+    pub ck: f64,
+    pub cin: f64,
+    pub r_leak: f64,
+    pub r_stopper: f64,
+}
+
+impl StageValues {
+    /// A typical 12AX7 preamp stage: 100k plate load, 1.5k cathode bypassed by 22 µF,
+    /// 22 nF coupling into a 1M grid leak through a 68k grid stopper.
+    pub const ECC83_PREAMP: StageValues = StageValues {
+        tube: Tube::ECC83,
+        b_plus: 250.0,
+        ra: 100e3,
+        rk: 1.5e3,
+        ck: 22e-6,
+        cin: 22e-9,
+        r_leak: 1e6,
+        r_stopper: 68e3,
+    };
+}
+
+/// Node voltages at the operating point, for tests and calibration.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OperatingPoint {
+    pub grid: f64,
+    pub plate: f64,
+    pub cathode: f64,
+    pub plate_current: f64,
+}
+
+pub struct TriodeStage {
+    v: StageValues,
+    t: f64,
+    gc: f64,
+    gk: f64,
+    // Capacitor history currents (trapezoidal).
+    hist_c: f64,
+    hist_k: f64,
+    // Node voltages of the last sample: grid, plate, cathode.
+    g: f64,
+    p: f64,
+    k: f64,
+    dc: OperatingPoint,
+}
+
+const MAX_ITER: usize = 12;
+const TOL: f64 = 1e-7;
+
+impl TriodeStage {
+    pub fn new(values: StageValues, sample_rate: f64) -> Self {
+        let mut s = Self {
+            v: values,
+            t: 1.0 / sample_rate,
+            gc: 0.0,
+            gk: 0.0,
+            hist_c: 0.0,
+            hist_k: 0.0,
+            g: 0.0,
+            p: values.b_plus * 0.6,
+            k: 1.0,
+            dc: OperatingPoint {
+                grid: 0.0,
+                plate: 0.0,
+                cathode: 0.0,
+                plate_current: 0.0,
+            },
+        };
+        s.set_sample_rate(sample_rate);
+        s
+    }
+
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        self.t = 1.0 / sample_rate;
+        self.reset();
+    }
+
+    pub fn operating_point(&self) -> OperatingPoint {
+        self.dc
+    }
+
+    /// Settle at the quiescent point with no signal. Allocation-free.
+    pub fn reset(&mut self) {
+        // Capacitors open: solve the DC point.
+        self.gc = 0.0;
+        self.gk = 0.0;
+        self.hist_c = 0.0;
+        self.hist_k = 0.0;
+        self.g = 0.0;
+        self.p = self.v.b_plus * 0.6;
+        self.k = 1.0;
+        for _ in 0..200 {
+            if self.solve(0.0) < TOL {
+                break;
+            }
+        }
+        let (ip, _, _) = self.v.tube.plate(self.g - self.k, self.p - self.k);
+        self.dc = OperatingPoint {
+            grid: self.g,
+            plate: self.p,
+            cathode: self.k,
+            plate_current: ip,
+        };
+        // Then switch the capacitors in, charged to their DC voltages with no current.
+        self.gc = 2.0 * self.v.cin / self.t;
+        self.gk = 2.0 * self.v.ck / self.t;
+        let va = self.node_a(0.0);
+        self.hist_c = self.gc * (0.0 - va);
+        self.hist_k = self.gk * self.k;
+    }
+
+    /// Voltage of node A (between `Cin`, `Rleak` and `Rs`) given the input and the grid.
+    #[inline]
+    fn node_a(&self, vin: f64) -> f64 {
+        let v = &self.v;
+        let d = 1.0 / v.r_leak + 1.0 / v.r_stopper + self.gc;
+        (self.gc * vin - self.hist_c + self.g / v.r_stopper) / d
+    }
+
+    /// One Newton step from the current node voltages; returns the size of the step.
+    #[inline]
+    fn solve(&mut self, vin: f64) -> f64 {
+        let v = &self.v;
+        let rs = v.r_stopper;
+        let d = 1.0 / v.r_leak + 1.0 / rs + self.gc;
+        let va = (self.gc * vin - self.hist_c + self.g / rs) / d;
+        let vgk = self.g - self.k;
+        let vpk = self.p - self.k;
+        let (ip, dip_g, dip_p) = v.tube.plate(vgk, vpk);
+        let (ig, dig) = v.tube.grid(vgk);
+
+        // Residuals: grid, plate and cathode node currents.
+        let f1 = (va - self.g) / rs - ig;
+        let f2 = (v.b_plus - self.p) / v.ra - ip;
+        let f3 = ip + ig - self.k / v.rk - (self.gk * self.k - self.hist_k);
+
+        // Jacobian rows over (g, p, k).
+        let j11 = (1.0 / (rs * d) - 1.0) / rs - dig;
+        let j12 = 0.0;
+        let j13 = dig;
+        let j21 = -dip_g;
+        let j22 = -1.0 / v.ra - dip_p;
+        let j23 = dip_g + dip_p;
+        let j31 = dip_g + dig;
+        let j32 = dip_p;
+        let j33 = -dip_g - dip_p - dig - 1.0 / v.rk - self.gk;
+
+        // Solve J · delta = -f by Cramer's rule.
+        let det = j11 * (j22 * j33 - j23 * j32) - j12 * (j21 * j33 - j23 * j31)
+            + j13 * (j21 * j32 - j22 * j31);
+        if det.abs() < 1e-30 {
+            return 0.0;
+        }
+        let (b1, b2, b3) = (-f1, -f2, -f3);
+        let dg = (b1 * (j22 * j33 - j23 * j32) - j12 * (b2 * j33 - j23 * b3)
+            + j13 * (b2 * j32 - j22 * b3))
+            / det;
+        let dp = (j11 * (b2 * j33 - j23 * b3) - b1 * (j21 * j33 - j23 * j31)
+            + j13 * (j21 * b3 - b2 * j31))
+            / det;
+        let dk = (j11 * (j22 * b3 - b2 * j32) - j12 * (j21 * b3 - b2 * j31)
+            + b1 * (j21 * j32 - j22 * j31))
+            / det;
+
+        // Limit the step so a large input cannot throw the solver out of the tube's range.
+        let limit = |x: f64, m: f64| x.clamp(-m, m);
+        let dg = limit(dg, 2.0);
+        let dp = limit(dp, 50.0);
+        let dk = limit(dk, 2.0);
+        self.g += dg;
+        self.p = (self.p + dp).clamp(0.0, v.b_plus);
+        self.k += dk;
+        dg.abs().max(dp.abs() * 0.01).max(dk.abs())
+    }
+
+    /// Process one sample: input volts in, plate volts relative to the operating point out.
+    #[inline]
+    pub fn process(&mut self, vin: f64) -> f64 {
+        for _ in 0..MAX_ITER {
+            if self.solve(vin) < TOL {
+                break;
+            }
+        }
+        // Update the capacitor histories from the converged voltages.
+        let va = self.node_a(vin);
+        let vc = vin - va;
+        let ic = self.gc * vc - self.hist_c;
+        self.hist_c = self.gc * vc + ic;
+        let ik = self.gk * self.k - self.hist_k;
+        self.hist_k = self.gk * self.k + ik;
+        self.p - self.dc.plate
+    }
+
+    /// Plate, cathode and grid voltages after the last sample.
+    pub fn nodes(&self) -> (f64, f64, f64) {
+        (self.p, self.k, self.g)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::TAU;
+
+    const SR: f64 = 192_000.0;
+
+    fn stage() -> TriodeStage {
+        TriodeStage::new(StageValues::ECC83_PREAMP, SR)
+    }
+
+    #[test]
+    fn plate_derivatives_match_finite_differences() {
+        let t = Tube::ECC83;
+        for &(vgk, vpk) in &[(-1.5, 150.0), (-0.5, 100.0), (0.3, 60.0), (-3.0, 220.0)] {
+            let (_, dg, dp) = t.plate(vgk, vpk);
+            let h = 1e-5;
+            let ng = (t.plate(vgk + h, vpk).0 - t.plate(vgk - h, vpk).0) / (2.0 * h);
+            let np = (t.plate(vgk, vpk + h).0 - t.plate(vgk, vpk - h).0) / (2.0 * h);
+            assert!((dg - ng).abs() < 1e-6 * ng.abs().max(1e-6), "{dg} {ng}");
+            assert!((dp - np).abs() < 1e-6 * np.abs().max(1e-6), "{dp} {np}");
+        }
+        for &vgk in &[-2.0, -0.2, 0.0, 0.5, 2.0] {
+            let (_, d) = t.grid(vgk);
+            let h = 1e-6;
+            let n = (t.grid(vgk + h).0 - t.grid(vgk - h).0) / (2.0 * h);
+            assert!((d - n).abs() < 1e-6 * n.abs().max(1e-9), "{d} {n}");
+        }
+    }
+
+    #[test]
+    fn operating_point_is_plausible() {
+        let op = stage().operating_point();
+        // A 12AX7 with 100k / 1.5k at 250 V idles near 1.5 V on the cathode and 150 V on the plate.
+        assert!((1.0..2.0).contains(&op.cathode), "{op:?}");
+        assert!((130.0..190.0).contains(&op.plate), "{op:?}");
+        assert!(op.grid.abs() < 1e-3, "{op:?}");
+    }
+
+    #[test]
+    fn silence_stays_at_the_operating_point() {
+        let mut s = stage();
+        for _ in 0..10_000 {
+            let out = s.process(0.0);
+            assert!(out.abs() < 1e-6, "{out}");
+        }
+    }
+
+    fn run_sine(s: &mut TriodeStage, freq: f64, amp: f64, secs: f64) -> Vec<f64> {
+        let n = (secs * SR) as usize;
+        (0..n)
+            .map(|i| s.process(amp * (TAU * freq * i as f64 / SR).sin()))
+            .collect()
+    }
+
+    fn peak_to_peak(x: &[f64]) -> (f64, f64) {
+        x.iter()
+            .fold((f64::MAX, f64::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)))
+    }
+
+    #[test]
+    fn small_signal_gain_and_inversion() {
+        let mut s = stage();
+        let out = run_sine(&mut s, 1_000.0, 0.01, 0.2);
+        let tail = &out[out.len() / 2..];
+        let (lo, hi) = peak_to_peak(tail);
+        let gain = (hi - lo) / 0.02;
+        // Bypassed 12AX7 into 100k (no load): mu · Ra / (Ra + rp) ≈ 60–70.
+        assert!((55.0..75.0).contains(&gain), "gain {gain}");
+        // Inverting: input positive peak at a quarter period gives a negative output.
+        let quarter = out.len() - (SR / 1_000.0) as usize * 3 / 4;
+        assert!(out[quarter] < 0.0);
+    }
+
+    /// Amplitude of `freq` in `x` (Goertzel, Hann window).
+    fn level(x: &[f64], freq: f64) -> f64 {
+        let n = x.len() as f64;
+        let c = 2.0 * (TAU * freq / SR).cos();
+        let (mut s1, mut s2) = (0.0, 0.0);
+        for (i, &v) in x.iter().enumerate() {
+            let w = 0.5 - 0.5 * (TAU * i as f64 / n).cos();
+            let s0 = v * w + c * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        (s1 * s1 + s2 * s2 - c * s1 * s2).sqrt() * 4.0 / n
+    }
+
+    #[test]
+    fn large_signal_clips_within_the_supply_with_even_harmonics() {
+        let op = stage().operating_point();
+        for amp in [0.5, 2.0, 8.0] {
+            let mut s = stage();
+            let out = run_sine(&mut s, 200.0, amp, 0.3);
+            let tail = &out[out.len() / 2..];
+            let (lo, hi) = peak_to_peak(tail);
+            // The plate cannot rise above B+ (cutoff) nor fall below 0 V.
+            assert!(
+                hi <= StageValues::ECC83_PREAMP.b_plus - op.plate + 1e-6,
+                "{amp}: {hi}"
+            );
+            assert!(lo > -op.plate, "{amp}: {lo}");
+            // A triode is asymmetric: the second harmonic is clearly there.
+            let h1 = level(tail, 200.0);
+            let h2 = level(tail, 400.0);
+            assert!(h2 / h1 > 0.01, "{amp}: H2/H1 = {}", h2 / h1);
+        }
+    }
+
+    /// Reference values from `spice/triode_stage.cir` (ngspice 42, same circuit and models).
+    #[test]
+    fn matches_ngspice() {
+        let op = stage().operating_point();
+        assert!((op.plate - 170.1017).abs() < 1e-3, "{op:?}");
+        assert!((op.cathode - 1.198474).abs() < 1e-5, "{op:?}");
+
+        // (input amplitude, frequency, plate max, plate min) between 150 and 200 ms.
+        let cases = [
+            (0.01f64, 1_000.0f64, 170.7075f64, 169.4949f64),
+            (2.0, 200.0, 249.1426, 93.59111),
+            (8.0, 200.0, 250.0, 83.20188),
+        ];
+        for (amp, freq, max, min) in cases {
+            let mut s = stage();
+            let out = run_sine(&mut s, freq, amp, 0.2);
+            let window = &out[(0.15 * SR) as usize..];
+            let (lo, hi) = peak_to_peak(window);
+            let (lo, hi) = (lo + op.plate, hi + op.plate);
+            let tol = 0.002 * (max - min).max(1.0);
+            assert!((hi - max).abs() < tol, "{amp} V: max {hi} vs {max}");
+            assert!((lo - min).abs() < tol, "{amp} V: min {lo} vs {min}");
+        }
+    }
+
+    #[test]
+    fn grid_current_shifts_the_bias_then_recovers() {
+        // A loud burst charges Cin through the grid stopper: right after it, a small signal
+        // comes out quieter than before, and recovers as Cin discharges through the grid leak.
+        let mut s = stage();
+        let probe_gain = |s: &mut TriodeStage| {
+            let out = run_sine(s, 1_000.0, 0.02, 0.003);
+            let (lo, hi) = peak_to_peak(&out);
+            (hi - lo) / 0.04
+        };
+        run_sine(&mut s, 1_000.0, 0.02, 0.1);
+        let before = probe_gain(&mut s);
+        run_sine(&mut s, 200.0, 8.0, 0.05);
+        let just_after = probe_gain(&mut s);
+        run_sine(&mut s, 1_000.0, 0.0, 0.25);
+        let later = probe_gain(&mut s);
+        assert!(
+            just_after < before * 0.8,
+            "before {before}, just after {just_after}"
+        );
+        assert!(later > before * 0.9, "before {before}, later {later}");
+    }
+}

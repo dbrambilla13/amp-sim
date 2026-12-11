@@ -1,22 +1,65 @@
-//! Render a WAV file through the amplifier.
+//! `render`: a WAV file through the amplifier. The input is mixed to mono; the output is a mono
+//! 32-bit float WAV at the input's rate. With `--ir` or `--cab` the result also goes through a
+//! cabinet IR, for listening only.
 //!
-//! The input is mixed to mono; the output is a mono 32-bit float WAV at the input's rate.
-//! With `--ir` or `--cab` the result also goes through a cabinet IR, for listening only.
+//! `synth`: a synthetic guitar DI (single coil or humbucker) for repeatable tests.
 
 mod cab;
+mod synth;
 
 use std::path::{Path, PathBuf};
 
 use amp_core::{Amp, Archetype, Controls, Factor};
 use anyhow::{Context, Result, bail};
-use clap::{Parser, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum};
 
 const BLOCK: usize = 512;
 
 #[derive(Parser)]
 #[command(version, about)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Render a WAV through the amplifier.
+    Render(Args),
+    /// Write a synthetic guitar DI phrase (volts at the amp input: 1.0 = 1 V).
+    Synth(SynthArgs),
+}
+
+#[derive(clap::Args)]
+struct SynthArgs {
+    /// Output WAV.
+    output: PathBuf,
+    #[arg(long, value_enum, default_value_t = PickupArg::Single)]
+    pickup: PickupArg,
+    /// Default: neck for the single coil, bridge for the humbucker.
+    #[arg(long, value_enum)]
+    position: Option<PositionArg>,
+    #[arg(long, default_value_t = 48_000)]
+    sample_rate: u32,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum PickupArg {
+    /// Strat-style single coil.
+    Single,
+    /// Les Paul-style humbucker.
+    Humbucker,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum PositionArg {
+    Neck,
+    Bridge,
+}
+
+#[derive(clap::Args)]
 struct Args {
-    /// Input WAV (dry guitar, ideally a DI recording).
+    /// Input WAV (dry guitar, ideally a DI recording). A sample of 1.0 is 1 V at the amp input.
     input: PathBuf,
     /// Output WAV.
     output: PathBuf,
@@ -50,6 +93,20 @@ struct Args {
     /// Convolve with the archetype's own cabinet: irs/<chime|clean|crunch>.wav (see irs/README.md).
     #[arg(long)]
     cab: bool,
+    /// Use the input from this many seconds.
+    #[arg(long)]
+    start: Option<f64>,
+    /// Use the input up to this many seconds.
+    #[arg(long)]
+    end: Option<f64>,
+    /// Gain applied to the input before the amp, in dB (to match a recording's level to a
+    /// guitar's volts).
+    #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+    input_gain_db: f32,
+    /// Scale the result to this RMS level in dBFS (for loudness-matched comparisons), keeping
+    /// the peak at or below -1 dBFS.
+    #[arg(long, allow_negative_numbers = true)]
+    normalize: Option<f32>,
 }
 
 fn parse_factor(s: &str) -> Result<usize, String> {
@@ -95,8 +152,46 @@ impl From<Style> for Archetype {
 }
 
 fn main() -> Result<()> {
-    let args = Args::parse();
+    match Cli::parse().command {
+        Command::Render(args) => render(args),
+        Command::Synth(args) => {
+            let pickup = match args.pickup {
+                PickupArg::Single => synth::Pickup::SingleCoil,
+                PickupArg::Humbucker => synth::Pickup::Humbucker,
+            };
+            let position = match (args.position, args.pickup) {
+                (Some(PositionArg::Neck), _) | (None, PickupArg::Single) => synth::Position::Neck,
+                (Some(PositionArg::Bridge), _) | (None, PickupArg::Humbucker) => {
+                    synth::Position::Bridge
+                }
+            };
+            let out = synth::render(pickup, position, args.sample_rate);
+            write_mono(&args.output, &out, args.sample_rate)?;
+            eprintln!(
+                "{} ({:.1} s, {:?} at the {:?})",
+                args.output.display(),
+                out.len() as f64 / args.sample_rate as f64,
+                pickup,
+                position
+            );
+            Ok(())
+        }
+    }
+}
+
+fn render(args: Args) -> Result<()> {
     let (samples, sample_rate) = read_mono(&args.input)?;
+    let at = |secs: Option<f64>, default: usize| {
+        secs.map_or(default, |s| {
+            ((s.max(0.0) * sample_rate as f64) as usize).min(samples.len())
+        })
+    };
+    let (from, to) = (at(args.start, 0), at(args.end, samples.len()));
+    if from >= to {
+        bail!("--start must be before --end and inside the file");
+    }
+    let input_gain = 10f32.powf(args.input_gain_db / 20.0);
+    let samples: Vec<f32> = samples[from..to].iter().map(|v| v * input_gain).collect();
 
     let mut amp = Amp::new(sample_rate as f32);
     amp.set_oversampling(Factor::from_ratio(args.oversampling).expect("validated by clap"));
@@ -133,6 +228,16 @@ fn main() -> Result<()> {
         let ir = cab::prepare_ir(ir, ir_rate, sample_rate)?;
         out = cab::convolve(&out, &ir);
         eprintln!("cabinet: {} ({} samples)", path.display(), ir.len());
+    }
+
+    if let Some(target_db) = args.normalize {
+        let rms = (out.iter().map(|&v| (v as f64).powi(2)).sum::<f64>() / out.len().max(1) as f64)
+            .sqrt() as f32;
+        let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        if rms > 0.0 {
+            let gain = (10f32.powf(target_db / 20.0) / rms).min(10f32.powf(-1.0 / 20.0) / peak);
+            out.iter_mut().for_each(|v| *v *= gain);
+        }
     }
 
     write_mono(&args.output, &out, sample_rate)?;
