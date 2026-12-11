@@ -8,7 +8,9 @@
 
 mod amp;
 mod archetype;
+mod chain;
 mod controls;
+mod follower;
 mod oversample;
 mod smooth;
 mod tonestack;
@@ -16,7 +18,9 @@ mod triode;
 
 pub use amp::Amp;
 pub use archetype::Archetype;
+pub use chain::Chain;
 pub use controls::Controls;
+pub use follower::{CathodeFollower, FollowerValues};
 pub use oversample::{Factor, Oversampler};
 pub use smooth::Smoothed;
 pub use tonestack::{Taper, ToneStack, ToneStackValues};

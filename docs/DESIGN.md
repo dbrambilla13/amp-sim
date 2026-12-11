@@ -152,9 +152,8 @@ Dempwolf come sorgenti B). Placca massima / minima:
 
 Il test `matches_ngspice` confronta questi valori.
 
-**Preamplificatore provvisorio**: due stadi in cascata con il Gain in mezzo
-(curva logaritmica) e il tone stack dell'archetipo (sezione seguente). Cathode
-follower, finale e sag arrivano con i passi successivi.
+**Preamplificatore**: la catena di ogni archetipo è nella sezione "Catena del
+preamplificatore". Finale e sag arrivano con i passi successivi.
 
 **Livelli**: un campione di 1,0 è 1 V all'ingresso dell'amplificatore
 (`FULL_SCALE_VOLTS`). Un pickup single coil dà picchi intorno a 0,5 V, un
@@ -163,6 +162,57 @@ saturazione dipende dal livello vero.
 
 **CPU**: 23 s di audio con due stadi a 4× si elaborano in 2,8 s, circa 8 volte
 più veloce del tempo reale su un core.
+
+## Cathode follower
+
+`amp-core/src/follower.rs`: 12AX7 con la placca all'alimentazione e 100k sul
+catodo, collegato in continua alla placca dello stadio prima. La griglia sta alla
+tensione di quella placca, poco sotto il catodo. Quando lo stadio prima va in
+interdizione la sua placca sale, la griglia supera il catodo, la corrente di
+griglia scorre nella resistenza in serie e la cima dell'onda si appiattisce: è il
+clipping asimmetrico tipico del Plexi. Non ci sono condensatori: ogni campione è
+un Newton 2×2.
+
+- **Resistenza in serie**: grid stopper più l'impedenza d'uscita della placca che
+  lo pilota, 270k + 60k sul Crunch. È un'approssimazione: la placca è trattata
+  come una sorgente con quell'impedenza, non risolta insieme al follower.
+- **Alimentazione**: 330 V. Il follower prende un nodo più alto degli stadi di
+  guadagno (250 V per ora). A 250 V la valvola non regge la corrente del catodo e
+  starebbe in conduzione di griglia anche a riposo.
+- **Uscita**: pilota il tone stack come una sorgente da 1k. Il carico del tone
+  stack sul follower non è modellato.
+
+Validazione con ngspice (`spice/cathode_follower.cir`), con il follower pilotato
+dalla placca di `ECC83_PREAMP` a riposo (170,10 V):
+
+| Ingresso | ngspice: catodo max / min | Rust |
+| --- | --- | --- |
+| a riposo | 170,775 V | entro 0,01 V |
+| ±1 V, 200 Hz | 171,761 / 169,789 V | entro 0,05 V |
+| ±80 V, 200 Hz | 231,969 / 91,987 V | entro 0,05 V |
+
+A ±80 V la cima sale di 61 V e il fondo scende di 79 V.
+
+## Catena del preamplificatore
+
+`amp-core/src/chain.rs`: un archetipo sceglie gli stadi, l'ordine e i valori.
+
+| | American Clean | British Crunch | British Chime |
+| --- | --- | --- | --- |
+| Primo triodo | 100k, 1,5k ∥ 25 µF | 100k, 2,7k ∥ 0,68 µF | 220k, 1,5k ∥ 25 µF |
+| Poi | tone stack, Gain | Gain | Gain |
+| Secondo triodo | 100k, 1,5k ∥ 25 µF | 100k, 820 Ω senza bypass | 220k, 1,5k ∥ 25 µF |
+| Poi | — | cathode follower, tone stack | cathode follower (150k in serie), tone stack |
+
+Il primo stadio prende la chitarra senza condensatore di accoppiamento.
+
+- **Crunch**: i 0,68 µF sul primo catodo alzano il guadagno solo sopra i bassi,
+  quindi i bassi restano asciutti prima della saturazione. Il secondo stadio senza
+  bypass ha meno guadagno ma più margine.
+- **Chime**: i valori sono tipici, non la copia di uno schema. Mancano ancora i
+  condensatori "bright" sui volumi.
+
+CPU: 23 s di audio sul Crunch in 3,7 s, circa 6 volte più veloce del tempo reale.
 
 ## Tone stack
 
@@ -261,7 +311,7 @@ dettagli in `irs/README.md`.
    DI vere e chitarra sintetica per l'ascolto.
 4. ✅ Tone stack FMV (valori Fender e Marshall) e Top Boost, con la mappatura dei
    controlli comuni.
-5. Cathode follower e catena del preamplificatore per i tre archetipi.
+5. ✅ Cathode follower e catena del preamplificatore per i tre archetipi.
 6. Inverter di fase, finale push-pull, controreazione e presence.
 7. Alimentazione con sag e carico di altoparlante.
 8. Calibrazione dei tre archetipi all'ascolto (tutto a ore 12 = tipico) e
