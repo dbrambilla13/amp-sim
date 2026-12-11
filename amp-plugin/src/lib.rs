@@ -210,8 +210,15 @@ impl Vst3Plugin for AmpPlugin {
         &[Vst3SubCategory::Fx, Vst3SubCategory::Distortion];
 }
 
+// The pinned vst3-sys expands to `vtable!(…;)` in expression position. Rust 1.100 reports it as
+// a future-incompatibility lint here (rust-lang/rust#79813); when it becomes a hard error the
+// VST3 build needs a fixed vst3-sys. `unknown_lints` keeps older compilers quiet.
 #[cfg(feature = "vst3")]
-nih_export_vst3!(AmpPlugin);
+#[allow(unknown_lints, semicolon_in_expressions_from_non_local_macros)]
+mod vst3_export {
+    use super::AmpPlugin;
+    nih_plug::nih_export_vst3!(AmpPlugin);
+}
 
 #[cfg(test)]
 mod tests {
