@@ -74,9 +74,10 @@ Sono i fenomeni che il modello deve riprodurre con fedeltà, anche dove il resto
    valutare una piccola simulazione del potenziometro di volume e del cavo
    (opzionale).
 6. **Niente aliasing**: la saturazione genera armoniche sopra Nyquist, quindi le
-   parti non lineari girano sovracampionate (4× di partenza, 8× se serve).
-7. **Latenza**: nessun lookahead. Il sovracampionamento usa filtri con latenza
-   minima e la latenza viene dichiarata all'host.
+   parti non lineari girano sovracampionate (4× di default; 1, 2 e 8 selezionabili).
+7. **Latenza**: nessun lookahead. Il sovracampionamento usa filtri IIR half-band
+   polifase (lo schema di HIIR di Laurent de Soras): ritardo di pochi campioni,
+   fase non lineare solo vicino a Nyquist, nessuna latenza da dichiarare all'host.
 
 ## Carico di altoparlante
 
@@ -102,6 +103,26 @@ Validazione: ogni stadio ha una simulazione ngspice di riferimento dello stesso
 circuito. I test confrontano risposta in frequenza dei tone stack e curve di
 trasferimento e dinamiche degli stadi non lineari entro una tolleranza.
 
+## Sovracampionamento
+
+`amp-core/src/oversample.rs`: stadi 2× in cascata, ciascuno con due catene di
+all-pass del primo ordine. I coefficienti si calcolano all'avvio (progetto
+ellittico di de Soras).
+
+| Stadio | Coefficienti | Banda di transizione |
+| --- | --- | --- |
+| 1× → 2× | 12 | 0,03 (piatto fino a ~22,5 kHz a 48 kHz) |
+| 2× → 4× | 6 | 0,2 |
+| 4× → 8× | 4 | 0,3 |
+
+Misure nei test, a 48 kHz: risposta piatta entro 0,1 dB fino a 18 kHz e
+reiezione delle immagini oltre 130 dB. Su una sinusoide a 5 kHz saturata con
+forza, l'aliasing peggiore passa da −17 dB (senza) a −87 dB (4×). L'ultimo valore
+è il residuo a 23 kHz, nella banda di transizione e inudibile.
+
+`Amp` passa ogni blocco all'oversampler, a pezzi di 256 campioni, e gli stadi
+non lineari girano nella closure ad alta frequenza.
+
 ## Architettura
 
 ```
@@ -122,11 +143,13 @@ Regole del percorso audio (`Amp::process` e tutto ciò che chiama):
 
 ## IR per i test d'ascolto
 
-L'uscita "nuda" di un amplificatore saturo suona aspra: per ascoltare i render
-`amp-cli` userà un IR per archetipo (2x12 Alnico Blue per il Chime, 2x12 Jensen
-C12N per il Clean, 4x12 Greenback per il Crunch). Gli IR stanno in `irs/`,
-ignorata da git, con fonte e licenza annotate in `irs/README.md`: molti IR
-gratuiti non si possono ridistribuire.
+L'uscita "nuda" di un amplificatore saturo suona aspra. Per ascoltare i render,
+`amp-cli --cab` passa il risultato per l'IR dell'archetipo (convoluzione FFT
+offline). L'IR viene ricampionato se serve e scalato a energia unitaria, così le
+tre casse si confrontano a volume simile. `irs/fetch.sh` scarica tre IR del Line 6
+Allure Pack (stile AC30 G12, Fender Deluxe P12N, 4x12 Greenback) e ne verifica
+l'hash. Restano fuori da git perché la licenza non ne permette la ridistribuzione:
+dettagli in `irs/README.md`.
 
 ## Licenze
 
@@ -140,7 +163,7 @@ gratuiti non si possono ridistribuire.
 ## Piano
 
 1. ✅ Workspace, interfaccia `Amp`/`Controls`, CLI, plugin CLAP, CI.
-2. Sovracampionamento (4×, filtri a latenza minima) e convoluzione IR nella CLI.
+2. ✅ Sovracampionamento (4×, filtri a latenza minima) e convoluzione IR nella CLI.
 3. Stadio a triodo con corrente di griglia e bias shift, validato con ngspice.
 4. Tone stack FMV (valori Fender e Marshall) e Top Boost, con la mappatura dei
    controlli comuni.

@@ -9,9 +9,11 @@
 mod amp;
 mod archetype;
 mod controls;
+mod oversample;
 mod smooth;
 
 pub use amp::Amp;
 pub use archetype::Archetype;
 pub use controls::Controls;
+pub use oversample::{Factor, Oversampler};
 pub use smooth::Smoothed;

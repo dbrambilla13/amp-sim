@@ -15,3 +15,4 @@ amp-core.workspace = true
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 hound = "3.5"
+realfft = "3"
