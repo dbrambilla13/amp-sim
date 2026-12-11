@@ -41,9 +41,10 @@ Do small, clear asks and reply on the thread. Take a design change to the user a
 
 ## Merging
 
-The owner allows one automatic merge path: the `Claude review` workflow described in
-`docs/AUTOMATION.md`, and only its merge step. A watch (`/ship`, `/steward`) or any other session never merges and never
-enables auto-merge.
+The owner lets Claude merge, on the two paths in `docs/AUTOMATION.md` only. One is the session that
+opened the pull request; the other is the `Claude review` workflow's merge step. Both merge only
+under the conditions there, squash, and delete the branch. A watch on a pull request that another
+session opened, or that a person opened, never merges. Nobody enables auto-merge.
 
 ## Never
 - Force-push, rebase or amend a branch that has commits from someone else.

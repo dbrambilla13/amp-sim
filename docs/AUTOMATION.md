@@ -1,9 +1,15 @@
 # Automatic review and merge
 
-`.github/workflows/claude-review.yml` runs every time CI finishes on a pull request. It is the only
-automation allowed to merge into `main`.
+The owner works from a phone and lets Claude merge. Two paths may merge into `main`, and no other:
 
-## What it does
+1. **The Claude session that opened the pull request** (in use today). It follows its own pull
+   request until CI is green. It reviews the whole diff and fixes real findings, including those
+   from `/ship` or `/code-review`. It squash-merges when the conditions under "Merge" below hold,
+   then deletes the branch. It stops and asks the owner in the cases under "When it stops".
+2. **`.github/workflows/claude-review.yml`** (off until a key is added, see "Setup"). It runs every
+   time CI finishes on a pull request and follows the steps below.
+
+## What happens on a pull request
 
 For an open, non-draft pull request from a branch of this repository, on the commit CI just
 checked:
