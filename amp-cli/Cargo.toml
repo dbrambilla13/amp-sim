@@ -1,0 +1,17 @@
+[package]
+name = "amp-cli"
+description = "Render WAV files through amp-core, for listening tests and measurements."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "amp-cli"
+path = "src/main.rs"
+
+[dependencies]
+amp-core.workspace = true
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+hound = "3.5"

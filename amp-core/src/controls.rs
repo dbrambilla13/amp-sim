@@ -1,0 +1,60 @@
+use crate::Archetype;
+
+/// The controls every archetype shares.
+///
+/// Knobs are normalised to `0.0..=1.0` (a real amp's 0–10); each archetype maps them onto its own
+/// circuit so that noon sounds typical of that amp. Values outside the range are clamped.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Controls {
+    pub archetype: Archetype,
+    /// Preamp drive.
+    pub gain: f32,
+    pub bass: f32,
+    pub mid: f32,
+    pub treble: f32,
+    /// Power-amp treble. On the British Chime it stands in for the Cut control, inverted.
+    pub presence: f32,
+    /// Power-amp drive: compression and supply sag come from here.
+    pub master: f32,
+    /// Output level in dB. Does not change the sound.
+    pub output_db: f32,
+    /// Load the power amp with a simulated loudspeaker impedance instead of a resistor.
+    pub speaker_load: bool,
+}
+
+impl Default for Controls {
+    fn default() -> Self {
+        Self {
+            archetype: Archetype::default(),
+            gain: 0.5,
+            bass: 0.5,
+            mid: 0.5,
+            treble: 0.5,
+            presence: 0.5,
+            master: 0.5,
+            output_db: 0.0,
+            speaker_load: true,
+        }
+    }
+}
+
+impl Controls {
+    /// The same controls with every knob clamped to its range.
+    pub fn clamped(self) -> Self {
+        let knob = |v: f32| if v.is_nan() { 0.5 } else { v.clamp(0.0, 1.0) };
+        Self {
+            gain: knob(self.gain),
+            bass: knob(self.bass),
+            mid: knob(self.mid),
+            treble: knob(self.treble),
+            presence: knob(self.presence),
+            master: knob(self.master),
+            output_db: if self.output_db.is_nan() {
+                0.0
+            } else {
+                self.output_db.clamp(-60.0, 24.0)
+            },
+            ..self
+        }
+    }
+}
