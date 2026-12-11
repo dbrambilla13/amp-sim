@@ -3,10 +3,12 @@
 # Line 6 Allure Pack is a free download, but its licence does not grant redistribution.
 set -euo pipefail
 cd "$(dirname "$0")"
+# sha256sum on Linux, shasum on macOS.
+if command -v sha256sum >/dev/null; then sha="sha256sum"; else sha="shasum -a 256"; fi
 base="https://media.githubusercontent.com/media/fnpngn/IR/master/Allure%20Pack"
 fetch() { # name file sha256
   curl -fsSL -o "$1.wav.tmp" "$base/$2"
-  echo "$3  $1.wav.tmp" | sha256sum -c --quiet -
+  echo "$3  $1.wav.tmp" | $sha -c --quiet -
   mv "$1.wav.tmp" "$1.wav"
   echo "irs/$1.wav ← $2"
 }

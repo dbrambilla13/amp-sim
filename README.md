@@ -19,8 +19,10 @@ di/fetch.sh                                  # scarica due DI di chitarra vera
 cargo run -p amp-cli -- synth strat.wav --pickup single     # DI sintetica
 cargo run -p amp-cli -- render di/wright-a.wav out.wav --start 35 --end 58 \
   --archetype crunch --cab --normalize -20   # con la cassa, a volume d'ascolto
-cargo xtask bundle amp-plugin --release      # plugin CLAP in target/bundled/
-cargo xtask bundle amp-plugin --release --features vst3   # anche VST3 (GPLv3)
+cargo xtask bundle amp-plugin --release --features vst3   # plugin VST3 (GPLv3) in target/bundled/
 ```
 
 `spice/` contiene le netlist ngspice usate per validare gli stadi.
+
+Per provare il plugin in Reaper su Mac: [`docs/MAC.md`](docs/MAC.md). La CI lo compila e lo
+valida a ogni push su `main`.
