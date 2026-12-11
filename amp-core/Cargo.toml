@@ -1,0 +1,9 @@
+[package]
+name = "amp-core"
+description = "Circuit-modeled guitar amplifier DSP: no plugin, audio-device or allocation in the audio path."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]

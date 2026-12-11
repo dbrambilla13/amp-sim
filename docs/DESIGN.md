@@ -1,0 +1,152 @@
+# Amp Sim: documento di progetto
+
+Un amplificatore per chitarra **idealizzato**, simulato a partire dal circuito, che
+elabora l'audio in tempo reale. Scritto in Rust.
+
+## Obiettivo
+
+1. **La sensazione al tocco viene prima di tutto.** Il modello deve rispondere
+   alla dinamica della mano e al volume della chitarra come un amplificatore a
+   valvole.
+2. **Il suono deve essere simile allo stile di riferimento**, non la copia di un
+   esemplare. Le imperfezioni dei modelli originali (ronzio, rumore, tolleranze,
+   invecchiamento) non servono.
+3. **Tempo reale**: latenza bassa e costo di CPU sostenibile in un plugin.
+
+## Fuori dal progetto
+
+- **Cassa e altoparlante**: il plugin finisce all'uscita del finale. Il suono
+  della cassa lo fanno un IR esterno o una cassa reale.
+- **Riverbero e tremolo** (anche quelli del Twin Reverb).
+- Rumore, ronzio, microfonicità.
+
+## I tre archetipi
+
+Nel codice e verso l'utente si usano nomi descrittivi: Vox, Fender e Marshall
+sono marchi registrati e restano solo come riferimento tecnico.
+
+| Nome | Riferimento | Preamplificatore | Tone stack | Finale | Dove satura |
+| --- | --- | --- | --- | --- | --- |
+| British Chime | Vox AC30 Top Boost | ECC83, canale Top Boost | Top Boost (treble, bass) | 4× EL84 in classe AB polarizzati di catodo, senza controreazione globale | soprattutto nel finale; comprime presto |
+| American Clean | Fender Twin Reverb (blackface) | 12AX7, canale Vibrato | FMV con valori Fender: medi bassi | 4× 6L6 con controreazione | quasi solo a volume alto; resta pulito a lungo |
+| British Crunch | Marshall Plexi (1959 Super Lead) | due triodi 12AX7 in cascata (canali uniti), cathode follower | FMV con valori Marshall dopo il cathode follower: medi alti | 4× EL34 con controreazione e presence | nel preamplificatore e, a master alto, nel finale |
+
+Un archetipo è una **configurazione** di moduli comuni (quali, in che ordine, con
+quali valori), non un motore a parte. Un quarto stile si aggiunge scrivendo una
+nuova configurazione.
+
+## Controlli uguali per tutti
+
+| Controllo | Significato | Note per archetipo |
+| --- | --- | --- |
+| Style | archetipo | |
+| Gain | saturazione del preamplificatore | |
+| Bass, Mid, Treble | tone stack dell'archetipo | il Top Boost non ha Mid: lo aggiungiamo come controllo dei medi nello stesso stadio |
+| Presence | alti nel finale | sul British Chime sostituisce il Cut, invertito; sul Twin (che non ha Presence) agisce sulla controreazione come sugli altri |
+| Master | quanto si spinge il finale | il Plexi non ha master: a 10 si comporta come il Plexi a volume pieno |
+| Output | livello d'uscita | non cambia il suono |
+| Speaker load | carico di altoparlante simulato | attivo di default |
+
+Le manopole vanno da 0 a 10. Per ogni archetipo la mappatura è calibrata perché
+con tutto a ore 12 suoni **tipico** di quell'amplificatore.
+
+## La sensazione al tocco
+
+Sono i fenomeni che il modello deve riprodurre con fedeltà, anche dove il resto
+è semplificato:
+
+1. **Corrente di griglia e bias shift** nei triodi: con la pennata forte la
+   griglia conduce, il condensatore di accoppiamento si carica e il punto di
+   lavoro si sposta. Il suono si rompe sull'attacco e "si riapre" mentre la nota
+   decade. Serve un modello del triodo con la corrente di griglia (Koren o
+   Dempwolf) e i condensatori di accoppiamento nel circuito, non un waveshaper
+   statico.
+2. **Condensatori di bypass dei catodi**: la loro carica cambia guadagno e
+   risposta con la dinamica.
+3. **Sag dell'alimentazione**: sugli accordi forti la tensione cala e
+   l'amplificatore comprime, poi recupera. Forte su British Chime (raddrizzatore
+   a valvola GZ34), medio su British Crunch (raddrizzatore a diodi, ma finale
+   spinto), quasi assente su American Clean.
+4. **Compressione del finale**: dipende dalla controreazione (nessuna sul Chime,
+   media sul Crunch, forte sul Clean).
+5. **Volume della chitarra**: abbassandolo il suono torna pulito senza perdere
+   brillantezza. Lo ottengono i punti 1–4 se l'ingresso ha l'impedenza giusta;
+   valutare una piccola simulazione del potenziometro di volume e del cavo
+   (opzionale).
+6. **Niente aliasing**: la saturazione genera armoniche sopra Nyquist, quindi le
+   parti non lineari girano sovracampionate (4× di partenza, 8× se serve).
+7. **Latenza**: nessun lookahead. Il sovracampionamento usa filtri con latenza
+   minima e la latenza viene dichiarata all'host.
+
+## Carico di altoparlante
+
+Il finale lavora contro l'impedenza di un altoparlante generico: picco di
+risonanza nei bassi (circa 80–120 Hz) e impedenza crescente sugli acuti. Cambia
+la risposta e la compressione del finale, anche quando dopo c'è un IR registrato
+su carico resistivo. Modello: rete RLC equivalente vista attraverso il
+trasformatore d'uscita. Con una cassa reale dopo un finale neutro va spento
+(`Speaker load` off).
+
+## Come si modella
+
+| Parte | Metodo |
+| --- | --- |
+| Stadi a triodo, cathode follower | circuito con triodo non lineare (corrente di griglia inclusa), risolto per campione: metodo DK / spazio di stato con Newton-Raphson, oppure WDF con una radice non lineare |
+| Tone stack (FMV, Top Boost) | lineari: filtri IIR di terzo ordine ricavati dalle funzioni di trasferimento, coefficienti ricalcolati quando cambia un controllo |
+| Inverter di fase e finale push-pull | modello semplificato: pentodo/tetrodo push-pull con crossover, controreazione e presence come filtro nel loop |
+| Trasformatore d'uscita | banda passante e saturazione leggera, senza isteresi completa |
+| Alimentazione | sag con raddrizzatore (valvola o diodi), resistenza e condensatore di filtro, pilotato dalla corrente media del finale |
+| Carico di altoparlante | RLC equivalente |
+
+Validazione: ogni stadio ha una simulazione ngspice di riferimento dello stesso
+circuito. I test confrontano risposta in frequenza dei tone stack e curve di
+trasferimento e dinamiche degli stadi non lineari entro una tolleranza.
+
+## Architettura
+
+```
+amp-core/    il modello: nessuna dipendenza da plugin o scheda audio
+amp-cli/     elabora WAV offline: test d'ascolto, misure, confronto con ngspice
+amp-plugin/  nih-plug: parametri dell'host → Controls, CLAP (VST3 opzionale)
+xtask/       bundle del plugin: cargo xtask bundle amp-plugin --release
+```
+
+Regole del percorso audio (`Amp::process` e tutto ciò che chiama):
+
+- niente allocazioni, lock, I/O o chiamate bloccanti. Nel plugin in debug
+  `assert_process_allocs` interrompe chi alloca;
+- i buffer si dimensionano in `Amp::new` / `Amp::set_sample_rate`;
+- ogni controllo è smussato (`Smoothed`), così girare una manopola non fa click;
+- elaborazione mono: su una traccia stereo il plugin elabora il canale sinistro
+  e lo copia a destra.
+
+## IR per i test d'ascolto
+
+L'uscita "nuda" di un amplificatore saturo suona aspra: per ascoltare i render
+`amp-cli` userà un IR per archetipo (2x12 Alnico Blue per il Chime, 2x12 Jensen
+C12N per il Clean, 4x12 Greenback per il Crunch). Gli IR stanno in `irs/`,
+ignorata da git, con fonte e licenza annotate in `irs/README.md`: molti IR
+gratuiti non si possono ridistribuire.
+
+## Licenze
+
+- **CLAP**: nessun vincolo, è il formato di default.
+- **VST3**: i binding usati da nih-plug sono GPLv3. Una build VST3 (feature
+  `vst3`) va distribuita rispettando la GPLv3. Per uso personale non conta.
+- **AU** (Logic, GarageBand): non supportato direttamente; si può aggiungere con
+  `clap-wrapper` in un secondo momento.
+- La licenza del progetto è ancora da scegliere.
+
+## Piano
+
+1. ✅ Workspace, interfaccia `Amp`/`Controls`, CLI, plugin CLAP, CI.
+2. Sovracampionamento (4×, filtri a latenza minima) e convoluzione IR nella CLI.
+3. Stadio a triodo con corrente di griglia e bias shift, validato con ngspice.
+4. Tone stack FMV (valori Fender e Marshall) e Top Boost, con la mappatura dei
+   controlli comuni.
+5. Cathode follower e catena del preamplificatore per i tre archetipi.
+6. Inverter di fase, finale push-pull, controreazione e presence.
+7. Alimentazione con sag e carico di altoparlante.
+8. Calibrazione dei tre archetipi all'ascolto (tutto a ore 12 = tipico) e
+   misura del costo di CPU.
+9. Interfaccia grafica del plugin (facoltativa).

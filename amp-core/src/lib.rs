@@ -1,0 +1,17 @@
+//! Circuit-modeled guitar amplifier.
+//!
+//! The crate knows nothing about plugins or audio devices: callers hand it blocks of mono `f32`
+//! samples. See `docs/DESIGN.md` for the model and the order in which its stages are built.
+//!
+//! Real-time rule: nothing reached from [`Amp::process`] allocates, locks or blocks. All buffers
+//! are sized in [`Amp::new`] / [`Amp::set_sample_rate`].
+
+mod amp;
+mod archetype;
+mod controls;
+mod smooth;
+
+pub use amp::Amp;
+pub use archetype::Archetype;
+pub use controls::Controls;
+pub use smooth::Smoothed;

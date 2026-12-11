@@ -1,0 +1,159 @@
+name: Claude review
+
+# After CI finishes on a pull request: Claude reviews it, fixes and pushes when something is
+# wrong (the push runs CI again, which brings it back here), and squash-merges when CI is green
+# and nothing is left. Rules: docs/AUTOMATION.md.
+#
+# Needs the Claude GitHub App on this repository and one secret: CLAUDE_CODE_OAUTH_TOKEN
+# (`claude setup-token`) or ANTHROPIC_API_KEY.
+#
+# workflow_run always uses this file from main, and runs PR code with write access: only
+# same-repository branches pass the check below, so only people who can push here reach it.
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: read
+  checks: read
+  id-token: write
+
+concurrency:
+  group: claude-review-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+env:
+  MAX_FIX_ROUNDS: 3
+
+jobs:
+  review:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.pull_requests[0] &&
+      (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      CI_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Decide whether to run
+        id: gate
+        env:
+          HAS_KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          skip() { echo "$1"; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          [ "$HAS_KEY" = "true" ] || skip "No CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret: skipping."
+          pr=$(gh api "repos/$REPO/pulls/$PR")
+          [ "$(jq -r .state <<<"$pr")" = "open" ] || skip "PR #$PR is not open."
+          [ "$(jq -r .draft <<<"$pr")" = "false" ] || skip "PR #$PR is a draft."
+          [ "$(jq -r .head.sha <<<"$pr")" = "$HEAD_SHA" ] || skip "PR #$PR has a newer commit; its own CI run will come here."
+          rounds=$(gh api "repos/$REPO/pulls/$PR/commits?per_page=100" \
+            --jq '[.[] | select(.commit.message | test("(?m)^Review-Round: auto$"))] | length')
+          if [ "$rounds" -ge "$MAX_FIX_ROUNDS" ]; then
+            marker="<!-- claude-review:round-limit -->"
+            if ! gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq '.[].body' | grep -qF "$marker"; then
+              gh api "repos/$REPO/issues/$PR/comments" -f body="$marker
+          La revisione automatica si è fermata: questa pull request ha già avuto $rounds correzioni automatiche. Serve il tuo intervento; il merge resta a te."
+            fi
+            skip "Fix round limit reached on PR #$PR."
+          fi
+          echo "base=$(jq -r .base.ref <<<"$pr")" >> "$GITHUB_OUTPUT"
+          echo "head=$(jq -r .head.ref <<<"$pr")" >> "$GITHUB_OUTPUT"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'true'
+        with:
+          ref: ${{ steps.gate.outputs.head }}
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.gate.outputs.go == 'true'
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.gate.outputs.go == 'true'
+
+      - name: Review and fix
+        id: claude
+        if: steps.gate.outputs.go == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            You are the automatic reviewer of pull request #${{ env.PR }} in ${{ env.REPO }}.
+            The branch `${{ steps.gate.outputs.head }}` is checked out at ${{ env.HEAD_SHA }}; the
+            base is `${{ steps.gate.outputs.base }}`. CI on this commit: ${{ env.CI_CONCLUSION }}.
+
+            Read AGENTS.md, docs/DESIGN.md, docs/AUTOMATION.md and .claude/skills/steward/SKILL.md
+            first: they are the rules. Then:
+
+            1. Review the whole diff against origin/${{ steps.gate.outputs.base }} for bugs and for
+               broken project rules. Report only real problems, not style preferences.
+            2. Read the PR's review threads and comments (`gh pr view`, `gh api`). A comment that ends
+               with the Claude Code footer, or comes from /ship or /code-review, is a finding to
+               fix if it is real. Any other comment from a person that is not answered yet means
+               the owner must decide: do not fix it, return needs_owner.
+            3. If CI failed, find the root cause in the logs (`gh run view --log-failed`) and fix it.
+            4. If there is something to fix, and fixing it changes no design decision (archetypes,
+               shared controls, stages, licence, plugin formats): fix it, run every check in the
+               steward skill until they pass, commit on this branch with a message whose last line
+               is exactly `Review-Round: auto`, and `git push origin HEAD:${{ steps.gate.outputs.head }}`.
+               Reply on each Claude thread you addressed. Return pushed_fix.
+            5. If a fix would change a design decision, or you cannot fix it, comment on the PR in
+               Italian saying what and why, and return needs_owner.
+            6. If CI is success and there is nothing to fix, return merge. Do not merge yourself: a
+               later step does it after checking the PR again.
+
+            Never merge, enable auto-merge, force-push, rebase, or skip or loosen a test. Write PR
+            comments in Italian and end each with:
+
+            ---
+            _Revisione automatica di Claude Code_
+          claude_args: >-
+            --max-turns 80
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(cargo:*),Bash(rustup:*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr checks:*),Bash(gh run view:*),Bash(gh api:*)"
+            --disallowedTools "Bash(gh pr merge:*),Bash(git push --force:*),Bash(git push -f:*)"
+            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["merge","pushed_fix","needs_owner"]},"summary":{"type":"string"}},"required":["verdict","summary"]}'
+
+      - name: Merge
+        if: >-
+          steps.gate.outputs.go == 'true' &&
+          env.CI_CONCLUSION == 'success' &&
+          fromJSON(steps.claude.outputs.structured_output || '{}').verdict == 'merge'
+        run: |
+          set -euo pipefail
+          pr=$(gh api "repos/$REPO/pulls/$PR")
+          [ "$(jq -r .head.sha <<<"$pr")" = "$HEAD_SHA" ] || { echo "Head moved: not merging."; exit 0; }
+          [ "$(jq -r .draft <<<"$pr")" = "false" ] || { echo "Draft: not merging."; exit 0; }
+          changes=$(gh api "repos/$REPO/pulls/$PR/reviews?per_page=100" \
+            --jq '[group_by(.user.login)[] | last | select(.state == "CHANGES_REQUESTED")] | length')
+          [ "$changes" = "0" ] || { echo "Changes requested: not merging."; exit 0; }
+          open_threads=$(gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F n="$PR" -f query='
+            query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){
+              pullRequest(number:$n){reviewThreads(first:100){nodes{isResolved}}}}}' \
+            --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length')
+          [ "$open_threads" = "0" ] || { echo "$open_threads open review threads: not merging."; exit 0; }
+          failing=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.name != "review") | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")] | length')
+          [ "$failing" = "0" ] || { echo "$failing failing checks: not merging."; exit 0; }
+          gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash -f sha="$HEAD_SHA"
+          echo "Merged PR #$PR."
+          # Delete the merged branch (also done by the repository setting, when it is on).
+          head=$(jq -r .head.ref <<<"$pr")
+          if [ "$head" != "$(jq -r .base.ref <<<"$pr")" ] && [ "$head" != "main" ]; then
+            gh api -X DELETE "repos/$REPO/git/refs/heads/$head" 2>/dev/null \
+              && echo "Deleted branch $head." || echo "Branch $head already gone."
+          fi

@@ -1,0 +1,20 @@
+[package]
+name = "amp-plugin"
+description = "amp-core as a CLAP plugin (VST3 with the `vst3` feature)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+default = []
+# nih-plug's VST3 bindings are GPLv3: a VST3 build must be distributed under GPLv3 terms.
+vst3 = ["nih_plug/vst3"]
+
+[dependencies]
+amp-core.workspace = true
+# `assert_process_allocs` aborts debug builds that allocate on the audio thread.
+nih_plug = { workspace = true, features = ["assert_process_allocs"] }
