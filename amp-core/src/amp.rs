@@ -1,14 +1,18 @@
-use crate::{Controls, Smoothed};
+use crate::{Controls, Factor, Oversampler, Smoothed};
 
 const SMOOTHING_MS: f32 = 20.0;
+/// Longest slice the oversampler handles at once; longer blocks are split.
+const MAX_CHUNK: usize = 256;
 
 /// The whole amplifier: one instance per mono signal.
 ///
-/// Today only the output level is applied: the stages listed in `docs/DESIGN.md` are added one
-/// at a time behind this same interface, so the CLI and the plugin do not change.
+/// Today the signal only goes through the oversampler and the output level: the stages listed
+/// in `docs/DESIGN.md` are added one at a time behind this same interface, so the CLI and the
+/// plugin do not change. Nonlinear stages run at the oversampled rate.
 pub struct Amp {
     sample_rate: f32,
     controls: Controls,
+    oversampler: Oversampler,
     output_gain: Smoothed,
 }
 
@@ -18,6 +22,7 @@ impl Amp {
         let mut amp = Self {
             sample_rate,
             controls,
+            oversampler: Oversampler::new(Factor::default(), MAX_CHUNK),
             output_gain: Smoothed::new(db_to_gain(controls.output_db), SMOOTHING_MS, sample_rate),
         };
         amp.set_sample_rate(sample_rate);
@@ -36,6 +41,20 @@ impl Amp {
         self.sample_rate
     }
 
+    /// Rate at which the nonlinear stages run.
+    pub fn internal_rate(&self) -> f32 {
+        self.sample_rate * self.oversampler.factor().ratio() as f32
+    }
+
+    pub fn oversampling(&self) -> Factor {
+        self.oversampler.factor()
+    }
+
+    /// Real-time safe, but clears the filter state: change it while silent.
+    pub fn set_oversampling(&mut self, factor: Factor) {
+        self.oversampler.set_factor(factor);
+    }
+
     pub fn controls(&self) -> Controls {
         self.controls
     }
@@ -49,11 +68,15 @@ impl Amp {
 
     /// Clear all internal state (on transport stop or a new file). Real-time safe.
     pub fn reset(&mut self) {
+        self.oversampler.reset();
         self.output_gain.snap();
     }
 
     /// Process a block in place. Real-time safe.
     pub fn process(&mut self, block: &mut [f32]) {
+        self.oversampler.process(block, |_high_rate| {
+            // Preamp, power amp and supply stages go here (docs/DESIGN.md, plan steps 3–7).
+        });
         for sample in block {
             *sample *= self.output_gain.next_value();
         }
@@ -71,9 +94,17 @@ mod tests {
     #[test]
     fn unity_by_default() {
         let mut amp = Amp::new(48_000.0);
-        let mut block = [0.25f32; 64];
+        let mut block = vec![0.25f32; 4_800];
         amp.process(&mut block);
-        assert!(block.iter().all(|&s| (s - 0.25).abs() < 1e-6));
+        // DC passes the half-band filters at unity once they settle.
+        assert!(block[4_000..].iter().all(|&s| (s - 0.25).abs() < 1e-4));
+    }
+
+    #[test]
+    fn oversamples_by_default() {
+        let amp = Amp::new(48_000.0);
+        assert_eq!(amp.oversampling(), Factor::X4);
+        assert_eq!(amp.internal_rate(), 192_000.0);
     }
 
     #[test]
@@ -83,6 +114,7 @@ mod tests {
             output_db: -6.0,
             ..Controls::default()
         });
+        amp.set_oversampling(Factor::X1);
         let mut block = vec![1.0f32; 48_000];
         amp.process(&mut block);
         let last = *block.last().unwrap();
