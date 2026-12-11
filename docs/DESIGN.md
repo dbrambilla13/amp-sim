@@ -123,6 +123,59 @@ forza, l'aliasing peggiore passa da −17 dB (senza) a −87 dB (4×). L'ultimo 
 `Amp` passa ogni blocco all'oversampler, a pezzi di 256 campioni, e gli stadi
 non lineari girano nella closure ad alta frequenza.
 
+## Stadio a triodo
+
+`amp-core/src/triode.rs`: stadio a catodo comune con 12AX7, risolto per campione
+alla frequenza interna. Il circuito: condensatore d'ingresso, resistenza di fuga,
+grid stopper, valvola, resistenza di placca, catodo con Rk e Ck.
+
+- **Corrente di placca**: modello di Koren (mu 100, ex 1,4, kg1 1060, kp 600,
+  kvb 300).
+- **Corrente di griglia**: modello di Dempwolf. Carica il condensatore
+  d'ingresso sulle pennate forti e sposta il bias (bias shift), poi torna a riposo.
+- **Soluzione**: condensatori trapezoidali, Newton-Raphson 3×3 sui nodi griglia,
+  catodo e placca, con passo limitato. Il punto di lavoro si calcola all'avvio a
+  condensatori aperti.
+
+Valori di `StageValues::ECC83_PREAMP`: B+ 250 V, Ra 100k, Rk 1,5k, Ck 22 µF,
+Cin 22 nF, fuga 1M, stopper 68k. Punto di lavoro: placca 170,10 V, catodo
+1,198 V, 0,80 mA.
+
+Validazione con ngspice (`spice/triode_stage.cir`, stesso circuito con Koren e
+Dempwolf come sorgenti B). Placca massima / minima:
+
+| Ingresso | ngspice | Rust |
+| --- | --- | --- |
+| 0,01 V, 1 kHz | 170,71 / 169,49 V | entro lo 0,2% |
+| 2 V, 200 Hz | 249,14 / 93,59 V | entro lo 0,2% |
+| 8 V, 200 Hz | 250,00 / 83,20 V | entro lo 0,2% |
+
+Il test `matches_ngspice` confronta questi valori.
+
+**Preamplificatore provvisorio**: due stadi in cascata con il Gain in mezzo
+(curva logaritmica). Per ora è uguale per i tre archetipi: tra i render cambia
+solo l'IR. Tone stack, finale e sag arrivano con i passi successivi.
+
+**Livelli**: un campione di 1,0 è 1 V all'ingresso dell'amplificatore
+(`FULL_SCALE_VOLTS`). Un pickup single coil dà picchi intorno a 0,5 V, un
+humbucker intorno a 1 V: le DI vanno registrate (o scalate) così, perché la
+saturazione dipende dal livello vero.
+
+**CPU**: 23 s di audio con due stadi a 4× si elaborano in 2,8 s, circa 8 volte
+più veloce del tempo reale su un core.
+
+## Ingressi di prova
+
+- `di/fetch.sh` scarica due DI di chitarra vera dal dataset di Alec Wright
+  (GPL-3.0, modello di chitarra sconosciuto). Restano fuori da git: dettagli in
+  `di/README.md`.
+- `amp-cli synth` genera una frase di circa 21 s (note singole a forza
+  crescente, accordi, power chord, arpeggio) con un modello di corda
+  Karplus-Strong, il filtro a pettine della posizione del pickup e la risonanza
+  RLC del pickup: single coil al manico (stile Strat) o humbucker al ponte
+  (stile Les Paul).
+- Le DI personali vanno in `di/` e restano fuori da git.
+
 ## Architettura
 
 ```
@@ -164,7 +217,8 @@ dettagli in `irs/README.md`.
 
 1. ✅ Workspace, interfaccia `Amp`/`Controls`, CLI, plugin CLAP, CI.
 2. ✅ Sovracampionamento (4×, filtri a latenza minima) e convoluzione IR nella CLI.
-3. Stadio a triodo con corrente di griglia e bias shift, validato con ngspice.
+3. ✅ Stadio a triodo con corrente di griglia e bias shift, validato con ngspice;
+   DI vere e chitarra sintetica per l'ascolto.
 4. Tone stack FMV (valori Fender e Marshall) e Top Boost, con la mappatura dei
    controlli comuni.
 5. Cathode follower e catena del preamplificatore per i tre archetipi.

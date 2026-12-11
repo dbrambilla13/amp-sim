@@ -1,0 +1,31 @@
+* 12AX7 common-cathode stage: the circuit of amp-core/src/triode.rs (StageValues::ECC83_PREAMP).
+* Koren plate current, Dempwolf grid current. Run: ngspice -b triode_stage.cir
+.param mu=100 ex=1.4 kg1=1060 kp=600 kvb=300
+.param gg=6.06e-4 cg=13.9 xi=1.354
+.param amp=0.01 freq=1000
+
+.func sp(x) {ln(1+exp(x))}
+.func e1(vgk,vpk) {vpk/kp*sp(kp*(1/mu+vgk/sqrt(kvb+vpk*vpk)))}
+
+vbp bp 0 250
+vin in 0 sin(0 {amp} {freq})
+cin in a 22n
+rleak a 0 1meg
+rs a g 68k
+ra bp p 100k
+rk k 0 1.5k
+ck k 0 22u
+* plate current from P to K, grid current from G to K
+bp p k i = 2/kg1*pwr(max(e1(v(g,k),max(v(p,k),0)),0),ex)
+bg g k i = gg*pwr(sp(cg*v(g,k))/cg,xi)
+
+.control
+op
+print v(p) v(k) v(g)
+let vp0 = v(p)
+tran 2u 200m 0 2u
+meas tran pmax max v(p) from=150m to=200m
+meas tran pmin min v(p) from=150m to=200m
+print vp0
+.endc
+.end

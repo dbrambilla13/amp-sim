@@ -3,5 +3,8 @@
 /irs/*
 !/irs/README.md
 !/irs/fetch.sh
+/di/*
+!/di/README.md
+!/di/fetch.sh
 # Rendered test audio
 /renders/
