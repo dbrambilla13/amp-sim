@@ -1,6 +1,6 @@
 ---
 name: steward
-description: How /ship and /steward watches work on amp-sim pull requests. Covers the checks to run before every push, how to fix a red CI at its cause, which project rules a fix must keep, and what never to do (merge, force-push, silence a test).
+description: How /ship and /steward watches work on amp-sim pull requests. Covers the checks to run before every push, how to fix a red CI at its cause, which project rules a fix must keep, who may merge, and what never to do (force-push, silence a test).
 ---
 
 # Watching an amp-sim pull request
@@ -39,9 +39,13 @@ When the change touches `amp-plugin/` or the manifests, also run `cargo xtask bu
 
 Do small, clear asks and reply on the thread. Take a design change to the user as a proposal; do not push it. That covers the model, the controls, the archetypes or the plugin formats.
 
-## Never
+## Merging
 
-- Merge the pull request or enable auto-merge: the owner merges.
+The owner allows one automatic merge path: the hourly review task described in
+`docs/AUTOMATION.md`. A watch (`/ship`, `/steward`) or any other session never merges and never
+enables auto-merge.
+
+## Never
 - Force-push, rebase or amend a branch that has commits from someone else.
 - Push an empty commit, or close and reopen the PR to rerun CI.
 
