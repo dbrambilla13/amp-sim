@@ -41,8 +41,8 @@ Do small, clear asks and reply on the thread. Take a design change to the user a
 
 ## Merging
 
-The owner allows one automatic merge path: the hourly review task described in
-`docs/AUTOMATION.md`. A watch (`/ship`, `/steward`) or any other session never merges and never
+The owner allows one automatic merge path: the `Claude review` workflow described in
+`docs/AUTOMATION.md`, and only its merge step. A watch (`/ship`, `/steward`) or any other session never merges and never
 enables auto-merge.
 
 ## Never
