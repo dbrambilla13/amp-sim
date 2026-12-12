@@ -145,7 +145,8 @@ stessa finestra del plugin e la stessa cassa (vedi «IR delle casse»).
    uscita. L'app usa questi due dispositivi, al loro sample rate, con un buffer da 128
    campioni. Collega la chitarra a uno dei due ingressi e sceglilo nella finestra con
    **Guitar on: Input 1 / Input 2**; l'altro non si usa. Il suono esce uguale su
-   entrambe le uscite. Funziona con schede da 1 o 2 ingressi e altrettante uscite.
+   entrambe le uscite. Funziona con 1 ingresso e 1 o 2 uscite, o con 2 ingressi e 2 uscite.
+   All'avvio dal Terminale la prima riga dice quali dispositivi e quanti canali ha visto.
 4. Aprila. La prima volta macOS chiede l'accesso al microfono: consenti, altrimenti
    l'ingresso resta muto. Se l'hai negato: **Impostazioni di Sistema › Privacy e
    sicurezza › Microfono**.
@@ -167,7 +168,8 @@ Per scegliere altri dispositivi o un altro buffer, dal Terminale:
   --sample-rate 48000 --period-size 64
 ```
 
-`--audio-layout 2` è per le schede con 2 ingressi e 2 uscite, `1` per 1 e 1. Con le opzioni
+`--audio-layout 2` è per 2 ingressi e 2 uscite, `1` per 1 e 1, `3` per 1 ingresso e 2
+uscite. Con le opzioni
 il sample rate va dato (`--sample-rate`), e deve essere quello impostato per la scheda.
 
 `--help` mostra tutte le opzioni.

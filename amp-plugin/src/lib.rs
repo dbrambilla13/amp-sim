@@ -24,6 +24,8 @@ pub struct AmpPlugin {
     /// The cabinet was skipped while bypassed: clear its history before it plays again.
     cab_stale: bool,
     dry: Vec<f32>,
+    /// The layout has two inputs, so Input channel chooses between them.
+    stereo_in: bool,
 }
 
 #[derive(Enum, Debug, Clone, Copy, PartialEq)]
@@ -190,6 +192,7 @@ impl Default for AmpPlugin {
             cab_mix: Smoothed::new(1.0, CAB_FADE_MS, 48_000.0),
             cab_stale: false,
             dry: Vec::new(),
+            stereo_in: false,
         }
     }
 }
@@ -214,6 +217,12 @@ impl Plugin for AmpPlugin {
             main_output_channels: NonZeroU32::new(2),
             ..AudioIOLayout::const_default()
         },
+        // An interface that shows one input and two outputs (the app needs an exact match).
+        AudioIOLayout {
+            main_input_channels: NonZeroU32::new(1),
+            main_output_channels: NonZeroU32::new(2),
+            ..AudioIOLayout::const_default()
+        },
     ];
 
     const SAMPLE_ACCURATE_AUTOMATION: bool = false;
@@ -231,10 +240,11 @@ impl Plugin for AmpPlugin {
 
     fn initialize(
         &mut self,
-        _layout: &AudioIOLayout,
+        layout: &AudioIOLayout,
         buffer_config: &BufferConfig,
         _context: &mut impl InitContext<Self>,
     ) -> bool {
+        self.stereo_in = layout.main_input_channels.map(NonZeroU32::get) == Some(2);
         self.amp.set_sample_rate(buffer_config.sample_rate);
         self.amp.set_controls(self.params.controls());
         self.amp.reset();
@@ -261,7 +271,7 @@ impl Plugin for AmpPlugin {
         self.take_new_cab();
         let channels = buffer.as_slice();
         if let Some((first, rest)) = channels.split_first_mut() {
-            if self.params.input_channel.value() == InputChannel::Two {
+            if self.stereo_in && self.params.input_channel.value() == InputChannel::Two {
                 if let Some(second) = rest.first() {
                     first.copy_from_slice(second);
                 }
