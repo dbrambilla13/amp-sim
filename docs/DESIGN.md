@@ -96,7 +96,8 @@ trasformatore d'uscita. Con una cassa reale dopo un finale neutro va spento
 | --- | --- |
 | Stadi a triodo, cathode follower | circuito con triodo non lineare (corrente di griglia inclusa), risolto per campione: metodo DK / spazio di stato con Newton-Raphson, oppure WDF con una radice non lineare |
 | Tone stack (FMV, Top Boost) | lineari: filtri IIR di terzo ordine ricavati dalle funzioni di trasferimento, coefficienti ricalcolati quando cambia un controllo |
-| Inverter di fase e finale push-pull | modello semplificato: pentodo/tetrodo push-pull con crossover, controreazione e presence come filtro nel loop |
+| Inverter di fase | coppia a coda lunga risolta come circuito all'avvio, curva statica in tabella |
+| Finale push-pull | modello semplificato: pentodo/tetrodo push-pull con crossover, controreazione e presence come filtro nel loop |
 | Trasformatore d'uscita | banda passante e saturazione leggera, senza isteresi completa |
 | Alimentazione | sag con raddrizzatore (valvola o diodi), resistenza e condensatore di filtro, pilotato dalla corrente media del finale |
 | Carico di altoparlante | RLC equivalente |
@@ -234,9 +235,37 @@ CPU: 23 s di audio sul Crunch in 3,7 s, circa 6 volte più veloce del tempo real
 d'uscita, controreazione e presence. Gira alla frequenza sovracampionata, dopo
 il Master (pot audio più ripido del Gain: circa −30 dB a ore 12).
 
-- **Inverter di fase**: clipping morbido (tanh) con il guadagno (27) e
-  l'escursione (±70 V) di una coppia a coda lunga 12AX7. È la parte più
-  semplificata.
+- **Inverter di fase** (`amp-core/src/inverter.rs`): coppia a coda lunga 12AX7
+  risolta come circuito (Koren per le placche, Dempwolf per le griglie): due
+  placche con carichi diversi, resistenza di polarizzazione e coda, la seconda
+  griglia a massa per il segnale, la prima pilotata attraverso 47k (lì scorre la
+  sua corrente di griglia). Le due uscite hanno guadagni diversi (la seconda è
+  pilotata solo dalla coda) e limiti diversi: una placca sale fino a B+ quando
+  il suo triodo si interdice, l'altra scende solo quanto lo permettono il triodo
+  che conduce e la coda. I condensatori della coppia sono grandi e non hanno
+  memoria utile all'audio, quindi la curva è statica: si risolve con Newton
+  all'avvio, 1025 punti su una griglia `asinh` (fitta a riposo, rada nella
+  saturazione), e il thread audio interpola. Costa come la tanh di prima.
+  `Amp::new` costruisce le tre curve una volta: il cambio di stile le copia
+  soltanto, senza calcoli sul thread audio.
+
+  Prima era una tanh simmetrica (guadagno 27, ±70 V). L'ha sostituita una misura:
+  con Gain 5,9 e Master 8 l'ingresso dell'inverter supera metà della sua
+  escursione nel 60–70% dei campioni, quindi è la saturazione principale a
+  volume alto.
+
+  | | American Clean | British Crunch | British Chime |
+  | --- | --- | --- | --- |
+  | B+ | 420 V | 340 V | 300 V |
+  | Placche (invertente / non invertente) | 82k / 100k | 82k / 100k | 100k / 100k |
+  | Polarizzazione / coda | 1k / 22k | 470 / 10k | 1k / 47k |
+  | Guadagno a riposo, per lato | −27 / +30 | −31 / +33 | −29 / +28 |
+  | Escursione non invertente / invertente | −108…+102 / −191…+95 V | −110…+121 / −159…+114 V | −64…+66 / −101…+66 V |
+
+  Il Crunch è il 1959; Clean e Chime hanno valori tipici. Validazione con
+  ngspice (`spice/phase_inverter.cir` per il riposo,
+  `spice/phase_inverter_sweep.cir` per la curva): riposo entro 0,01 V, curva
+  entro 0,1 V da −40 a +40 V d'ingresso.
 - **Accoppiamento e corrente di griglia**: ogni lato ha il suo condensatore di
   accoppiamento e la resistenza di polarizzazione. Quando le griglie finali
   superano il catodo assorbono corrente, il condensatore si carica e la
@@ -255,10 +284,14 @@ il Master (pot audio più ripido del Gain: circa −30 dB a ore 12).
   instabile l'anello: ci ho provato. β si calcola dal guadagno ad anello aperto a
   riposo, così la riduzione di guadagno è quella di progetto. La partenza dalla
   previsione lineare e la pendenza del campione prima chiudono quasi sempre in
-  due valutazioni.
+  due valutazioni. La tolleranza è 10 µV più 10⁻⁴ dell'uscita: stretta a riposo
+  (una tolleranza fissa di 1 mV lasciava un residuo a −113 dBFS nel silenzio),
+  larga sulle grandi escursioni, dove risparmia valutazioni. Con il nuovo inverter
+  e questa tolleranza il Crunch costa il 15% in meno di prima.
 - **Presence**: con la controreazione riduce la controreazione sopra 2 kHz (fino
   al 90%). Sul Chime, che non ha controreazione, apre un filtro taglia-alti
-  sull'uscita dell'inverter: è il Cut al contrario.
+  sulla differenza tra le due uscite dell'inverter (il Cut sta tra le due
+  placche): è il Cut al contrario.
 
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |

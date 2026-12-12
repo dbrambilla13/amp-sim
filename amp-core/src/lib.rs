@@ -12,6 +12,7 @@ mod cab;
 mod chain;
 mod controls;
 mod follower;
+mod inverter;
 mod levels;
 mod oversample;
 mod power;
@@ -26,6 +27,7 @@ pub use cab::{Cabinet, IrError, MAX_IR_SECONDS, prepare_ir};
 pub use chain::Chain;
 pub use controls::Controls;
 pub use follower::{CathodeFollower, FollowerValues};
+pub use inverter::{InverterValues, PhaseInverter};
 pub use levels::{
     AutoOutput, CALIBRATION_SECONDS, CALIBRATION_TARGET_VOLTS, Calibration, INPUT_DB_RANGE,
     InputCalibrator, calibration_for_peak,

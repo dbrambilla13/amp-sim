@@ -1,6 +1,6 @@
 use crate::{
-    Archetype, CathodeFollower, Chain, Controls, Factor, FollowerValues, Oversampler, PowerAmp,
-    Smoothed, ToneStack, TriodeStage, Volume, VolumeValues,
+    Archetype, CathodeFollower, Chain, Controls, Factor, FollowerValues, Oversampler,
+    PhaseInverter, PowerAmp, Smoothed, ToneStack, TriodeStage, Volume, VolumeValues,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -50,6 +50,9 @@ pub struct Amp {
     master: Smoothed,
     presence: Smoothed,
     power: PowerAmp,
+    /// Each archetype's phase inverter, built once in [`Amp::new`]: building one is too slow
+    /// for the audio thread, where a style change happens.
+    inverters: Box<[PhaseInverter; 3]>,
     knob_clock: u32,
     dc_block: DcBlock,
     input_gain: Smoothed,
@@ -91,6 +94,9 @@ impl Amp {
             ),
             presence: Smoothed::new(controls.presence, SMOOTHING_MS, sample_rate * 4.0),
             power: PowerAmp::new(chain.power, sample_rate as f64 * 4.0),
+            inverters: Box::new(
+                Archetype::ALL.map(|a| PhaseInverter::new(Chain::for_archetype(a).power.inverter)),
+            ),
             dc_block: DcBlock::default(),
             input_gain: Smoothed::new(db_to_gain(controls.input_db), SMOOTHING_MS, sample_rate),
             output_gain: Smoothed::new(db_to_gain(controls.output_db), SMOOTHING_MS, sample_rate),
@@ -166,7 +172,11 @@ impl Amp {
             self.follower = CathodeFollower::new(values, self.v2.operating_point().plate);
         }
         self.stack.set_values(chain.stack);
-        self.power = PowerAmp::new(chain.power, rate);
+        let index = Archetype::ALL
+            .iter()
+            .position(|&a| a == archetype)
+            .unwrap_or(0);
+        self.power = PowerAmp::with(chain.power, self.inverters[index].clone(), rate);
         self.power.set_speaker_load(self.controls.speaker_load);
         self.stack_first = chain.stack_first;
         self.drive_trim = 10f64.powf(chain.drive_db / 20.0);
