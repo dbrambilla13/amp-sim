@@ -47,19 +47,22 @@ pub enum Style {
     Chime,
     Clean,
     Crunch,
+    Lead,
 }
 
 impl Style {
-    pub const ALL: [(Style, &'static str); 3] = [
+    pub const ALL: [(Style, &'static str); 4] = [
         (Style::Chime, "British Chime"),
         (Style::Clean, "American Clean"),
         (Style::Crunch, "British Crunch"),
+        (Style::Lead, "British Lead"),
     ];
 
-    /// Output level the style starts from, in dB: the British Crunch is the loudest at noon.
+    /// Output level the style starts from, in dB: the British Crunch and Lead are the loudest
+    /// at noon.
     pub fn default_output_db(self) -> f32 {
         match self {
-            Style::Crunch => -12.0,
+            Style::Crunch | Style::Lead => -12.0,
             Style::Chime | Style::Clean => 0.0,
         }
     }
@@ -69,6 +72,7 @@ impl Style {
             Style::Chime => Archetype::BritishChime,
             Style::Clean => Archetype::AmericanClean,
             Style::Crunch => Archetype::BritishCrunch,
+            Style::Lead => Archetype::BritishLead,
         }
     }
 }
@@ -109,6 +113,10 @@ impl Knobs {
         Self::noon(Style::Crunch.default_output_db())
     }
 
+    fn lead() -> Self {
+        Self::noon(Style::Lead.default_output_db())
+    }
+
     fn chime() -> Self {
         Self::noon(Style::Chime.default_output_db())
     }
@@ -130,6 +138,8 @@ pub struct Amp {
     pub clean: Knobs,
     #[serde(default = "Knobs::crunch")]
     pub crunch: Knobs,
+    #[serde(default = "Knobs::lead")]
+    pub lead: Knobs,
     #[serde(default = "Knobs::chime")]
     pub chime: Knobs,
     pub speaker_load: bool,
@@ -145,6 +155,7 @@ impl Default for Amp {
             input_db: DEFAULT_INPUT_DB,
             clean: Knobs::clean(),
             crunch: Knobs::crunch(),
+            lead: Knobs::lead(),
             chime: Knobs::chime(),
             speaker_load: true,
             cab: true,
@@ -160,6 +171,7 @@ impl Amp {
             Style::Chime => &self.chime,
             Style::Clean => &self.clean,
             Style::Crunch => &self.crunch,
+            Style::Lead => &self.lead,
         }
     }
 
@@ -168,6 +180,7 @@ impl Amp {
             Style::Chime => &mut self.chime,
             Style::Clean => &mut self.clean,
             Style::Crunch => &mut self.crunch,
+            Style::Lead => &mut self.lead,
         }
     }
 
@@ -255,6 +268,8 @@ mod tests {
         let partial: Settings = serde_json::from_str(r#"{"amp":{"crunch":{"gain":3.0}}}"#).unwrap();
         assert_eq!(partial.amp.crunch.gain, 3.0);
         assert_eq!(partial.amp.chime, Knobs::noon(0.0));
+        // Settings saved before the British Lead existed start it at noon.
+        assert_eq!(partial.amp.lead, Knobs::noon(-12.0));
         assert_eq!(partial.audio.buffer, DEFAULT_BUFFER);
         assert_eq!(partial.amp.input_db, DEFAULT_INPUT_DB);
     }

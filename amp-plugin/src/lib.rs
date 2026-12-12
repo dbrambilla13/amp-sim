@@ -36,6 +36,9 @@ enum Style {
     #[id = "crunch"]
     #[name = "British Crunch"]
     Crunch,
+    #[id = "lead"]
+    #[name = "British Lead"]
+    Lead,
 }
 
 /// Which of a stereo input's two channels carries the guitar. The amp is mono: the other one is
@@ -56,6 +59,7 @@ impl From<Style> for Archetype {
             Style::Chime => Archetype::BritishChime,
             Style::Clean => Archetype::AmericanClean,
             Style::Crunch => Archetype::BritishCrunch,
+            Style::Lead => Archetype::BritishLead,
         }
     }
 }
@@ -104,10 +108,11 @@ impl AmpKnobs {
     }
 }
 
-/// Output level each style starts from, in dB: the British Crunch is the loudest at noon.
+/// Output level each style starts from, in dB: the British Crunch and Lead are the loudest at
+/// noon.
 fn default_output_db(style: Style) -> f32 {
     match style {
-        Style::Crunch => -12.0,
+        Style::Crunch | Style::Lead => -12.0,
         Style::Chime | Style::Clean => 0.0,
     }
 }
@@ -127,6 +132,8 @@ struct AmpParams {
     crunch: AmpKnobs,
     #[nested(id_prefix = "chime", group = "British Chime")]
     chime: AmpKnobs,
+    #[nested(id_prefix = "lead", group = "British Lead")]
+    lead: AmpKnobs,
     #[id = "inch"]
     input_channel: EnumParam<InputChannel>,
     #[id = "input"]
@@ -164,6 +171,7 @@ impl Default for AmpParams {
             clean: AmpKnobs::new(default_output_db(Style::Clean)),
             crunch: AmpKnobs::new(default_output_db(Style::Crunch)),
             chime: AmpKnobs::new(default_output_db(Style::Chime)),
+            lead: AmpKnobs::new(default_output_db(Style::Lead)),
             input_channel: EnumParam::new("Input channel", InputChannel::One),
             // An interface's instrument input reaches 0 dBFS at about 3-5 V: with the strongest
             // strums peaking near -12 dBFS, +12 dB puts about 1 V into the amp, like a guitar.
@@ -199,6 +207,7 @@ impl AmpParams {
             Style::Chime => &self.chime,
             Style::Clean => &self.clean,
             Style::Crunch => &self.crunch,
+            Style::Lead => &self.lead,
         }
     }
 
@@ -421,6 +430,7 @@ mod tests {
         let p = AmpParams::default();
         assert_eq!(p.crunch.output_db.value(), -12.0);
         assert_eq!(p.clean.output_db.value(), 0.0);
+        assert_eq!(p.lead.output_db.value(), -12.0);
         // Ids: American Clean keeps the old ones, the others are prefixed.
         let ids: Vec<String> = p.param_map().into_iter().map(|(id, _, _)| id).collect();
         for id in [
@@ -429,6 +439,8 @@ mod tests {
             "crunch_gain",
             "crunch_output",
             "chime_master",
+            "lead_gain",
+            "lead_output",
         ] {
             assert!(ids.iter().any(|i| i == id), "{id} missing from {ids:?}");
         }

@@ -31,6 +31,9 @@ pub struct Amp {
     oversampler: Oversampler,
     v1: TriodeStage,
     v2: TriodeStage,
+    /// The third stage, on archetypes that have one ([`Chain::v3`]).
+    v3: TriodeStage,
+    has_v3: bool,
     follower: CathodeFollower,
     has_follower: bool,
     gain: Smoothed,
@@ -52,7 +55,7 @@ pub struct Amp {
     power: PowerAmp,
     /// Each archetype's phase inverter, built once in [`Amp::new`]: building one is too slow
     /// for the audio thread, where a style change happens.
-    inverters: Box<[PhaseInverter; 3]>,
+    inverters: Box<[PhaseInverter; 4]>,
     knob_clock: u32,
     dc_block: DcBlock,
     input_gain: Smoothed,
@@ -69,6 +72,8 @@ impl Amp {
             oversampler: Oversampler::new(Factor::default(), MAX_CHUNK),
             v1: TriodeStage::new(chain.v1, sample_rate as f64 * 4.0),
             v2: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
+            v3: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
+            has_v3: false,
             follower: CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, 0.0),
             has_follower: false,
             gain: Smoothed::new(gain_taper(controls.gain), SMOOTHING_MS, sample_rate * 4.0),
@@ -144,6 +149,7 @@ impl Amp {
         let rate = self.internal_rate();
         self.v1.set_sample_rate(rate as f64);
         self.v2.set_sample_rate(rate as f64);
+        self.v3.set_sample_rate(rate as f64);
         self.gain.set_time(SMOOTHING_MS, rate);
         self.gain_knob.set_time(SMOOTHING_MS, rate);
         self.volume.set_sample_rate(rate as f64);
@@ -163,13 +169,15 @@ impl Amp {
         let rate = self.internal_rate() as f64;
         self.v1 = TriodeStage::new(chain.v1, rate);
         self.v2 = TriodeStage::new(chain.v2, rate);
+        self.has_v3 = chain.v3.is_some();
+        self.v3 = TriodeStage::new(chain.last_stage(), rate);
         self.has_follower = chain.follower.is_some();
         self.has_volume = chain.volume.is_some();
         if let Some(values) = chain.volume {
             self.volume = Volume::new(values, self.gain_knob.target() as f64, rate);
         }
         if let Some(values) = chain.follower {
-            self.follower = CathodeFollower::new(values, self.v2.operating_point().plate);
+            self.follower = CathodeFollower::new(values, self.v3.operating_point().plate);
         }
         self.stack.set_values(chain.stack);
         let index = Archetype::ALL
@@ -220,6 +228,7 @@ impl Amp {
         self.oversampler.reset();
         self.v1.reset();
         self.v2.reset();
+        self.v3.reset();
         self.follower.reset();
         self.gain.snap();
         self.gain_knob.snap();
@@ -248,6 +257,8 @@ impl Amp {
             oversampler,
             v1,
             v2,
+            v3,
+            has_v3,
             follower,
             has_follower,
             gain,
@@ -269,7 +280,7 @@ impl Amp {
         // The plates swing up to about the supply either way: that maps to -6 dBFS.
         let output_scale = 0.5 / power.values().b_plus * *level_trim;
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
-        let has_volume = *has_volume;
+        let (has_volume, has_v3) = (*has_volume, *has_v3);
         let drive_trim = *drive_trim;
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
@@ -293,6 +304,9 @@ impl Amp {
                 } else {
                     x * gain
                 });
+                if has_v3 {
+                    x = v3.process(x);
+                }
                 if has_follower {
                     x = follower.process(x);
                 }
@@ -399,6 +413,7 @@ mod tests {
             Archetype::AmericanClean,
             Archetype::BritishChime,
             Archetype::BritishCrunch,
+            Archetype::BritishLead,
         ] {
             let mut amp = Amp::new(sr);
             amp.set_controls(Controls {
@@ -434,7 +449,7 @@ mod tests {
         }
     }
 
-    /// With everything at noon the three archetypes come out at a similar loudness.
+    /// With everything at noon the archetypes come out at a similar loudness.
     #[test]
     fn archetypes_match_in_level_at_noon() {
         let level = |archetype| {
@@ -459,11 +474,75 @@ mod tests {
             Archetype::AmericanClean,
             Archetype::BritishChime,
             Archetype::BritishCrunch,
+            Archetype::BritishLead,
         ]
         .map(level);
         let spread = levels.iter().cloned().fold(f32::MIN, f32::max)
             - levels.iter().cloned().fold(f32::MAX, f32::min);
         assert!(spread < 6.0, "{levels:?}");
+    }
+
+    /// How much the low end of a palm-muted low E swells after the attack, against the highs:
+    /// (attack over 40–80 ms) of the band above 600 Hz minus the same for the band below
+    /// 120 Hz, in dB. Higher is spongier.
+    fn bass_swell(archetype: Archetype, gain: f32, master: f32) -> f32 {
+        let sr = 48_000.0;
+        let mut x: Vec<f32> = (0..(sr * 0.3) as usize)
+            .map(|i| {
+                let t = i as f32 / sr;
+                let note: f32 = [1.0f32, 0.5, 0.33, 0.25]
+                    .iter()
+                    .enumerate()
+                    .map(|(k, g)| g * (TAU * 82.4 * (k + 1) as f32 * t).sin())
+                    .sum();
+                0.5 * (-t * 12.0).exp() * note
+            })
+            .collect();
+        let mut amp = Amp::new(sr);
+        amp.set_controls(Controls {
+            archetype,
+            gain,
+            master,
+            ..Controls::default()
+        });
+        amp.reset();
+        amp.process(&mut x);
+        let lowpass = |x: &[f32], hz: f32| {
+            let a = 1.0 - (-TAU * hz / sr).exp();
+            let (mut y1, mut y2) = (0.0, 0.0);
+            x.iter()
+                .map(|&v| {
+                    y1 += a * (v - y1);
+                    y2 += a * (y1 - y2);
+                    y2
+                })
+                .collect::<Vec<f32>>()
+        };
+        let punch = |v: &[f32]| {
+            let at = |a: f32, b: f32| rms(&v[(a * sr) as usize..(b * sr) as usize]);
+            20.0 * (at(0.0, 0.015) / at(0.04, 0.08)).log10()
+        };
+        let low = lowpass(&x, 120.0);
+        let high: Vec<f32> = x
+            .iter()
+            .zip(lowpass(&x, 600.0))
+            .map(|(a, b)| a - b)
+            .collect();
+        punch(&high) - punch(&low)
+    }
+
+    #[test]
+    fn british_lead_keeps_the_bass_tighter_than_the_crunch() {
+        // With the master below halfway the Lead's drive comes from its preamp, and the low end
+        // swells less than on the Crunch at the same settings.
+        for master in [0.3, 0.5] {
+            let lead = bass_swell(Archetype::BritishLead, 0.7, master);
+            let crunch = bass_swell(Archetype::BritishCrunch, 0.7, master);
+            assert!(
+                lead < crunch - 0.5,
+                "master {master}: lead {lead}, crunch {crunch}"
+            );
+        }
     }
 
     #[test]
@@ -542,7 +621,11 @@ mod tests {
 
     #[test]
     fn gain_knob_raises_the_level_and_saturates() {
-        for archetype in [Archetype::BritishCrunch, Archetype::BritishChime] {
+        for archetype in [
+            Archetype::BritishCrunch,
+            Archetype::BritishChime,
+            Archetype::BritishLead,
+        ] {
             let level = |gain: f32| {
                 // Master low: the power amp stays clean and the preamp is what saturates.
                 let controls = Controls {
@@ -641,6 +724,7 @@ mod tests {
         for (archetype, gain, input) in [
             (Archetype::BritishChime, 0.3, 0.05),
             (Archetype::BritishCrunch, 0.3, 0.05),
+            (Archetype::BritishLead, 0.3, 0.05),
             (Archetype::AmericanClean, 0.8, 0.3),
         ] {
             let at = |master: f32| {

@@ -2,13 +2,16 @@
 
 use crate::{Archetype, FollowerValues, PowerValues, StageValues, ToneStackValues, VolumeValues};
 
-/// An archetype's chain: first triode, Gain pot, second triode, then either the tone stack
-/// alone (between the triodes when `stack_first`) or a cathode follower driving it; then the
-/// Master pot and the power amp.
+/// An archetype's chain: first triode, Gain pot, second triode, an optional third triode, then
+/// either the tone stack alone (between the first two triodes when `stack_first`) or a cathode
+/// follower driving it; then the Master pot and the power amp.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Chain {
     pub v1: StageValues,
     pub v2: StageValues,
+    /// A third gain stage after the second (the British Lead's), coupled through its own
+    /// capacitor and grid leak.
+    pub v3: Option<StageValues>,
     pub follower: Option<FollowerValues>,
     /// The Gain pot as a circuit (coupling, bright capacitor, mixer). `None`: an ideal divider
     /// into the second stage's own coupling capacitor.
@@ -40,6 +43,7 @@ impl Chain {
             ck: 25e-6,
             ..StageValues::ECC83_PREAMP
         },
+        v3: None,
         follower: None,
         volume: None,
         stack: ToneStackValues::AMERICAN_CLEAN,
@@ -68,6 +72,7 @@ impl Chain {
             ck: 0.0,
             ..StageValues::ECC83_PREAMP
         },
+        v3: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::SUPER_LEAD),
         stack: ToneStackValues::BRITISH_CRUNCH,
@@ -91,6 +96,7 @@ impl Chain {
             ck: 25e-6,
             ..StageValues::ECC83_PREAMP
         },
+        v3: None,
         follower: Some(FollowerValues {
             // 100k grid stopper plus the 220k plate's output impedance.
             r_series: 150e3,
@@ -104,11 +110,56 @@ impl Chain {
         level_db: -4.8,
     };
 
+    /// Reference: Marshall JCM800 2203. The 1959's two stages plus a cold clipper: the input
+    /// stage has a 220k plate, the Gain pot sits behind a 470k ∥ 470 pF, the next stage has an
+    /// unbypassed 10k cathode, so it idles near cutoff and clips the bottom of the wave hard,
+    /// then a third stage (820 Ω, unbypassed) and the cathode follower into the Marshall stack.
+    /// The master volume is the Master knob; the power amp is the Crunch's. Typical values where
+    /// schematics differ.
+    pub const BRITISH_LEAD: Self = Self {
+        v1: StageValues {
+            ra: 220e3,
+            rk: 2.7e3,
+            ck: 0.68e-6,
+            cin: INPUT_CIN,
+            ..StageValues::ECC83_PREAMP
+        },
+        // As on the Crunch, the stage keeps its own 22 nF and 1M so a hard note's grid current
+        // recovers in tens of milliseconds.
+        v2: StageValues {
+            rk: 10e3,
+            ck: 0.0,
+            ..StageValues::ECC83_PREAMP
+        },
+        v3: Some(StageValues {
+            rk: 820.0,
+            ck: 0.0,
+            r_leak: 470e3,
+            ..StageValues::ECC83_PREAMP
+        }),
+        follower: Some(FollowerValues::ECC83_FOLLOWER),
+        volume: Some(VolumeValues::LEAD),
+        stack: ToneStackValues::BRITISH_CRUNCH,
+        stack_first: false,
+        power: PowerValues::BRITISH_CRUNCH,
+        // Lower than the Crunch's 4 dB: the saturated preamp already delivers its full swing,
+        // so up to Master 5 the drive comes from the preamp and the bass stays tight; above it
+        // the power amp joins in, as on a 2203 with the master up.
+        drive_db: -4.0,
+        level_db: -1.5,
+    };
+
+    /// The stage whose plate drives the follower or the stack: the last one.
+    pub fn last_stage(&self) -> StageValues {
+        self.v3.unwrap_or(self.v2)
+    }
+
     pub fn for_archetype(archetype: Archetype) -> Self {
         match archetype {
             Archetype::AmericanClean => Self::AMERICAN_CLEAN,
             Archetype::BritishCrunch => Self::BRITISH_CRUNCH,
             Archetype::BritishChime => Self::BRITISH_CHIME,
+            Archetype::BritishLead => Self::BRITISH_LEAD,
         }
     }
 }
@@ -122,16 +173,23 @@ mod tests {
     fn operating_points_are_sane() {
         for archetype in Archetype::ALL {
             let chain = Chain::for_archetype(archetype);
-            for values in [chain.v1, chain.v2] {
+            for values in [chain.v1, chain.v2].into_iter().chain(chain.v3) {
                 let op = TriodeStage::new(values, 192_000.0).operating_point();
+                // A cold clipper (large unbypassed cathode resistor) idles near cutoff on
+                // purpose; every other stage sits mid-swing.
+                let range = if values.rk >= 5e3 {
+                    0.85..0.95
+                } else {
+                    0.3..0.85
+                };
                 assert!(
-                    (0.3..0.85).contains(&(op.plate / values.b_plus)),
+                    range.contains(&(op.plate / values.b_plus)),
                     "{archetype:?}: plate {} V",
                     op.plate
                 );
             }
             if let Some(values) = chain.follower {
-                let plate = TriodeStage::new(chain.v2, 192_000.0)
+                let plate = TriodeStage::new(chain.last_stage(), 192_000.0)
                     .operating_point()
                     .plate;
                 let f = CathodeFollower::new(values, plate);

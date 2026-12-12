@@ -90,7 +90,8 @@ struct Args {
     /// Convolve the result with this cabinet IR (WAV), for listening.
     #[arg(long, conflicts_with = "cab")]
     ir: Option<PathBuf>,
-    /// Convolve with the archetype's own cabinet: irs/<chime|clean|crunch>.wav (see irs/README.md).
+    /// Convolve with the archetype's own cabinet: irs/<chime|clean|crunch>.wav (see irs/README.md); the
+    /// British Lead uses the Crunch's.
     #[arg(long)]
     cab: bool,
     /// Use the input from this many seconds.
@@ -125,6 +126,8 @@ enum Style {
     Clean,
     /// British Crunch (reference: Plexi).
     Crunch,
+    /// British Lead (reference: JCM800 2203).
+    Lead,
 }
 
 impl Style {
@@ -133,7 +136,7 @@ impl Style {
         let name = match self {
             Style::Chime => "chime",
             Style::Clean => "clean",
-            Style::Crunch => "crunch",
+            Style::Crunch | Style::Lead => "crunch",
         };
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../irs")
@@ -147,6 +150,7 @@ impl From<Style> for Archetype {
             Style::Chime => Archetype::BritishChime,
             Style::Clean => Archetype::AmericanClean,
             Style::Crunch => Archetype::BritishCrunch,
+            Style::Lead => Archetype::BritishLead,
         }
     }
 }

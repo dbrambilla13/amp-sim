@@ -10,13 +10,17 @@ pub enum Archetype {
     AmericanClean,
     /// Reference: Marshall Plexi (1959 Super Lead). Cascaded triodes, EL34s, Marshall FMV stack.
     BritishCrunch,
+    /// Reference: Marshall JCM800 2203. The Plexi's preamp plus a cold-clipper stage, master
+    /// volume, EL34s: tighter and more compressed.
+    BritishLead,
 }
 
 impl Archetype {
-    pub const ALL: [Archetype; 3] = [
+    pub const ALL: [Archetype; 4] = [
         Archetype::BritishChime,
         Archetype::AmericanClean,
         Archetype::BritishCrunch,
+        Archetype::BritishLead,
     ];
 
     /// Name shown to the musician.
@@ -25,6 +29,7 @@ impl Archetype {
             Archetype::BritishChime => "British Chime",
             Archetype::AmericanClean => "American Clean",
             Archetype::BritishCrunch => "British Crunch",
+            Archetype::BritishLead => "British Lead",
         }
     }
 }

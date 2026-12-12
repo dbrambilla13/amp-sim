@@ -105,7 +105,7 @@ impl ToneStackValues {
     pub fn for_archetype(archetype: Archetype) -> Self {
         match archetype {
             Archetype::AmericanClean => Self::AMERICAN_CLEAN,
-            Archetype::BritishCrunch => Self::BRITISH_CRUNCH,
+            Archetype::BritishCrunch | Archetype::BritishLead => Self::BRITISH_CRUNCH,
             Archetype::BritishChime => Self::BRITISH_CHIME,
         }
     }

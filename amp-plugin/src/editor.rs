@@ -152,6 +152,7 @@ pub fn create(
                             (Style::Chime, "British Chime"),
                             (Style::Clean, "American Clean"),
                             (Style::Crunch, "British Crunch"),
+                            (Style::Lead, "British Lead"),
                         ],
                     );
                 });
