@@ -285,7 +285,7 @@ impl D {
             s: dv * self.s,
         }
     }
-    fn scale(self, k: f64) -> D {
+    pub(crate) fn scale(self, k: f64) -> D {
         D {
             v: self.v * k,
             g: self.g * k,

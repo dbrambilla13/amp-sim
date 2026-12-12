@@ -1,12 +1,13 @@
 * Push-pull output stage of amp-core/src/power.rs (PowerValues::BRITISH_CRUNCH), static:
 * two EL34s per side, grids at the idle bias +/- a, plates on an ideal centre-tapped
 * transformer reflecting Raa/4 = 425 ohm per half. Each pair's screens are fed from 470 V
-* through 500 ohm, as on the 1970 drawing.
+* through 500 ohm, as on the 1970 drawing. The second pair is 6% weaker (wb, `mismatch`),
+* so at a = 0 the plates already pull the output off zero.
 * The EL34 is Ayumi Nakabayashi's generic pentode model (v3.10), written as functions with the
 * same 1 mA smooth minimum as amp-core/src/pentode.rs, and without its grid current (the grids
 * stay below the cathode here).
 * Run: ngspice -b spice/push_pull.cir
-.param bias=-42.0168110740219 bp=470
+.param bias=-42.0168110740219 bp=470 wb=0.94
 
 .func smin(a,b) {(a+b-sqrt((a-b)*(a-b)+1e-6))/2}
 .func ikr(vg,vs) {vg+0.29360503 > 0 ? 0.0033402929*pwr(max(vg+0.29360503+vs/12.216969,0),1.5) :
@@ -22,17 +23,17 @@
 va a 0 dc 1
 vsup sup 0 dc 470
 * h is the half-primary voltage: plate A at bp - v(h), plate B at bp + v(h).
-bh 0 h i = 2*(ip(bias+v(a), bp-v(h), v(sa)) - ip(bias-v(a), bp+v(h), v(sb)))
+bh 0 h i = 2*(ip(bias+v(a), bp-v(h), v(sa)) - wb*ip(bias-v(a), bp+v(h), v(sb)))
 rh h 0 425
 rsa sup sa 500
 bsa sa 0 i = 2*is(bias+v(a), bp-v(h), v(sa))
 rsb sup sb 500
-bsb sb 0 i = 2*is(bias-v(a), bp+v(h), v(sb))
+bsb sb 0 i = 2*wb*is(bias-v(a), bp+v(h), v(sb))
 
 .nodeset v(sa)=465 v(sb)=465 v(sup)=470
 
 .control
-foreach a 1 10 30 60
+foreach a 0 1 10 30 60
   alter va dc = $a
   op
   print v(h) v(sa) v(sb)

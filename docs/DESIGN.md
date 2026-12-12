@@ -424,6 +424,17 @@ Dopo un secondo forte la caduta vista dal preamplificatore è di qualche volt e
 torna in qualche secondo. Contro il NAM cambia poco (bassi +0,2 dB): l'effetto è
 il "respiro" lento sugli accordi tenuti, non il timbro.
 
+**Valvole non accoppiate** (British Crunch e Lead): la seconda coppia di EL34 è il
+6% più debole della prima (`mismatch`), come un quartetto comprato senza
+selezione. Con un'unica polarizzazione per i due lati, la coppia debole sta a
+riposo circa 2 mA sotto. Il primario porta la differenza come corrente
+magnetizzante: il trasformatore parte dal suo flusso di riposo, così il silenzio
+resta silenzio, e la saturazione del nucleo arriva prima da un lato che
+dall'altro. Su una nota pulita la seconda armonica sale dallo 0,8% (dovuto
+all'inverter) all'1,2%. In ngspice (`spice/push_pull.cir`, `wb=0.94`) l'uscita
+statica con le griglie a riposo è già a 1,6 V invece di zero. All'ascolto e contro
+il NAM l'effetto è minimo: è un dettaglio di realismo, non un cambio di timbro.
+
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
 | Raddrizzatore | diodi | diodi | GZ34 |
