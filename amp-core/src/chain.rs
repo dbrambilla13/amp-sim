@@ -108,8 +108,8 @@ impl Chain {
         stack: ToneStackValues::BRITISH_CRUNCH,
         stack_first: false,
         power: PowerValues::BRITISH_CRUNCH,
-        drive_db: 4.0,
-        level_db: -0.8,
+        drive_db: 22.0,
+        level_db: -6.3,
     };
 
     /// Reference: AC30 with the Top Boost: a gain stage and a cathode follower before the tone

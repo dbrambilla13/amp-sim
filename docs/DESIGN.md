@@ -482,9 +482,19 @@ ore 12, e `level_db` sull'uscita, per un volume simile tra i tre stili.
 
 | | American Clean | British Crunch | British Chime | British Lead |
 | --- | --- | --- | --- | --- |
-| `drive_db` | +14 dB | +4 dB | −26 dB | −4 dB |
-| `level_db` | +14,8 dB | −0,8 dB | −4,8 dB | −1,5 dB |
-| A ore 12 (DI di Wright) | pulito, 9–10 dB di margine | comincia a comprimere | rompe | distorce nel preamplificatore |
+| `drive_db` | +14 dB | +22 dB | −26 dB | −4 dB |
+| `level_db` | +14,8 dB | −6,3 dB | −4,8 dB | −1,5 dB |
+| A ore 12 (DI di Wright) | pulito, 9–10 dB di margine | il finale comprime | rompe | distorce nel preamplificatore |
+
+**Crunch, perché +22 dB**: tarato sul profilo NAM del Plexi "Driven" con la taratura
+automatica (timbro, dinamica nel tempo e fattore di cresta). Il NAM distorce soprattutto nel
+finale: col vecchio +4 dB l'ottimizzatore portava il Master a 10 e chiedeva ancora circa 12 dB
+di spinta in più e 5 dB in meno nel preamplificatore. Con +22 dB il suono del NAM arriva a
+Master 9 (Input −1,6 dB, Gain 8, Bass 0, Mid 8, Treble 8, Presence 0); Master 10 lascia 6 dB
+di margine oltre. La distanza nella dinamica scende da 3,8 a 1,2 dB, quella di timbro sale da
+0,67 a 1,0 dB per circa 1,5 dB di alti in più, che non vengono dalla controreazione (la
+taratura la lascia a 8 dB). Le misure del gonfiore qui sotto sono precedenti a questa
+taratura.
 
 **Lead, perché −4 dB**: il preamplificatore saturo dà già tutta la sua escursione. Con
 +4 dB, come il Crunch, il finale saturava già a Master 5 e i bassi si gonfiavano più che sul
