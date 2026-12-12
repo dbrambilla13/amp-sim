@@ -1,7 +1,7 @@
 # Provare Amp Sim in Reaper su Mac
 
 Il plugin è un VST3 per Mac Intel e Apple Silicon. Non è firmato da Apple: il passo 3
-serve a farlo accettare dal Mac.
+serve a farlo accettare dal Mac. C'è anche un'app standalone: vedi in fondo.
 
 ## 1. Scarica il plugin
 
@@ -30,7 +30,9 @@ Senza questo passo macOS lo blocca perché è scaricato da internet e non è fir
 1. **Reaper › Settings › Plug-ins › VST**: premi **Re-scan**.
 2. Crea una traccia, scegli l'ingresso della chitarra nella scheda audio e arma il
    monitoraggio (l'icona dell'altoparlante sulla traccia).
-3. **FX** sulla traccia: aggiungi **VST3: Amp Sim (amp-sim)**.
+3. **FX** sulla traccia: aggiungi **VST3: Amp Sim (amp-sim)**. Si apre la sua finestra:
+   lo stile in alto, poi un cursore per controllo. Doppio clic su un cursore per
+   riportarlo al default. Il pulsante **UI** di Reaper passa alla vista generica.
 4. Subito dopo aggiungi **ReaVerb** con l'IR della cassa (vedi sotto), oppure manda
    l'uscita a una cassa vera.
 5. **Settings › Device**: un buffer da 64 o 128 campioni tiene bassa la latenza. Se
@@ -82,6 +84,38 @@ In ReaVerb: **Add › File** e scegli il file `.wav`. Togli il segnale **Dry**
 - Speaker load (attivo di default) carica il finale con un altoparlante simulato: più
   bassi sulla risonanza e più acuti, soprattutto sul Chime. Spegnilo se dopo il plugin
   usi una cassa vera.
-- Non c'è un'interfaccia grafica: Reaper mostra i controlli come cursori.
+- L'interfaccia è semplice: i tre stili e un cursore per controllo.
 - Licenza: i binding VST3 sono GPLv3. Per uso personale non cambia nulla; per distribuire
   il plugin a terzi va rispettata la GPLv3.
+
+## App standalone
+
+Per suonare senza Reaper: l'ampli tra l'ingresso e l'uscita della scheda audio, con la
+stessa finestra del plugin. Non ha la cassa: dopo serve una cassa vera, oppure usa
+Reaper con l'IR.
+
+1. Su GitHub, scheda **Actions**, workflow **macOS VST3**, ultima esecuzione verde su
+   `main`: scarica **Amp-Sim-App-macOS** e aprilo fino ad avere `Amp Sim.app`.
+2. Trascinalo in **Applicazioni**, poi nel Terminale:
+
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/Amp Sim.app"
+   ```
+
+3. In **Impostazioni di Sistema › Suono** scegli la scheda audio come ingresso e come
+   uscita. L'app usa questi due dispositivi, al loro sample rate, con un buffer da 128
+   campioni. La chitarra va nell'ingresso 1.
+4. Aprila. La prima volta macOS chiede l'accesso al microfono: consenti, altrimenti
+   l'ingresso resta muto. Se l'hai negato: **Impostazioni di Sistema › Privacy e
+   sicurezza › Microfono**.
+
+Per scegliere altri dispositivi o un altro buffer, dal Terminale:
+
+```sh
+"/Applications/Amp Sim.app/Contents/MacOS/amp-sim-app" --input-device "" # elenca gli ingressi
+"/Applications/Amp Sim.app/Contents/MacOS/amp-sim-app" \
+  --input-device "Nome scheda" --output-device "Nome scheda" --period-size 64
+```
+
+`--help` mostra tutte le opzioni.
+

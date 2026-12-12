@@ -6,8 +6,11 @@ use std::sync::Arc;
 
 use amp_core::{Amp, Archetype, Controls};
 use nih_plug::prelude::*;
+use nih_plug_egui::EguiState;
 
-struct AmpPlugin {
+mod editor;
+
+pub struct AmpPlugin {
     params: Arc<AmpParams>,
     amp: Amp,
 }
@@ -38,6 +41,9 @@ impl From<Style> for Archetype {
 /// Parameter ids are stored in hosts' projects: never rename them.
 #[derive(Params)]
 struct AmpParams {
+    /// Window size, saved with the project.
+    #[persist = "editor-state"]
+    editor_state: Arc<EguiState>,
     #[id = "style"]
     style: EnumParam<Style>,
     #[id = "gain"]
@@ -79,6 +85,7 @@ fn knob(name: &str) -> FloatParam {
 impl Default for AmpParams {
     fn default() -> Self {
         Self {
+            editor_state: editor::default_state(),
             style: EnumParam::new("Style", Style::Clean),
             gain: knob("Gain"),
             bass: knob("Bass"),
@@ -169,6 +176,10 @@ impl Plugin for AmpPlugin {
 
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
+    }
+
+    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
+        editor::create(self.params.clone())
     }
 
     fn initialize(
