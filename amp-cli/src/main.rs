@@ -84,6 +84,9 @@ struct Args {
     /// Load the power amp with a resistor instead of a simulated loudspeaker.
     #[arg(long)]
     no_speaker_load: bool,
+    /// Jump the inputs: the guitar feeds both channels (British Crunch).
+    #[arg(long)]
+    jumped: bool,
     /// Oversampling of the nonlinear stages: 1, 2, 4 or 8.
     #[arg(long, default_value_t = 4, value_parser = parse_factor)]
     oversampling: usize,
@@ -210,6 +213,7 @@ fn render(args: Args) -> Result<()> {
         input_db: args.input_gain_db,
         output_db: args.output_db,
         speaker_load: !args.no_speaker_load,
+        jumped: args.jumped,
     });
     amp.reset();
 

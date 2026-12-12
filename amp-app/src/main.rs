@@ -465,6 +465,9 @@ impl App {
             &mut amp.speaker_load,
             "Speaker load (off with a real cabinet)",
         );
+        if amp.style == Style::Crunch {
+            ui.checkbox(&mut amp.jumped, "Jumped inputs (both channels)");
+        }
     }
 
     fn cabinet(&mut self, ui: &mut egui::Ui) {

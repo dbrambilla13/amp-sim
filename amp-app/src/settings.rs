@@ -143,6 +143,9 @@ pub struct Amp {
     #[serde(default = "Knobs::chime")]
     pub chime: Knobs,
     pub speaker_load: bool,
+    /// The Crunch's inputs jumped.
+    #[serde(default)]
+    pub jumped: bool,
     pub cab: bool,
     /// The IR's file name in `amp_ir::ir_dir()`; empty for none.
     pub cab_ir: String,
@@ -158,6 +161,7 @@ impl Default for Amp {
             lead: Knobs::lead(),
             chime: Knobs::chime(),
             speaker_load: true,
+            jumped: false,
             cab: true,
             cab_ir: String::new(),
         }
@@ -197,6 +201,7 @@ impl Amp {
             input_db: self.input_db,
             output_db: k.output_db,
             speaker_load: self.speaker_load,
+            jumped: self.jumped,
         }
     }
 
@@ -280,6 +285,7 @@ mod tests {
         assert_eq!(c.archetype, Archetype::AmericanClean);
         assert_eq!(c.gain, 0.5);
         assert!(c.speaker_load);
+        assert!(!c.jumped);
     }
 
     #[test]

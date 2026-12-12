@@ -19,13 +19,37 @@
 use crate::Taper;
 use crate::tonestack::{solve, stamp};
 
-const NODES: usize = 4;
+const NODES: usize = 7;
 const S: usize = 0;
 const P: usize = 1;
 const W: usize = 2;
 const G: usize = 3;
-const CAPS: usize = 4;
+/// The normal channel's plate, coupling capacitor and volume wiper, when the inputs are
+/// jumped; otherwise tied to ground and unused.
+const S2: usize = 4;
+const P2: usize = 5;
+const W2: usize = 6;
+const CAPS: usize = 5;
 const POT_END_OHMS: f64 = 10.0;
+
+/// The normal channel of a jumped 1959: its own triode (see [`crate::Jumped`])
+/// couples through `c_couple` into its volume pot, whose wiper meets the mixer through the
+/// `r_other` ∥ `c_other` that otherwise goes to ground.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NormalChannel {
+    pub source: f64,
+    pub c_couple: f64,
+    pub pot: (f64, Taper),
+}
+
+impl NormalChannel {
+    /// The 1959's: 22 nF into a 1M log volume, driven like the high-treble side.
+    pub const SUPER_LEAD: Self = Self {
+        source: 38e3,
+        c_couple: 22e-9,
+        pot: (1e6, Taper::Log),
+    };
+}
 
 /// Component values of the volume network.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -43,6 +67,8 @@ pub struct VolumeValues {
     /// The mixer sits between the coupling capacitor and the top of the pot (JCM800 2203)
     /// instead of after the wiper; `r_other` and `c_other` then load the wiper.
     pub mixer_first: bool,
+    /// The normal channel, when the inputs are jumped. Its volume follows the same knob.
+    pub normal: Option<NormalChannel>,
 }
 
 impl VolumeValues {
@@ -59,6 +85,14 @@ impl VolumeValues {
         r_other: 470e3,
         c_other: 470e-12,
         mixer_first: false,
+        normal: None,
+    };
+
+    /// The same with the inputs jumped: the normal channel's 1M volume, fed through 22 nF
+    /// from its own triode, at the same setting as the high-treble one.
+    pub const SUPER_LEAD_JUMPED: Self = Self {
+        normal: Some(NormalChannel::SUPER_LEAD),
+        ..Self::SUPER_LEAD
     };
 
     /// JCM800 2203: the 470k ∥ 470 pF in series with the top of the 1M pot, 470 pF bright
@@ -74,10 +108,28 @@ impl VolumeValues {
         r_other: 1e6,
         c_other: 20e-12,
         mixer_first: true,
+        normal: None,
     };
 
-    fn resistors(&self, knob: f64) -> [(usize, Option<usize>, f64); 5] {
+    fn resistors(&self, knob: f64) -> [(usize, Option<usize>, f64); 8] {
         let bottom = self.pot.0 * self.pot.1.fraction(knob);
+        // Where the other channel's mixer resistor ends: its volume wiper when jumped,
+        // otherwise ground through its volume at zero.
+        let (other, normal) = match self.normal {
+            Some(n) => {
+                let bottom = n.pot.0 * n.pot.1.fraction(knob);
+                (
+                    Some(W2),
+                    [
+                        (S2, None, n.source),
+                        (P2, Some(W2), n.pot.0 - bottom + POT_END_OHMS),
+                        (W2, None, bottom + POT_END_OHMS),
+                    ],
+                )
+            }
+            None => (None, [(S2, None, 1.0), (P2, None, 1.0), (W2, None, 1.0)]),
+        };
+        let [n0, n1, n2] = normal;
         if self.mixer_first {
             // Nodes renamed: P is the coupling capacitor's far side, W the pot's top, G the
             // wiper.
@@ -86,7 +138,10 @@ impl VolumeValues {
                 (P, Some(W), self.r_mix),
                 (W, Some(G), self.pot.0 - bottom + POT_END_OHMS),
                 (G, None, bottom + POT_END_OHMS),
-                (G, None, self.r_other),
+                (G, other, self.r_other),
+                n0,
+                n1,
+                n2,
             ];
         }
         [
@@ -94,29 +149,38 @@ impl VolumeValues {
             (P, Some(W), self.pot.0 - bottom + POT_END_OHMS),
             (W, None, bottom + POT_END_OHMS),
             (W, Some(G), self.r_mix),
-            (G, None, self.r_other),
+            (G, other, self.r_other),
+            n0,
+            n1,
+            n2,
         ]
     }
 
     fn capacitors(&self) -> [(usize, Option<usize>, f64); CAPS] {
+        let other = self.normal.map(|_| W2);
+        // Unused when not jumped: a capacitor between two grounded nodes.
+        let normal = (S2, Some(P2), self.normal.map_or(1e-12, |n| n.c_couple));
         if self.mixer_first {
             return [
                 (S, Some(P), self.c_couple),
                 (P, Some(W), self.c_mix),
                 (W, Some(G), self.c_bright),
-                (G, None, self.c_other),
+                (G, other, self.c_other),
+                normal,
             ];
         }
         [
             (S, Some(P), self.c_couple),
             (P, Some(W), self.c_bright),
             (W, Some(G), self.c_mix),
-            (G, None, self.c_other),
+            (G, other, self.c_other),
+            normal,
         ]
     }
 
-    /// Analog gain from the plate's voltage to the second grid at `hz`, knob in `0..=1`.
-    /// For tests and calibration, not for the audio thread.
+    /// Analog gain from the plate's voltage to the second grid at `hz`, knob in `0..=1`; when
+    /// jumped, both plates carry the same voltage. For tests and calibration, not for the
+    /// audio thread.
     pub fn analog_gain(&self, knob: f64, hz: f64) -> f64 {
         let w = std::f64::consts::TAU * hz;
         let mut g = [[0.0; NODES]; NODES];
@@ -138,6 +202,9 @@ impl VolumeValues {
         }
         let mut i = [0.0; 2 * NODES];
         i[S] = 1.0 / self.source;
+        if let Some(n) = self.normal {
+            i[S2] = 1.0 / n.source;
+        }
         let v = solve(m, i);
         v[G].hypot(v[G + NODES])
     }
@@ -203,12 +270,16 @@ impl Volume {
         }
     }
 
-    /// One sample: plate volts in, second-grid volts out.
+    /// One sample: plate volts in (the normal channel's is ignored unless jumped),
+    /// second-grid volts out.
     #[inline]
-    pub fn process(&mut self, vin: f64) -> f64 {
+    pub fn process(&mut self, vin: f64, vin_normal: f64) -> f64 {
         let caps = self.values.capacitors();
         let mut i = [0.0; NODES];
         i[S] = vin / self.values.source;
+        if let Some(n) = self.values.normal {
+            i[S2] = vin_normal / n.source;
+        }
         for (&j, &(p, q, _)) in self.history.iter().zip(&caps) {
             i[p] += j;
             if let Some(q) = q {
@@ -238,13 +309,22 @@ mod tests {
     #[test]
     fn digital_matches_analog() {
         let sr = 192_000.0;
-        for values in [VolumeValues::SUPER_LEAD, VolumeValues::LEAD] {
+        for values in [
+            VolumeValues::SUPER_LEAD,
+            VolumeValues::SUPER_LEAD_JUMPED,
+            VolumeValues::LEAD,
+        ] {
             for knob in [0.2, 0.5, 0.8] {
                 for hz in [100.0, 1_000.0, 5_000.0] {
                     let mut v = Volume::new(values, knob, sr);
                     let w = std::f64::consts::TAU * hz / sr;
                     let n = (sr * 0.2) as usize;
-                    let out: Vec<f64> = (0..n).map(|i| v.process((w * i as f64).sin())).collect();
+                    let out: Vec<f64> = (0..n)
+                        .map(|i| {
+                            let x = (w * i as f64).sin();
+                            v.process(x, x)
+                        })
+                        .collect();
                     let peak = out[n / 2..].iter().fold(0.0f64, |m, x| m.max(x.abs()));
                     let want = values.analog_gain(knob, hz);
                     assert!(
@@ -284,5 +364,16 @@ mod tests {
         let v = VolumeValues::SUPER_LEAD;
         let tilt = db(v.analog_gain(1.0, 1_000.0) / v.analog_gain(1.0, 82.0));
         assert!((4.0..7.0).contains(&tilt), "full {tilt}");
+    }
+
+    #[test]
+    fn jumped_normal_channel_fills_in_the_lows() {
+        // The normal channel's 22 nF passes the low E that the high-treble 2.2 nF cuts: at
+        // full volume the tilt from 82 Hz to 1 kHz nearly goes away.
+        let v = VolumeValues::SUPER_LEAD_JUMPED;
+        let tilt = db(v.analog_gain(1.0, 1_000.0) / v.analog_gain(1.0, 82.0));
+        assert!((-1.0..2.5).contains(&tilt), "full {tilt}");
+        let lows = db(v.analog_gain(1.0, 82.0) / VolumeValues::SUPER_LEAD.analog_gain(1.0, 82.0));
+        assert!(lows > 4.0, "lows {lows}");
     }
 }

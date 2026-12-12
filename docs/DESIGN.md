@@ -247,6 +247,16 @@ Il primo stadio prende la chitarra senza condensatore di accoppiamento.
   condensatore e il bias torna a posto in qualche decina di millisecondi, come nel 1959
   attraverso pot e mixer. Con un accoppiamento trasparente (1 µF) e una fuga da 10M il bias
   shift durava secondi e il suono si interrompeva dopo le note forti.
+- **Crunch, ingressi uniti** (opzione "Jumped inputs", spenta di default): la chitarra va
+  anche al canale normal, come col ponticello tra gli ingressi del 1959. Il suo triodo ha il
+  catodo da 820 Ω tutto bypassato (250 µF), si accoppia con 22 nF al suo volume da 1M e il
+  cursore raggiunge il secondo triodo attraverso il mixer 470k ∥ 470 pF che altrimenti va a
+  massa. Il volume normal segue la manopola Gain. I due canali invertono entrambi, quindi si
+  sommano in fase. A volume massimo la pendenza tra 82 Hz e 1 kHz quasi sparisce e il Mi
+  basso guadagna più di 4 dB. Contro il NAM del Plexi "Driven", con Gain 7, Bass 1, Mid 8, la
+  distanza media per bande scende da 0,92 a 0,62 dB. Resta un'opzione perché cambia il
+  carattere dei bassi: l'attacco del Mi basso non cresce più col master come sul canale
+  high treble da solo.
 - **Lead**: lo schema del 2203. Il Gain ha il mixer 470k ∥ 470 pF **prima** del pot da
   1M (bright da 470 pF): al massimo i bassi passano circa 3,5 dB sotto gli acuti, e il pot
   pilota direttamente la griglia del secondo stadio. Il secondo stadio, con 10k di catodo

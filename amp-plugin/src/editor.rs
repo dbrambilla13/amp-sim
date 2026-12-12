@@ -220,6 +220,9 @@ pub fn create(
                     &params.speaker_load,
                     "Speaker load (off with a real cabinet)",
                 );
+                if params.style.value() == Style::Crunch {
+                    checkbox(ui, setter, &params.jumped, "Jumped inputs (both channels)");
+                }
 
                 ui.add_space(12.0);
                 ui.separator();

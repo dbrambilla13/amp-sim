@@ -23,6 +23,9 @@ pub struct Controls {
     pub output_db: f32,
     /// Load the power amp with a simulated loudspeaker impedance instead of a resistor.
     pub speaker_load: bool,
+    /// Feed the guitar to both channels, as on a 1959 with its inputs jumped. Only archetypes
+    /// with a second channel ([`crate::Chain::jumped`]) hear it.
+    pub jumped: bool,
 }
 
 impl Default for Controls {
@@ -38,6 +41,7 @@ impl Default for Controls {
             input_db: 0.0,
             output_db: 0.0,
             speaker_load: true,
+            jumped: false,
         }
     }
 }
