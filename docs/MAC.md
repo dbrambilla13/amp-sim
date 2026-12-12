@@ -6,7 +6,23 @@ serve a farlo accettare dal Mac. C'è anche un'app standalone: vedi in fondo.
 ## Installazione con lo script (consigliata)
 
 `packaging/macos/install.sh` installa o aggiorna in un colpo il plugin, l'app e i tre IR
-gratuiti, prendendo l'ultima build verde di `main`, e toglie la quarantena da solo.
+gratuiti, prendendo l'ultima build verde di `main`, toglie la quarantena da solo e, se
+macOS non accetta la firma della build, la rifà su questo Mac.
+
+Se `gh` è già installato e hai già fatto l'accesso (dopo il primo giro), basta una riga
+nel Terminale, senza scaricare niente:
+
+```sh
+bash <(gh api -H 'Accept: application/vnd.github.raw' repos/dbrambilla13/amp-sim/contents/packaging/macos/install.sh)
+```
+
+Per non doverla ricordare, aggiungila una volta come comando `ampsim-update`:
+
+```sh
+echo "alias ampsim-update=\"bash <(gh api -H 'Accept: application/vnd.github.raw' repos/dbrambilla13/amp-sim/contents/packaging/macos/install.sh)\"" >> ~/.zshrc
+```
+
+La prima volta, o senza `gh`:
 
 1. Su GitHub apri `packaging/macos/install.sh` nel repository `amp-sim` e premi
    **Download raw file** (l'icona con la freccia in alto a destra del file).
