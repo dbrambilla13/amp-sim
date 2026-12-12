@@ -910,5 +910,4 @@ mod tests {
         let h2 = 20.0 * (level(2.0) / level(1.0)).log10();
         assert!(h2 < -14.0, "second harmonic {h2:.1} dB");
     }
-
 }
