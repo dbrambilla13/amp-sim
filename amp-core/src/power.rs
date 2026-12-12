@@ -351,9 +351,11 @@ impl PowerValues {
             source_r: 45.0,
             reservoir_c: 50e-6,
         },
-        // A small transformer for 100 W: a full swing saturates it below about 45 Hz.
+        // A full swing saturates it below about 45 Hz. 35 H rather than the 20 H first
+        // estimated: with less, the inductance alone softened the attack of low notes more
+        // than the other parts of the power amp did.
         transformer: Transformer {
-            primary_h: 20.0,
+            primary_h: 35.0,
             saturation: 300.0 / (TAU * 45.0),
         },
     };
@@ -1073,7 +1075,8 @@ mod tests {
 
     #[test]
     fn core_saturates_on_loud_low_notes() {
-        let v = PowerValues::BRITISH_CRUNCH;
+        // The British Chime's transformer is the smallest for its power: it saturates first.
+        let v = PowerValues::BRITISH_CHIME;
         let ratio = |hz: f64| {
             let level = |values| {
                 let mut amp = PowerAmp::new(values, SR);
@@ -1085,11 +1088,11 @@ mod tests {
         let (deep, high) = (ratio(41.0), ratio(400.0));
         assert!(deep < 0.93, "41 Hz: {deep}");
         assert!((high - 1.0).abs() < 0.005, "400 Hz: {high}");
-        // Quietly, the core stays linear.
+        // Quietly (the Chime has no feedback, so a tenth of the drive), the core stays linear.
         let mut sat = PowerAmp::new(v, SR);
         let mut lin = PowerAmp::new(without_core(v, false), SR);
-        let quiet = fundamental(&sine(&mut sat, 0.3, 41.0, 0.6, 0.5), 41.0)
-            / fundamental(&sine(&mut lin, 0.3, 41.0, 0.6, 0.5), 41.0);
+        let quiet = fundamental(&sine(&mut sat, 0.03, 41.0, 0.6, 0.5), 41.0)
+            / fundamental(&sine(&mut lin, 0.03, 41.0, 0.6, 0.5), 41.0);
         assert!((quiet - 1.0).abs() < 0.005, "quiet 41 Hz: {quiet}");
     }
 
