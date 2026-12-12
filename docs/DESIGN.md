@@ -455,8 +455,11 @@ Il job `app`, nello stesso workflow:
 2. lo mette in `Amp Sim.app` con `packaging/macos/Info.plist`. Serve
    `NSMicrophoneUsageDescription`: senza, macOS dà all'app silenzio al posto
    dell'ingresso della scheda audio. Firma ad hoc;
-3. avvia l'app per 10 secondi col backend audio fittizio e fallisce se esce o va
-   in panic: così una finestra che non si apre su Mac si vede in CI. Carica lo
+3. avvia l'app per 10 secondi col backend audio fittizio e fallisce se va in
+   panic. Unica eccezione: i runner macOS di GitHub sono macchine virtuali senza
+   OpenGL accelerato, e baseview lo chiede (`NSOpenGLPFAAccelerated`), quindi lì
+   il contesto GL della finestra non si crea. Quel solo panic diventa un avviso;
+   la finestra si verifica su un Mac vero. Carica lo
    screenshot (`Amp-Sim-App-window`) e l'app zippata (`Amp-Sim-App-macOS`).
 
 Senza argomenti l'app apre l'ingresso e l'uscita predefiniti del sistema al
