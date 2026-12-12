@@ -16,9 +16,9 @@ cargo test --workspace                       # test
 cargo run -p amp-cli -- render in.wav out.wav \
   --archetype crunch --gain 7 --master 6     # render offline (manopole 0–10)
 irs/fetch.sh                                 # scarica gli IR delle tre casse
-di/fetch.sh                                  # scarica due DI di chitarra vera
+di/fetch.sh                                  # scarica DI di chitarra vera (~8 min)
 cargo run -p amp-cli -- synth strat.wav --pickup single     # DI sintetica
-cargo run -p amp-cli -- render di/wright-a.wav out.wav --start 35 --end 58 \
+cargo run -p amp-cli -- render di/gtechs-09.wav out.wav --input-gain-db 6 \
   --archetype crunch --cab --normalize -20   # con la cassa, a volume d'ascolto
 cargo xtask bundle amp-plugin --release --features vst3   # plugin VST3 (GPLv3) in target/bundled/
 ```

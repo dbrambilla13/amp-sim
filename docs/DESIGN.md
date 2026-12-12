@@ -310,9 +310,13 @@ CPU non cambia in modo misurabile: 23 s di audio in 2,8 s.
 
 ## Ingressi di prova
 
-- `di/fetch.sh` scarica due DI di chitarra vera dal dataset di Alec Wright
-  (GPL-3.0, modello di chitarra sconosciuto). Restano fuori da git: dettagli in
+- `di/fetch.sh` scarica le DI di chitarra vera. Restano fuori da git: dettagli in
   `di/README.md`.
+  - Guitar-TECHS (CC BY 4.0, Zenodo): dodici estratti musicali di un
+    professionista, ognuno anche ripreso col microfono su un ampli vero, utile
+    come riferimento per la calibrazione.
+  - Due file del dataset di Alec Wright (GPL-3.0, modello di chitarra
+    sconosciuto).
 - `amp-cli synth` genera una frase di circa 21 s (note singole a forza
   crescente, accordi, power chord, arpeggio) con un modello di corda
   Karplus-Strong, il filtro a pettine della posizione del pickup e la risonanza
