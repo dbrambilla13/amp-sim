@@ -122,18 +122,32 @@ stessa finestra del plugin e la stessa cassa (vedi «IR delle casse»).
 
 3. In **Impostazioni di Sistema › Suono** scegli la scheda audio come ingresso e come
    uscita. L'app usa questi due dispositivi, al loro sample rate, con un buffer da 128
-   campioni. La chitarra va nell'ingresso 1.
+   campioni. La chitarra va nell'**ingresso 1**: l'ingresso 2 non viene usato, e il suono
+   esce uguale su entrambe le uscite. Funziona con schede da 1 o 2 ingressi e altrettante
+   uscite.
 4. Aprila. La prima volta macOS chiede l'accesso al microfono: consenti, altrimenti
    l'ingresso resta muto. Se l'hai negato: **Impostazioni di Sistema › Privacy e
    sicurezza › Microfono**.
+
+Se la finestra si apre ma non si sente nulla, avviala dal Terminale (comando qui sotto
+senza opzioni) e guarda i messaggi: «Falling back to the dummy audio backend» vuol dire che
+la scheda non si è aperta, e la riga prima dice perché.
+
+```sh
+"/Applications/Amp Sim.app/Contents/MacOS/amp-sim-app"
+```
 
 Per scegliere altri dispositivi o un altro buffer, dal Terminale:
 
 ```sh
 "/Applications/Amp Sim.app/Contents/MacOS/amp-sim-app" --input-device "" # elenca gli ingressi
 "/Applications/Amp Sim.app/Contents/MacOS/amp-sim-app" \
-  --input-device "Nome scheda" --output-device "Nome scheda" --period-size 64
+  --input-device "Nome scheda" --output-device "Nome scheda" --audio-layout 2 \
+  --sample-rate 48000 --period-size 64
 ```
+
+`--audio-layout 2` è per le schede con 2 ingressi e 2 uscite, `1` per 1 e 1. Con le opzioni
+il sample rate va dato (`--sample-rate`), e deve essere quello impostato per la scheda.
 
 `--help` mostra tutte le opzioni.
 
