@@ -104,25 +104,26 @@ if [ "$want_app" = 1 ]; then
 fi
 
 # --- Cabinet IRs --------------------------------------------------------------------------
-# Line 6 Allure Pack: a free download that may not be redistributed, so it is fetched from its
-# public copy and checked against known hashes, never bundled.
+# Free downloads that may not be redistributed, so they are fetched from a public copy and
+# checked against known hashes, never bundled. Saved under names that say style and cabinet.
 if [ "$want_irs" = 1 ]; then
   say "Scarico gli IR delle casse in ${IR_DIR}…"
   mkdir -p "$IR_DIR"
-  base="https://media.githubusercontent.com/media/fnpngn/IR/master/Allure%20Pack"
-  while read -r file sum; do
+  base="https://media.githubusercontent.com/media/fnpngn/IR/master"
+  while IFS='|' read -r file path sum; do
     if [ -f "$IR_DIR/$file" ]; then
       echo "già presente: $file"
       continue
     fi
-    curl -fsSL -o "$work/$file" "$base/$file" || fail "Download fallito: $file"
-    echo "$sum  $work/$file" | shasum -a 256 -c --quiet - || fail "File diverso dall'atteso: $file"
-    mv "$work/$file" "$IR_DIR/$file"
+    curl -fsSL -o "$work/ir.wav" "$base/$path" || fail "Download fallito: $file"
+    echo "$sum  $work/ir.wav" | shasum -a 256 -c --quiet - || fail "File diverso dall'atteso: $file"
+    mv "$work/ir.wav" "$IR_DIR/$file"
     echo "→ $file"
   done <<'EOF'
-Allure_64_A30_G12.wav 0258ff671633a4d5abee372e6dc6478c40307780a9ced78fb2721425ebd66beb
-Allure_64_USDeluxe_P12N.wav f2e06e7ba70f4204de10362968e457d29e367501d62a32a7b1a586182c9d4a09
-Allure_67_Brit_Greenback.wav cd1db3f5543ae3898e716f773e319c76a630732c3d02614ed120a83b8b00e226
+Chime - Vox AC30.wav|DYNAX/2%20Speaker/DY%20VX%20AC30C%20C.wav|8ffc13138c09beda7531d9cd147d00293baf8d1eeede699eecdf1ebb177f9acf
+Clean - Fender Twin Reverb.wav|DYNAX/2%20Speaker/DY%20Fend%20Twin%20Rev%20A.wav|934456486bbb613e9a448c2d99d325e79cb466f25f21954d04b2ee63165af43d
+Crunch - Marshall 1960AHW.wav|DYNAX/4%20Speaker/DY%20Mars%20412%201960AHW%20A.wav|b123210664df66b815429cbbf8d0c3846c1d08f8014b3634a699e84444aef820
+Lead - 4x12 V30.wav|0Miscellaneous/SMG_UK_V30%2057_dc.wav|0c4a7f4444c387db36a2c6f8461692abb4caf2bd15aca54ad67c65d8bada13a0
 EOF
 fi
 

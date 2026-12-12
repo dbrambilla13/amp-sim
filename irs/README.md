@@ -5,16 +5,18 @@ generare i WAV di prova con `amp-cli --cab`. Il plugin e l'app leggono gli IR da
 cartella, `~/Music/Amp Sim/IR` (vedi `docs/MAC.md`).
 
 ```sh
-irs/fetch.sh                                   # scarica i tre IR e ne verifica l'hash
+irs/fetch.sh                                   # scarica i quattro IR e ne verifica l'hash
 cargo run -p amp-cli -- in.wav out.wav --archetype crunch --cab
 ```
 
 | File | Archetipo | IR | Fonte | Licenza |
 | --- | --- | --- | --- | --- |
-| `chime.wav` | British Chime | `Allure_64_A30_G12`: 2x12 stile AC30, Celestion G12 | Line 6 Allure Pack (Dan Boul, 65 Amps) | download gratuito; ridistribuzione non concessa |
-| `clean.wav` | American Clean | `Allure_64_USDeluxe_P12N`: Fender Deluxe, Jensen P12N | come sopra | come sopra |
-| `crunch.wav` | British Crunch | `Allure_67_Brit_Greenback`: 4x12 Celestion Greenback | come sopra | come sopra |
+| `chime.wav` | British Chime | `DY VX AC30C C`: Vox AC30, 2x12 | campioni gratuiti DYNAX (dynax-japan.com) | download gratuito; ridistribuzione non concessa |
+| `clean.wav` | American Clean | `DY Fend Twin Rev A`: Fender Twin Reverb, 2x12 | come sopra | come sopra |
+| `crunch.wav` | British Crunch | `DY Mars 412 1960AHW A`: Marshall 1960AHW, 4x12 Greenback | come sopra | come sopra |
+| `lead.wav` | British Lead | `SMG_UK_V30 57_dc`: 4x12 britannico con Vintage 30, SM57 | SMG, download gratuito | come sopra |
 
-Per American Clean è un Deluxe con un 12" Jensen, non un Twin 2x12: è l'IR gratuito più vicino
-trovato. Mono, 48 kHz, 24 bit, circa 43 ms. Copia di riferimento:
-https://github.com/fnpngn/IR (cartella `Allure Pack`).
+Scelti perché si spengono in fretta: nei medi il 90% dell'energia arriva entro 2–4 ms. Gli
+IR dell'Allure Pack usati prima avevano riflessioni (7,6 ms nel Crunch, un'eco di 17 ms nel
+Chime) che spalmavano l'attacco delle note. Mono, 24 bit, 48 kHz (il Lead 96 kHz), 0,5 s.
+Copia di riferimento: https://github.com/fnpngn/IR (cartelle `DYNAX` e `0Miscellaneous`).

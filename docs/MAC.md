@@ -5,7 +5,7 @@ serve a farlo accettare dal Mac. C'è anche un'app standalone: vedi in fondo.
 
 ## Installazione con lo script (consigliata)
 
-`packaging/macos/install.sh` installa o aggiorna in un colpo il plugin, l'app e i tre IR
+`packaging/macos/install.sh` installa o aggiorna in un colpo il plugin, l'app e i quattro IR
 gratuiti, prendendo l'ultima build verde di `main`, toglie la quarantena da solo e, se
 macOS non accetta la firma della build, la rifà su questo Mac.
 
@@ -85,23 +85,18 @@ premi **↻** e scegli il file nel menu. La scelta si salva col progetto; la pri
 il plugin prende il primo file della cartella. Gli IR più lunghi di 0,5 s vengono
 tagliati.
 
-Tre IR gratuiti, uno per stile (repository `fnpngn/IR`, cartella `Allure Pack`), si
-scaricano nella cartella giusta incollando questo nel Terminale:
+`install.sh` scarica quattro IR gratuiti, uno per stile (repository `fnpngn/IR`), con
+nomi che dicono stile e cassa:
 
-```sh
-d="$HOME/Music/Amp Sim/IR"; mkdir -p "$d"; cd "$d"
-base="https://media.githubusercontent.com/media/fnpngn/IR/master/Allure%20Pack"
-for f in Allure_64_A30_G12 Allure_64_USDeluxe_P12N Allure_67_Brit_Greenback; do
-  curl -fLO "$base/$f.wav"
-done
-```
+| Stile | IR | Cassa |
+| --- | --- | --- |
+| British Chime | `Chime - Vox AC30.wav` | Vox AC30 2x12 (DYNAX) |
+| American Clean | `Clean - Fender Twin Reverb.wav` | Fender Twin Reverb 2x12 (DYNAX) |
+| British Crunch | `Crunch - Marshall 1960AHW.wav` | Marshall 1960AHW 4x12, Greenback (DYNAX) |
+| British Lead | `Lead - 4x12 V30.wav` | 4x12 britannico con Vintage 30 (SMG) |
 
-| Stile | IR |
-| --- | --- |
-| British Chime | `Allure_64_A30_G12.wav` |
-| American Clean | `Allure_64_USDeluxe_P12N.wav` |
-| British Crunch | `Allure_67_Brit_Greenback.wav` |
-| British Lead | `Allure_67_Brit_Greenback.wav` |
+Si spengono in pochi millisecondi e lasciano passare l'attacco delle note. Gli IR Allure
+scaricati dalle versioni precedenti restano nella cartella: si possono cancellare.
 
 La cassa del plugin non aggiunge latenza. Volendo si può ancora usare **ReaVerb** dopo il
 plugin (con **Cabinet** spento): **Add › File**, solo **Wet**, **ZL** attivo.

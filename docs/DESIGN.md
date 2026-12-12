@@ -598,10 +598,17 @@ energia unitaria (`amp_core::prepare_ir`, lo stesso di `amp-cli`).
 L'uscita "nuda" di un amplificatore saturo suona aspra. Per ascoltare i render,
 `amp-cli --cab` passa il risultato per l'IR dell'archetipo (convoluzione FFT
 offline). L'IR viene ricampionato se serve e scalato a energia unitaria, così le
-tre casse si confrontano a volume simile. `irs/fetch.sh` scarica tre IR del Line 6
-Allure Pack (stile AC30 G12, Fender Deluxe P12N, 4x12 Greenback) e ne verifica
-l'hash. Restano fuori da git perché la licenza non ne permette la ridistribuzione:
-dettagli in `irs/README.md`.
+casse si confrontano a volume simile. `irs/fetch.sh` scarica quattro IR (Vox AC30,
+Fender Twin Reverb, Marshall 1960AHW, 4x12 con Vintage 30) e ne verifica l'hash.
+Restano fuori da git perché la licenza non ne permette la ridistribuzione: dettagli
+in `irs/README.md`.
+
+Gli IR si scelgono anche per quanto in fretta si spengono. Un IR con riflessioni
+spalma l'attacco delle note quanto un compressore: sui palm mute della DI di prova
+(Crunch, Gain 6, Master 6), con l'IR Allure usato prima il picco dei primi 3 ms
+superava i 7 ms seguenti di 0,3 dB, con il 1960AHW di 1,0 dB (la DI: 3 dB). Nei medi
+gli IR nuovi danno il 90% dell'energia entro 2–4 ms; l'Allure del Crunch 7,6 ms,
+quello del Chime 17 ms (un'eco di stanza).
 
 ## Plugin per Mac
 
