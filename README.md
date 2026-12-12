@@ -30,4 +30,5 @@ cargo run --release -p amp-core --example realtime   # costo per blocco in tempo
 `spice/` contiene le netlist ngspice usate per validare gli stadi.
 
 Per provare il plugin in Reaper su Mac, o l'app standalone: [`docs/MAC.md`](docs/MAC.md). La
-CI li compila e li verifica a ogni push su `main`.
+CI li compila e li verifica a ogni push su `main`; `packaging/macos/install.sh` li installa
+(con gli IR) dall'ultima build verde.

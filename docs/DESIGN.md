@@ -462,6 +462,11 @@ dettagli in `irs/README.md`.
 
 ## Plugin per Mac
 
+`packaging/macos/install.sh` installa plugin, app e IR dall'ultima build verde di `main`.
+Il repository è privato, quindi scarica con la GitHub CLI (`gh`) autenticata; gli IR
+arrivano dalla copia pubblica e se ne verifica l'hash. La CI lo controlla con
+`shellcheck`.
+
 `.github/workflows/macos.yml`, a ogni PR e a ogni push su `main`:
 
 1. compila il VST3 universale (Intel e Apple Silicon) con
