@@ -58,7 +58,7 @@ jobs:
       - name: Build the universal app binary
         run: |
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo build --release -p amp-plugin --features standalone --bin amp-sim-app --target "$target"
+            cargo build --release -p amp-app --target "$target"
           done
           lipo -create -output amp-sim-app \
             target/aarch64-apple-darwin/release/amp-sim-app target/x86_64-apple-darwin/release/amp-sim-app
@@ -68,24 +68,19 @@ jobs:
           cp packaging/macos/Info.plist "Amp Sim.app/Contents/Info.plist"
           cp amp-sim-app "Amp Sim.app/Contents/MacOS/amp-sim-app"
           codesign --force --deep --sign - "Amp Sim.app"
-      - name: Start the app and check its window opens
-        # GitHub's macOS runners are VMs with no accelerated OpenGL renderer,
-        # and baseview asks for one (NSOpenGLPFAAccelerated), so the editor's
-        # GL context cannot be made there. That one panic is reported as a
-        # warning; any other panic, or the app dying before it, fails the job.
+      - name: Start the app and check it keeps running
+        # The runner has no audio interface: the app must show that in its window and keep
+        # running. It fails here if it exits or panics.
         run: |
-          "Amp Sim.app/Contents/MacOS/amp-sim-app" --backend dummy > app.log 2>&1 &
+          export AMP_SIM_SETTINGS="$RUNNER_TEMP/settings.json"
+          "Amp Sim.app/Contents/MacOS/amp-sim-app" > app.log 2>&1 &
           pid=$!
           sleep 10
           screencapture -x window.png || true
-          kill "$pid" 2>/dev/null || true
+          if ! kill -0 "$pid" 2>/dev/null; then echo "The app exited:"; cat app.log; exit 1; fi
+          kill "$pid"
           cat app.log
-          gl='Could not create OpenGL context'
-          if grep -q "$gl" app.log && [ "$(grep -c panicked app.log)" = 1 ]; then
-            echo "::warning::No accelerated OpenGL on this runner: the window could not be drawn here. The app started, opened audio and reached the editor."
-          elif grep -q panicked app.log; then
-            exit 1
-          fi
+          if grep -q panicked app.log; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

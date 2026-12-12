@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["amp-core", "amp-cli", "amp-plugin", "xtask"]
-default-members = ["amp-core", "amp-cli", "amp-plugin"]
+members = ["amp-core", "amp-ir", "amp-cli", "amp-plugin", "amp-app", "xtask"]
+default-members = ["amp-core", "amp-ir", "amp-cli", "amp-plugin", "amp-app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 amp-core = { path = "amp-core" }
+amp-ir = { path = "amp-ir" }
 # Pinned: nih-plug is not on crates.io and its main branch moves.
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683", default-features = false }
 nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683" }

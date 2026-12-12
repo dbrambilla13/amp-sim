@@ -109,8 +109,9 @@ plugin (con **Cabinet** spento): **Add › File**, solo **Wet**, **ZL** attivo.
 
 ## App standalone
 
-Per suonare senza Reaper: l'ampli tra l'ingresso e l'uscita della scheda audio, con la
-stessa finestra del plugin e la stessa cassa (vedi «IR delle casse»).
+Per suonare senza Reaper: l'ampli e la cassa (vedi «IR delle casse») tra l'ingresso e
+l'uscita della scheda audio, con la sua configurazione audio come le app dei simulatori
+d'ampli. Lo script di installazione la installa insieme al plugin; a mano:
 
 1. Su GitHub, scheda **Actions**, workflow **macOS VST3**, ultima esecuzione verde su
    `main`: scarica **Amp-Sim-App-macOS** e aprilo fino ad avere `Amp Sim.app`.
@@ -120,36 +121,27 @@ stessa finestra del plugin e la stessa cassa (vedi «IR delle casse»).
    xattr -dr com.apple.quarantine "/Applications/Amp Sim.app"
    ```
 
-3. In **Impostazioni di Sistema › Suono** scegli la scheda audio come ingresso e come
-   uscita. L'app usa questi due dispositivi, al loro sample rate, con un buffer da 128
-   campioni. Collega la chitarra a uno dei due ingressi e sceglilo nella finestra con
-   **Guitar on: Input 1 / Input 2**; l'altro non si usa. Il suono esce uguale su
-   entrambe le uscite. Funziona con 1 ingresso e 1 o 2 uscite, o con 2 ingressi e 2 uscite.
-   All'avvio dal Terminale la prima riga dice quali dispositivi e quanti canali ha visto.
-4. Aprila. La prima volta macOS chiede l'accesso al microfono: consenti, altrimenti
+3. Aprila. La prima volta macOS chiede l'accesso al microfono: consenti, altrimenti
    l'ingresso resta muto. Se l'hai negato: **Impostazioni di Sistema › Privacy e
    sicurezza › Microfono**.
+4. Premi **Audio settings** in alto a destra (si apre da solo se l'audio non parte) e
+   scegli:
+   - **Input device** e **Output device**: la scheda audio (o *System default*, i
+     dispositivi scelti in Impostazioni di Sistema › Suono);
+   - **Guitar on**: l'ingresso della scheda a cui è collegata la chitarra. L'ampli è
+     mono, gli altri ingressi non si usano;
+   - **Outputs**: la coppia d'uscite su cui suonare (di solito 1–2);
+   - **Sample rate**: *Device default* va bene;
+   - **Buffer**: 128 campioni. Più basso = meno latenza e più CPU; se senti click,
+     alzalo.
 
-Se la finestra si apre ma non si sente nulla, avviala dal Terminale (comando qui sotto
-senza opzioni) e guarda i messaggi: «Falling back to the dummy audio backend» vuol dire che
-la scheda non si è aperta, e la riga prima dice perché.
+   Ogni cambio riapre l'audio subito. Tutto, controlli compresi, si salva e si riapre
+   all'avvio.
 
-```sh
-"/Applications/Amp Sim.app/Contents/MacOS/amp-sim-app"
-```
-
-Per scegliere altri dispositivi o un altro buffer, dal Terminale:
-
-```sh
-"/Applications/Amp Sim.app/Contents/MacOS/amp-sim-app" --input-device "" # elenca gli ingressi
-"/Applications/Amp Sim.app/Contents/MacOS/amp-sim-app" \
-  --input-device "Nome scheda" --output-device "Nome scheda" --audio-layout 2 \
-  --sample-rate 48000 --period-size 64
-```
-
-`--audio-layout 2` è per 2 ingressi e 2 uscite, `1` per 1 e 1, `3` per 1 ingresso e 2
-uscite. Con le opzioni
-il sample rate va dato (`--sample-rate`), e deve essere quello impostato per la scheda.
-
-`--help` mostra tutte le opzioni.
+In cima alla finestra la riga verde dice cosa è aperto (sample rate, buffer, latenza,
+dispositivi e canali), o in rosso perché l'audio non parte. I misuratori **In** e **Out**
+mostrano il segnale: se suonando **In** non si muove, l'ingresso scelto non è quello della
+chitarra (o manca il permesso del microfono); se **In** si muove e non senti nulla,
+controlla **Outputs** e il volume della scheda. **In** dovrebbe arrivare a circa −12 dB
+sulle pennate forti: regola il gain della scheda.
 

@@ -13,20 +13,10 @@ crate-type = ["cdylib", "lib"]
 default = []
 # nih-plug's VST3 bindings are GPLv3: a VST3 build must be distributed under GPLv3 terms.
 vst3 = ["nih_plug/vst3"]
-# The standalone app (`amp-sim-app`): the plugin with its window, on the audio interface.
-standalone = ["nih_plug/standalone", "dep:cpal"]
-
-[[bin]]
-name = "amp-sim-app"
-path = "src/main.rs"
-required-features = ["standalone"]
 
 [dependencies]
 amp-core.workspace = true
 # `assert_process_allocs` aborts debug builds that allocate on the audio thread.
 nih_plug = { workspace = true, features = ["assert_process_allocs"] }
 nih_plug_egui.workspace = true
-# Reads the cabinet IR files.
-hound = "3.5"
-# The same version nih-plug's standalone uses: only to find the default input device.
-cpal = { version = "0.15", optional = true }
+amp-ir.workspace = true

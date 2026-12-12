@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 amp-core.workspace = true
+amp-ir.workspace = true
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 hound = "3.5"

@@ -413,8 +413,9 @@ CPU non cambia in modo misurabile: 23 s di audio in 2,8 s.
 ```
 amp-core/    il modello: nessuna dipendenza da plugin o scheda audio
 amp-cli/     elabora WAV offline: test d'ascolto, misure, confronto con ngspice
-amp-plugin/  nih-plug: parametri dell'host → Controls, finestra egui; si consegna il
-             VST3, e l'app standalone (bin amp-sim-app, feature standalone)
+amp-ir/      file degli IR della cassa: cartella, lettura WAV, passaggio al thread audio
+amp-plugin/  nih-plug: parametri dell'host → Controls, finestra egui; si consegna il VST3
+amp-app/     l'app standalone (bin amp-sim-app): audio con cpal, finestra con eframe
 packaging/   Info.plist dell'app per Mac
 xtask/       bundle del plugin: cargo xtask bundle amp-plugin --release
 ```
@@ -428,9 +429,6 @@ Regole del percorso audio (`Amp::process` e tutto ciò che chiama):
 - elaborazione mono: su una traccia stereo (o nell'app con una scheda a due
   ingressi) il plugin elabora il canale scelto con **Input channel** (Input 1 o
   Input 2, id `inch`) e lo copia su tutte le uscite. Layout: 1→1, 2→2 e 1→2.
-  L'ultimo serve all'app: il backend audio di nih-plug apre un dispositivo solo
-  con esattamente i canali del layout, e le schede che si presentano con un
-  ingresso e due uscite altrimenti restano mute.
 
 ## Cassa
 
@@ -482,22 +480,40 @@ Il job `app`, nello stesso workflow:
 2. lo mette in `Amp Sim.app` con `packaging/macos/Info.plist`. Serve
    `NSMicrophoneUsageDescription`: senza, macOS dà all'app silenzio al posto
    dell'ingresso della scheda audio. Firma ad hoc;
-3. avvia l'app per 10 secondi col backend audio fittizio e fallisce se va in
-   panic. Unica eccezione: i runner macOS di GitHub sono macchine virtuali senza
-   OpenGL accelerato, e baseview lo chiede (`NSOpenGLPFAAccelerated`), quindi lì
-   il contesto GL della finestra non si crea. Quel solo panic diventa un avviso;
-   la finestra si verifica su un Mac vero. Carica lo
-   screenshot (`Amp-Sim-App-window`) e l'app zippata (`Amp-Sim-App-macOS`).
+3. avvia l'app per 10 secondi (il runner non ha una scheda audio: la finestra lo
+   dice) e fallisce se esce o va in panic. Carica lo screenshot
+   (`Amp-Sim-App-window`) e l'app zippata (`Amp-Sim-App-macOS`).
 
-Senza argomenti l'app apre l'ingresso e l'uscita predefiniti del sistema al
-sample rate dell'ingresso, con un buffer da 128 campioni; con argomenti passa
-alle opzioni di nih-plug (`--help`).
+## App standalone
 
-**Finestra**: egui tramite `nih_plug_egui`, su OpenGL. Ogni widget è un
-parametro dell'host, quindi automazione e vista generica restano allineate. Su
+`amp-app` non usa il wrapper standalone di nih-plug: quello apre un dispositivo
+solo con esattamente i canali del layout del plugin, non lascia cambiare scheda
+mentre gira e, se non riesce, passa in silenzio a un backend fittizio. Le prime
+prove su un Mac sono rimaste mute per questo. L'app ha invece un pannello
+**Audio settings**, come le app dei simulatori d'ampli:
+
+- dispositivo d'ingresso e d'uscita (o quelli di sistema), l'ingresso della
+  chitarra tra tutti quelli del dispositivo, la coppia d'uscite, sample rate e
+  buffer (32–1024); ogni cambio riapre l'audio, e tutto si salva in
+  `~/Library/Application Support/Amp Sim/settings.json` con i controlli;
+- ogni dispositivo si apre con tutti i suoi canali (cpal, CoreAudio). La
+  callback d'ingresso prende il canale della chitarra e lo spinge in un ring
+  buffer lock-free (`rtrb`); quella d'uscita ne legge un blocco, lo passa per
+  `Amp` e `CabStage` e lo scrive sulla coppia scelta, silenzio sulle altre.
+  L'uscita parte quando il ring ha un buffer di campioni; se resta a secco conta
+  un dropout e riparte, se cresce (due dispositivi con clock diversi) salta
+  avanti. Latenza: circa tre buffer;
+- misuratori di picco d'ingresso e d'uscita e lo stato dell'audio (o l'errore)
+  in cima alla finestra, così si vede subito se arriva segnale.
+
+I controlli sono quelli del plugin, con gli stessi valori di partenza; la cassa
+e la cartella degli IR sono le stesse (`amp-ir`).
+
+**Finestra del plugin**: egui tramite `nih_plug_egui`, su OpenGL. Ogni widget è
+un parametro dell'host, quindi automazione e vista generica restano allineate. Su
 Linux non si apre in un server X senza GPU: baseview vuole una configurazione
-sRGB che il rendering software di Mesa non offre. Per questo la prova è sulla CI
-macOS.
+sRGB che il rendering software di Mesa non offre. La finestra dell'app (eframe)
+si apre anche lì.
 
 Non è firmato con un certificato Apple né notarizzato: chi lo installa toglie la
 quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
@@ -532,7 +548,7 @@ quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
 8. Calibrazione dei tre archetipi all'ascolto (tutto a ore 12 = tipico) e
    misura del costo di CPU.
 9. ✅ Interfaccia grafica del plugin (egui): stili e un cursore per controllo.
-10. ✅ App standalone per Mac (`amp-sim-app`, `Amp Sim.app` dalla CI): l'ingresso e
-    l'uscita predefiniti, la stessa finestra del plugin.
+10. ✅ App standalone per Mac (`amp-sim-app`, `Amp Sim.app` dalla CI), con il suo
+    pannello di configurazione audio.
 11. ✅ Cassa nel plugin e nell'app: IR scelto da una cartella, convoluzione senza
     latenza; scelta dell'ingresso della scheda (Input 1 o 2).

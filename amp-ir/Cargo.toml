@@ -1,0 +1,11 @@
+[package]
+name = "amp-ir"
+description = "Cabinet IR files for the plugin and the app: the IR folder, reading WAVs, and a lock-free hand-over to the audio thread."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+amp-core.workspace = true
+hound = "3.5"
