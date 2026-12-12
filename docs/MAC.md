@@ -3,6 +3,27 @@
 Il plugin è un VST3 per Mac Intel e Apple Silicon. Non è firmato da Apple: il passo 3
 serve a farlo accettare dal Mac. C'è anche un'app standalone: vedi in fondo.
 
+## Installazione con lo script (consigliata)
+
+`packaging/macos/install.sh` installa o aggiorna in un colpo il plugin, l'app e i tre IR
+gratuiti, prendendo l'ultima build verde di `main`, e toglie la quarantena da solo.
+
+1. Su GitHub apri `packaging/macos/install.sh` nel repository `amp-sim` e premi
+   **Download raw file** (l'icona con la freccia in alto a destra del file).
+2. Nel Terminale:
+
+   ```sh
+   bash ~/Downloads/install.sh
+   ```
+
+Il repository è privato, quindi lo script scarica tramite la GitHub CLI (`gh`): se manca
+la installa con Homebrew (o ti dice dove scaricarla), e la prima volta ti fa accedere a
+GitHub dal browser. Per aggiornare basta rilanciarlo. `--no-app`, `--no-vst3` e
+`--no-irs` saltano una parte. Le build restano scaricabili 30 giorni: se l'ultima è più
+vecchia, su GitHub rilancia il workflow **macOS VST3** (**Run workflow**) e riprova.
+
+Senza script, i passi a mano sono questi.
+
 ## 1. Scarica il plugin
 
 1. Su GitHub apri il repository `amp-sim`, scheda **Actions**, workflow **macOS VST3**.
