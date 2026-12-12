@@ -17,7 +17,7 @@ decisioni sono in [`docs/DESIGN.md`](docs/DESIGN.md).
 cargo test --workspace                       # test
 cargo run -p amp-cli -- render in.wav out.wav \
   --archetype crunch --gain 7 --master 6     # render offline (manopole 0–10)
-irs/fetch.sh                                 # scarica gli IR delle tre casse
+irs/fetch.sh                                 # scarica gli IR delle quattro casse
 di/fetch.sh                                  # scarica due DI di chitarra vera
 cargo run -p amp-cli -- synth strat.wav --pickup single     # DI sintetica
 cargo run -p amp-cli -- render di/wright-a.wav out.wav --start 35 --end 58 \
