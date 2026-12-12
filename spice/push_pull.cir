@@ -1,13 +1,19 @@
 * Push-pull output stage of amp-core/src/power.rs (PowerValues::BRITISH_CRUNCH), static:
 * two EL34s per side, grids at the idle bias +/- a, plates on an ideal centre-tapped
-* transformer reflecting Raa/4 = 425 ohm per half. Koren pentode model, screen at 460 V.
+* transformer reflecting Raa/4 = 425 ohm per half, screens at 460 V.
+* The EL34 is Ayumi Nakabayashi's generic pentode model (v3.10), written as functions with the
+* same 1 mA smooth minimum as amp-core/src/pentode.rs, and without its grid current (the grids
+* stay below the cathode here).
 * Run: ngspice -b spice/push_pull.cir
-.param mu=11 ex=1.35 kg1=650 kp=60 kvb=24
-.param bias=-43.67556074793487 bp=470 vs=460
+.param bias=-41.48801056921430 bp=470 vs=460
 
-.func sp(x) {ln(1+exp(x))}
-.func e1(vg) {vs/kp*sp(kp*(1/mu+vg/vs))}
-.func ip(vg,vp) {pwr(max(e1(vg),0),ex)/kg1*2*atan(max(vp,0)/kvb)}
+.func smin(a,b) {(a+b-sqrt((a-b)*(a-b)+1e-6))/2}
+.func ik(vg) {vg+0.29360503 > 0 ? 0.0033402929*pwr(max(vg+0.29360503+vs/12.216969,0),1.5) :
++ 0.0019762451*pwr(0.040003405*vs,-0.73308055)*pwr(0.67171782*max(vg+0.29360503+vs/8.2063559,0),2.2330806)}
+.func ik2(vg,va) {ik(vg)*(1-0.4*(exp(-va/vs*15)-exp(-15)))}
+.func ig2t(vg,va) {ik2(vg,va)*(0.87617414*pwr(10/(va+10),1.5)+0.12382586)}
+.func ik4(vg,va) {smin(ik2(vg,va)*(va+1250)/(vs+1250), 0.0020885491*pwr(max(va,vs),1.5))}
+.func ip(vg,vp) {max(smin(ik4(vg,max(vp,0))-ig2t(vg,max(vp,0)), 0.0020885491*pwr(max(vp,0),1.5)),0)}
 
 va a 0 dc 1
 * h is the half-primary voltage: plate A at bp - v(h), plate B at bp + v(h).

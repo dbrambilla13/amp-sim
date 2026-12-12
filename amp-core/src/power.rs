@@ -12,7 +12,7 @@
 //! - The phase inverter is a 12AX7 long-tailed pair, solved beforehand into a table.
 //! - Each side's coupling capacitor charges when its power grids draw current, which shifts the
 //!   bias after a loud passage (blocking) and recovers through the bias resistor.
-//! - The pentodes follow Koren's model. Their plates swing against the load reflected through an
+//! - The pentodes are in `pentode.rs` (Ayumi's model for the EL34). Their plates swing against the load reflected through an
 //!   ideal centre-tapped transformer, `Raa / 4` per half; when a plate falls to the knee the
 //!   current stops growing and the output flattens.
 //! - Fixed bias holds a set idle current; cathode bias lets the shared cathode voltage rise with
@@ -30,7 +30,8 @@
 
 use std::f64::consts::TAU;
 
-use crate::{InverterValues, PhaseInverter};
+use crate::pentode::{sigmoid, softplus};
+use crate::{InverterValues, Pentode, PhaseInverter};
 
 const NEWTON_ITER: usize = 12;
 const TOL: f64 = 1e-6;
@@ -45,76 +46,6 @@ const PRESENCE_HZ: f64 = 2_000.0;
 const GRID_SIEMENS: f64 = 1.0 / 1_500.0;
 const GRID_SOFTNESS: f64 = 10.0;
 
-/// Koren's pentode model. The screen takes the part of the cathode current that Koren's knee
-/// term keeps from the plate: a little at idle, as much as the plate near the knee.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Pentode {
-    pub mu: f64,
-    pub ex: f64,
-    pub kg1: f64,
-    pub kp: f64,
-    pub kvb: f64,
-}
-
-impl Pentode {
-    pub const EL34: Pentode = Pentode {
-        mu: 11.0,
-        ex: 1.35,
-        kg1: 650.0,
-        kp: 60.0,
-        kvb: 24.0,
-    };
-    pub const L6GC: Pentode = Pentode {
-        mu: 8.7,
-        ex: 1.35,
-        kg1: 1460.0,
-        kp: 48.0,
-        kvb: 12.0,
-    };
-    pub const EL84: Pentode = Pentode {
-        mu: 19.0,
-        ex: 1.35,
-        kg1: 600.0,
-        kp: 200.0,
-        kvb: 30.0,
-    };
-
-    /// Plate current and its derivatives with respect to Vg1k and Vpk, for screen voltage `vg2k`.
-    #[inline]
-    pub fn plate(&self, vgk: f64, vpk: f64, vg2k: f64) -> (f64, f64, f64) {
-        // Below 0 V the plate draws nothing and the current is flat in Vpk.
-        let flat = vpk <= 0.0;
-        let vpk = vpk.max(0.0);
-        let vg2k = vg2k.max(1.0);
-        let z = self.kp * (1.0 / self.mu + vgk / vg2k);
-        let e1 = vg2k / self.kp * softplus(z);
-        if e1 <= 0.0 {
-            return (0.0, 0.0, 0.0);
-        }
-        let knee = 2.0 * (vpk / self.kvb).atan();
-        let base = e1.powf(self.ex) / self.kg1;
-        let dip_dvg = self.ex * base / e1 * sigmoid(z) * knee;
-        let dip_dvp = if flat {
-            0.0
-        } else {
-            base * 2.0 / self.kvb / (1.0 + (vpk / self.kvb).powi(2))
-        };
-        (base * knee, dip_dvg, dip_dvp)
-    }
-
-    /// Screen current, for the same voltages as [`Pentode::plate`].
-    #[inline]
-    pub fn screen(&self, vgk: f64, vpk: f64, vg2k: f64) -> f64 {
-        let vpk = vpk.max(0.0);
-        let vg2k = vg2k.max(1.0);
-        let e1 = vg2k / self.kp * softplus(self.kp * (1.0 / self.mu + vgk / vg2k));
-        if e1 <= 0.0 {
-            return 0.0;
-        }
-        e1.powf(self.ex) / self.kg1 * (std::f64::consts::PI - 2.0 * (vpk / self.kvb).atan())
-    }
-}
-
 /// Smooth grid current of a power tube and its derivative.
 #[inline]
 fn grid_current(vgk: f64) -> (f64, f64) {
@@ -123,21 +54,6 @@ fn grid_current(vgk: f64) -> (f64, f64) {
         GRID_SIEMENS * softplus(x) / GRID_SOFTNESS,
         GRID_SIEMENS * sigmoid(x),
     )
-}
-
-#[inline]
-fn softplus(x: f64) -> f64 {
-    if x > 30.0 { x } else { x.exp().ln_1p() }
-}
-
-#[inline]
-fn sigmoid(x: f64) -> f64 {
-    if x >= 0.0 {
-        1.0 / (1.0 + (-x).exp())
-    } else {
-        let e = x.exp();
-        e / (1.0 + e)
-    }
 }
 
 /// Power supply: rectifier and reservoir capacitor. The unloaded voltage is set so that B+ sits
@@ -838,15 +754,15 @@ mod tests {
     #[test]
     fn matches_ngspice_static_transfer() {
         // `ngspice -b spice/push_pull.cir`: two EL34s per side, grids at the idle bias ± a.
-        assert!((PowerValues::BRITISH_CRUNCH.idle().0 + 43.67556074793487).abs() < 1e-6);
+        assert!((PowerValues::BRITISH_CRUNCH.idle().0 + 41.4880105692143).abs() < 1e-6);
         let values = PowerValues::BRITISH_CRUNCH;
         let amp = PowerAmp::new(values, SR);
         let (vg, _) = values.idle();
         for (a, want) in [
-            (1.0, 7.927104),
-            (10.0, 86.56127),
-            (30.0, 333.4437),
-            (60.0, 449.2617),
+            (1.0, 8.596363),
+            (10.0, 85.82636),
+            (30.0, 281.8651),
+            (60.0, 431.0780),
         ] {
             let got = amp.solve_output([vg + a, vg - a], 0.0, 0.0, (4.0 / values.raa, 0.0));
             assert!(

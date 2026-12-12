@@ -300,12 +300,24 @@ il Master (pot audio più ripido del Gain: circa −30 dB a ore 12).
   accoppiamento e la resistenza di polarizzazione. Quando le griglie finali
   superano il catodo assorbono corrente, il condensatore si carica e la
   polarizzazione si sposta (blocking), poi recupera.
-- **Pentodi**: modello di Koren, con i parametri entro il 10–13% dai datasheet.
-  Le placche si muovono contro il carico riflesso da un trasformatore ideale a
-  presa centrale, `Raa/4` per metà avvolgimento. Al ginocchio la corrente smette
-  di crescere e l'uscita si appiattisce. Lo schermo prende la parte di corrente
-  di catodo che il termine del ginocchio di Koren toglie alla placca: poca a
-  riposo, quanta la placca vicino al ginocchio. Il carico è descritto sotto.
+- **Pentodi** (`amp-core/src/pentode.rs`): l'EL34 segue il modello generico di
+  pentodo di Ayumi Nakabayashi (v3.10, 2008), tarato sulle curve intere del
+  datasheet; 6L6GC ed EL84 restano col modello di Koren, con i parametri entro il
+  10–13% dai datasheet. Le placche si muovono contro il carico riflesso da un
+  trasformatore ideale a presa centrale, `Raa/4` per metà avvolgimento. Al
+  ginocchio la corrente smette di crescere e l'uscita si appiattisce.
+  Nel modello di Koren il ginocchio è un arcotangente, più morbido delle valvole
+  vere: a 460 V di schermo e 10 V di placca dava quasi tre volte la corrente
+  dell'EL34 di Ayumi (188 contro 66 mA a griglia zero), e conduceva il 25–50% in
+  più dappertutto. In quello di Ayumi la corrente di placca si ferma a un limite
+  di carica spaziale che cresce come Va^1,5 (ginocchio netto, arrotondato su
+  1 mA per il metodo di Newton), e lo schermo prende la corrente di catodo che la
+  placca non può prendere: circa un ottavo a placca alta, quasi tutta a placca
+  bassa. Con questo modello la polarizzazione per 35 mA a riposo esce −41,5 V,
+  contro i −42 V dello schema del 1959. Il modulo lo confronta con il
+  sottocircuito pubblicato in ngspice su 36 punti (entro l'1%) e ne calcola le
+  derivate in modo esatto (numeri duali). La corrente di griglia del modello è
+  lasciata fuori: il finale ha la sua. Il carico è descritto sotto.
 - **Trasformatore d'uscita**: l'induttanza del primario sta in parallelo al
   carico. Prima il trasformatore era ideale, e lasciava passare anche la
   continua: con l'inverter asimmetrico l'uscita portava circa 7 V di DC verso

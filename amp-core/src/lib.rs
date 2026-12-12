@@ -15,6 +15,7 @@ mod follower;
 mod inverter;
 mod levels;
 mod oversample;
+mod pentode;
 mod power;
 mod smooth;
 mod tonestack;
@@ -33,7 +34,8 @@ pub use levels::{
     calibration_for_peak,
 };
 pub use oversample::{Factor, Oversampler};
-pub use power::{Bias, Pentode, PowerAmp, PowerValues, Presence, Transformer};
+pub use pentode::{Ayumi, Koren, Pentode};
+pub use power::{Bias, PowerAmp, PowerValues, Presence, Transformer};
 pub use smooth::Smoothed;
 pub use tonestack::{Taper, ToneStack, ToneStackValues};
 pub use triode::{OperatingPoint, StageValues, TriodeStage, Tube};
