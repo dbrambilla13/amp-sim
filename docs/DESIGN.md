@@ -243,10 +243,25 @@ Il primo stadio prende la chitarra senza condensatore di accoppiamento.
   bassi anche a volume pieno. Rispetto al profilo NAM il 22 nF lasciava 3–4 dB di troppo
   tra 160 e 400 Hz. È la "croccantezza" del Plexi: i bassi restano fuori dalla saturazione del
   secondo stadio. Introdotta perché all'ascolto il Crunch risultava gommoso.
-  Il secondo stadio tiene il suo 22 nF con fuga da 1M: la corrente di griglia carica quel
-  condensatore e il bias torna a posto in qualche decina di millisecondi, come nel 1959
-  attraverso pot e mixer. Con un accoppiamento trasparente (1 µF) e una fuga da 10M il bias
-  shift durava secondi e il suono si interrompeva dopo le note forti.
+  La griglia del secondo stadio è attaccata al mixer senza condensatore proprio, come sul
+  1959 (`cin: 0` in `StageValues`: stadio accoppiato in continua). La rete del Volume dà la
+  sua tensione a vuoto; la griglia vede l'impedenza della rete, circa 270k (il 470k del mixer
+  più il cursore, in parallelo al 470k dell'altro canale) bypassata dai due 470 pF
+  (`c_stopper`). È quell'impedenza a limitare la corrente di griglia sulle note forti. Prima
+  lo stadio aveva un suo 22 nF caricato attraverso uno stopper da 68k: con le note forti la
+  griglia restava interdetta per mezzo ciclo e la seconda armonica saliva fino a −3 dB dalla
+  fondamentale, contro i −22…−33 dB del profilo NAM (misurato con `amp-cli probe`, vedi
+  [CALIBRATION.md](CALIBRATION.md)). Ora a 880 Hz e −18 dBFS è a −17 dB.
+- **Crunch, ingressi uniti** (opzione "Jumped inputs", spenta di default): la chitarra va
+  anche al canale normal, come col ponticello tra gli ingressi del 1959. Il suo triodo ha il
+  catodo da 820 Ω tutto bypassato (250 µF), si accoppia con 22 nF al suo volume da 1M e il
+  cursore raggiunge il secondo triodo attraverso il mixer 470k ∥ 470 pF che altrimenti va a
+  massa. Il volume normal segue la manopola Gain. I due canali invertono entrambi, quindi si
+  sommano in fase. A volume massimo la pendenza tra 82 Hz e 1 kHz quasi sparisce e il Mi
+  basso guadagna più di 4 dB. Contro il NAM del Plexi "Driven", con Gain 7, Bass 1, Mid 8, la
+  distanza media per bande scende da 0,92 a 0,62 dB. Resta un'opzione perché cambia il
+  carattere dei bassi: l'attacco del Mi basso non cresce più col master come sul canale
+  high treble da solo.
 - **Lead**: lo schema del 2203. Il Gain ha il mixer 470k ∥ 470 pF **prima** del pot da
   1M (bright da 470 pF): al massimo i bassi passano circa 3,5 dB sotto gli acuti, e il pot
   pilota direttamente la griglia del secondo stadio. Il secondo stadio, con 10k di catodo
@@ -300,12 +315,24 @@ il Master (pot audio più ripido del Gain: circa −30 dB a ore 12).
   accoppiamento e la resistenza di polarizzazione. Quando le griglie finali
   superano il catodo assorbono corrente, il condensatore si carica e la
   polarizzazione si sposta (blocking), poi recupera.
-- **Pentodi**: modello di Koren, con i parametri entro il 10–13% dai datasheet.
-  Le placche si muovono contro il carico riflesso da un trasformatore ideale a
-  presa centrale, `Raa/4` per metà avvolgimento. Al ginocchio la corrente smette
-  di crescere e l'uscita si appiattisce. Lo schermo prende la parte di corrente
-  di catodo che il termine del ginocchio di Koren toglie alla placca: poca a
-  riposo, quanta la placca vicino al ginocchio. Il carico è descritto sotto.
+- **Pentodi** (`amp-core/src/pentode.rs`): l'EL34 segue il modello generico di
+  pentodo di Ayumi Nakabayashi (v3.10, 2008), tarato sulle curve intere del
+  datasheet; 6L6GC ed EL84 restano col modello di Koren, con i parametri entro il
+  10–13% dai datasheet. Le placche si muovono contro il carico riflesso da un
+  trasformatore ideale a presa centrale, `Raa/4` per metà avvolgimento. Al
+  ginocchio la corrente smette di crescere e l'uscita si appiattisce.
+  Nel modello di Koren il ginocchio è un arcotangente, più morbido delle valvole
+  vere: a 460 V di schermo e 10 V di placca dava quasi tre volte la corrente
+  dell'EL34 di Ayumi (188 contro 66 mA a griglia zero), e conduceva il 25–50% in
+  più dappertutto. In quello di Ayumi la corrente di placca si ferma a un limite
+  di carica spaziale che cresce come Va^1,5 (ginocchio netto, arrotondato su
+  1 mA per il metodo di Newton), e lo schermo prende la corrente di catodo che la
+  placca non può prendere: circa un ottavo a placca alta, quasi tutta a placca
+  bassa. Con questo modello la polarizzazione per 35 mA a riposo esce −41,5 V,
+  contro i −42 V dello schema del 1959. Il modulo lo confronta con il
+  sottocircuito pubblicato in ngspice su 36 punti (entro l'1%) e ne calcola le
+  derivate in modo esatto (numeri duali). La corrente di griglia del modello è
+  lasciata fuori: il finale ha la sua. Il carico è descritto sotto.
 - **Trasformatore d'uscita**: l'induttanza del primario sta in parallelo al
   carico. Prima il trasformatore era ideale, e lasciava passare anche la
   continua: con l'inverter asimmetrico l'uscita portava circa 7 V di DC verso
@@ -376,6 +403,43 @@ con la costante R·C. La tensione a vuoto è scelta perché a riposo B+ sia quel
 nominale; lo schermo segue B+ con la sua caduta a riposo. Inverter di fase e
 preamplificatore restano su un'alimentazione fissa.
 
+**Resistenze di schermo** (British Crunch): come nel disegno del 1970, gli schermi
+di ogni coppia di EL34 prendono la B+ attraverso 500 Ω. La tensione di schermo è
+quindi un'incognita: si risolve con il metodo di Newton insieme all'uscita (un
+passo per iterazione dell'uscita, poi fino in fondo a fine campione), con le
+derivate rispetto allo schermo del modello di Ayumi. Quando le valvole saturano,
+la corrente di schermo sale e la tensione cala: in statico, con ±60 V sulle
+griglie, lo schermo del lato che conduce scende da 470 a 276 V (ngspice,
+`spice/push_pull.cir`). Il finale comprime così in modo graduale invece di
+fermarsi a un tetto fisso. A riposo la polarizzazione per 35 mA esce −42,0 V,
+come nello schema. Gli altri archetipi non hanno resistenza di schermo
+(`screen_r: 0`).
+
+**Catena di filtri** (British Crunch e Lead): dopo il serbatoio, una bobina di
+filtro (5 H, 70 Ω) porta la B+ al nodo degli schermi con il suo 50 µF; la placca
+resta sul serbatoio. Bobina e condensatore sono due stati in più (Eulero
+semi-implicito), con risonanza attorno ai 10 Hz: sulle note forti il nodo degli
+schermi cala e rimbalza, invece di seguire la B+ istantaneamente. Più a valle, le
+resistenze di caduta e i condensatori verso l'inverter di fase e il
+preamplificatore seguono quel calo con una costante di tempo di 0,4 s
+(`Supply::preamp_tau`). Ogni pochi campioni gli stadi del preamplificatore e il
+cathode follower ricevono la B+ abbassata (`set_supply_droop`); l'inverter, che è
+una tabella, scala ingresso e uscita in proporzione alla sua alimentazione.
+Dopo un secondo forte la caduta vista dal preamplificatore è di qualche volt e
+torna in qualche secondo. Contro il NAM cambia poco (bassi +0,2 dB): l'effetto è
+il "respiro" lento sugli accordi tenuti, non il timbro.
+
+**Valvole non accoppiate** (British Crunch e Lead): la seconda coppia di EL34 è il
+6% più debole della prima (`mismatch`), come un quartetto comprato senza
+selezione. Con un'unica polarizzazione per i due lati, la coppia debole sta a
+riposo circa 2 mA sotto. Il primario porta la differenza come corrente
+magnetizzante: il trasformatore parte dal suo flusso di riposo, così il silenzio
+resta silenzio, e la saturazione del nucleo arriva prima da un lato che
+dall'altro. Su una nota pulita la seconda armonica sale dallo 0,8% (dovuto
+all'inverter) all'1,2%. In ngspice (`spice/push_pull.cir`, `wb=0.94`) l'uscita
+statica con le griglie a riposo è già a 1,6 V invece di zero. All'ascolto e contro
+il NAM l'effetto è minimo: è un dettaglio di realismo, non un cambio di timbro.
+
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
 | Raddrizzatore | diodi | diodi | GZ34 |
@@ -423,9 +487,19 @@ ore 12, e `level_db` sull'uscita, per un volume simile tra i tre stili.
 
 | | American Clean | British Crunch | British Chime | British Lead |
 | --- | --- | --- | --- | --- |
-| `drive_db` | +14 dB | +4 dB | −26 dB | −4 dB |
-| `level_db` | +14,8 dB | −0,8 dB | −4,8 dB | −1,5 dB |
-| A ore 12 (DI di Wright) | pulito, 9–10 dB di margine | comincia a comprimere | rompe | distorce nel preamplificatore |
+| `drive_db` | +14 dB | +22 dB | −26 dB | −4 dB |
+| `level_db` | +14,8 dB | −6,3 dB | −4,8 dB | −1,5 dB |
+| A ore 12 (DI di Wright) | pulito, 9–10 dB di margine | il finale comprime | rompe | distorce nel preamplificatore |
+
+**Crunch, perché +22 dB**: tarato sul profilo NAM del Plexi "Driven" con la taratura
+automatica (timbro, dinamica nel tempo e fattore di cresta). Il NAM distorce soprattutto nel
+finale: col vecchio +4 dB l'ottimizzatore portava il Master a 10 e chiedeva ancora circa 12 dB
+di spinta in più e 5 dB in meno nel preamplificatore. Con +22 dB il suono del NAM arriva a
+Master 9 (Input −1,6 dB, Gain 8, Bass 0, Mid 8, Treble 8, Presence 0); Master 10 lascia 6 dB
+di margine oltre. La distanza nella dinamica scende da 3,8 a 1,2 dB, quella di timbro sale da
+0,67 a 1,0 dB per circa 1,5 dB di alti in più, che non vengono dalla controreazione (la
+taratura la lascia a 8 dB). Le misure del gonfiore qui sotto sono precedenti a questa
+taratura.
 
 **Lead, perché −4 dB**: il preamplificatore saturo dà già tutta la sua escursione. Con
 +4 dB, come il Crunch, il finale saturava già a Master 5 e i bassi si gonfiavano più che sul

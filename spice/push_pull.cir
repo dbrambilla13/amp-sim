@@ -1,24 +1,42 @@
 * Push-pull output stage of amp-core/src/power.rs (PowerValues::BRITISH_CRUNCH), static:
 * two EL34s per side, grids at the idle bias +/- a, plates on an ideal centre-tapped
-* transformer reflecting Raa/4 = 425 ohm per half. Koren pentode model, screen at 460 V.
+* transformer reflecting Raa/4 = 425 ohm per half. Each pair's screens are fed from 470 V
+* through 500 ohm, as on the 1970 drawing. The second pair is 6% weaker (wb, `mismatch`),
+* so at a = 0 the plates already pull the output off zero.
+* The EL34 is Ayumi Nakabayashi's generic pentode model (v3.10), written as functions with the
+* same 1 mA smooth minimum as amp-core/src/pentode.rs, and without its grid current (the grids
+* stay below the cathode here).
 * Run: ngspice -b spice/push_pull.cir
-.param mu=11 ex=1.35 kg1=650 kp=60 kvb=24
-.param bias=-43.67556074793487 bp=470 vs=460
+.param bias=-42.0168110740219 bp=470 wb=0.94
 
-.func sp(x) {ln(1+exp(x))}
-.func e1(vg) {vs/kp*sp(kp*(1/mu+vg/vs))}
-.func ip(vg,vp) {pwr(max(e1(vg),0),ex)/kg1*2*atan(max(vp,0)/kvb)}
+.func smin(a,b) {(a+b-sqrt((a-b)*(a-b)+1e-6))/2}
+.func ikr(vg,vs) {vg+0.29360503 > 0 ? 0.0033402929*pwr(max(vg+0.29360503+vs/12.216969,0),1.5) :
++ 0.0019762451*pwr(0.040003405*vs,-0.73308055)*pwr(0.67171782*max(vg+0.29360503+vs/8.2063559,0),2.2330806)}
+.func ik(vg,vs) {ikr(vg,max(vs,1))}
+.func ik2(vg,va,vs) {ik(vg,vs)*(1-0.4*(exp(-va/max(vs,1)*15)-exp(-15)))}
+.func ig2t(vg,va,vs) {ik2(vg,va,vs)*(0.87617414*pwr(10/(va+10),1.5)+0.12382586)}
+.func ik4(vg,va,vs) {smin(ik2(vg,va,vs)*(va+1250)/(vs+1250), 0.0020885491*pwr(max(va,vs),1.5))}
+.func ipl(vg,va,vs) {max(smin(ik4(vg,va,vs)-ig2t(vg,va,vs), 0.0020885491*pwr(va,1.5)),0)}
+.func ip(vg,vp,vs) {ipl(vg,max(vp,0),vs)}
+.func is(vg,vp,vs) {max(ik4(vg,max(vp,0),vs)-ipl(vg,max(vp,0),vs),0)}
 
 va a 0 dc 1
+vsup sup 0 dc 470
 * h is the half-primary voltage: plate A at bp - v(h), plate B at bp + v(h).
-bh 0 h i = 2*(ip(bias+v(a), bp-v(h)) - ip(bias-v(a), bp+v(h)))
+bh 0 h i = 2*(ip(bias+v(a), bp-v(h), v(sa)) - wb*ip(bias-v(a), bp+v(h), v(sb)))
 rh h 0 425
+rsa sup sa 500
+bsa sa 0 i = 2*is(bias+v(a), bp-v(h), v(sa))
+rsb sup sb 500
+bsb sb 0 i = 2*wb*is(bias-v(a), bp+v(h), v(sb))
+
+.nodeset v(sa)=465 v(sb)=465 v(sup)=470
 
 .control
-foreach a 1 10 30 60
+foreach a 0 1 10 30 60
   alter va dc = $a
   op
-  print v(h)
+  print v(h) v(sa) v(sb)
 end
 .endc
 .end

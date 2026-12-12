@@ -12,7 +12,7 @@
 //! - The phase inverter is a 12AX7 long-tailed pair, solved beforehand into a table.
 //! - Each side's coupling capacitor charges when its power grids draw current, which shifts the
 //!   bias after a loud passage (blocking) and recovers through the bias resistor.
-//! - The pentodes follow Koren's model. Their plates swing against the load reflected through an
+//! - The pentodes are in `pentode.rs` (Ayumi's model for the EL34). Their plates swing against the load reflected through an
 //!   ideal centre-tapped transformer, `Raa / 4` per half; when a plate falls to the knee the
 //!   current stops growing and the output flattens.
 //! - Fixed bias holds a set idle current; cathode bias lets the shared cathode voltage rise with
@@ -30,7 +30,8 @@
 
 use std::f64::consts::TAU;
 
-use crate::{InverterValues, PhaseInverter};
+use crate::pentode::{sigmoid, softplus};
+use crate::{InverterValues, Pentode, PhaseInverter};
 
 const NEWTON_ITER: usize = 12;
 const TOL: f64 = 1e-6;
@@ -45,76 +46,6 @@ const PRESENCE_HZ: f64 = 2_000.0;
 const GRID_SIEMENS: f64 = 1.0 / 1_500.0;
 const GRID_SOFTNESS: f64 = 10.0;
 
-/// Koren's pentode model. The screen takes the part of the cathode current that Koren's knee
-/// term keeps from the plate: a little at idle, as much as the plate near the knee.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Pentode {
-    pub mu: f64,
-    pub ex: f64,
-    pub kg1: f64,
-    pub kp: f64,
-    pub kvb: f64,
-}
-
-impl Pentode {
-    pub const EL34: Pentode = Pentode {
-        mu: 11.0,
-        ex: 1.35,
-        kg1: 650.0,
-        kp: 60.0,
-        kvb: 24.0,
-    };
-    pub const L6GC: Pentode = Pentode {
-        mu: 8.7,
-        ex: 1.35,
-        kg1: 1460.0,
-        kp: 48.0,
-        kvb: 12.0,
-    };
-    pub const EL84: Pentode = Pentode {
-        mu: 19.0,
-        ex: 1.35,
-        kg1: 600.0,
-        kp: 200.0,
-        kvb: 30.0,
-    };
-
-    /// Plate current and its derivatives with respect to Vg1k and Vpk, for screen voltage `vg2k`.
-    #[inline]
-    pub fn plate(&self, vgk: f64, vpk: f64, vg2k: f64) -> (f64, f64, f64) {
-        // Below 0 V the plate draws nothing and the current is flat in Vpk.
-        let flat = vpk <= 0.0;
-        let vpk = vpk.max(0.0);
-        let vg2k = vg2k.max(1.0);
-        let z = self.kp * (1.0 / self.mu + vgk / vg2k);
-        let e1 = vg2k / self.kp * softplus(z);
-        if e1 <= 0.0 {
-            return (0.0, 0.0, 0.0);
-        }
-        let knee = 2.0 * (vpk / self.kvb).atan();
-        let base = e1.powf(self.ex) / self.kg1;
-        let dip_dvg = self.ex * base / e1 * sigmoid(z) * knee;
-        let dip_dvp = if flat {
-            0.0
-        } else {
-            base * 2.0 / self.kvb / (1.0 + (vpk / self.kvb).powi(2))
-        };
-        (base * knee, dip_dvg, dip_dvp)
-    }
-
-    /// Screen current, for the same voltages as [`Pentode::plate`].
-    #[inline]
-    pub fn screen(&self, vgk: f64, vpk: f64, vg2k: f64) -> f64 {
-        let vpk = vpk.max(0.0);
-        let vg2k = vg2k.max(1.0);
-        let e1 = vg2k / self.kp * softplus(self.kp * (1.0 / self.mu + vgk / vg2k));
-        if e1 <= 0.0 {
-            return 0.0;
-        }
-        e1.powf(self.ex) / self.kg1 * (std::f64::consts::PI - 2.0 * (vpk / self.kvb).atan())
-    }
-}
-
 /// Smooth grid current of a power tube and its derivative.
 #[inline]
 fn grid_current(vgk: f64) -> (f64, f64) {
@@ -125,21 +56,6 @@ fn grid_current(vgk: f64) -> (f64, f64) {
     )
 }
 
-#[inline]
-fn softplus(x: f64) -> f64 {
-    if x > 30.0 { x } else { x.exp().ln_1p() }
-}
-
-#[inline]
-fn sigmoid(x: f64) -> f64 {
-    if x >= 0.0 {
-        1.0 / (1.0 + (-x).exp())
-    } else {
-        let e = x.exp();
-        e / (1.0 + e)
-    }
-}
-
 /// Power supply: rectifier and reservoir capacitor. The unloaded voltage is set so that B+ sits
 /// at its nominal value at idle.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -148,6 +64,22 @@ pub struct Supply {
     pub source_r: f64,
     /// Reservoir capacitor, in farads.
     pub reservoir_c: f64,
+    /// Choke and filter capacitor between the reservoir and the screens; `None`: the screens
+    /// hang on the reservoir.
+    pub choke: Option<Choke>,
+    /// Time constant, in seconds, of the dropping resistors and filter capacitors that feed the
+    /// phase inverter and the preamp from the screen node: they follow its sag that slowly.
+    /// 0: they hold their nominal supply.
+    pub preamp_tau: f64,
+}
+
+/// Filter choke feeding the screen node and its capacitor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Choke {
+    pub henries: f64,
+    /// Winding resistance, in ohms.
+    pub ohms: f64,
+    pub screen_c: f64,
 }
 
 /// Output transformer core: primary inductance that saturates. Typical values for each amp's
@@ -328,7 +260,14 @@ pub struct PowerValues {
     pub tube: Pentode,
     pub tubes_per_side: f64,
     pub b_plus: f64,
+    /// Screen supply at idle, in volts: B+ less its idle drop when there is no screen resistor.
     pub screen: f64,
+    /// Resistor from the screen supply to each side's screens, in ohms (0: none).
+    pub screen_r: f64,
+    /// How much weaker the second side's tubes are, as a fraction of the first's currents at
+    /// the same voltages (0: a matched quartet). With one bias for both sides, the weaker side
+    /// also idles lower.
+    pub mismatch: f64,
     /// Plate-to-plate load reflected by the output transformer.
     pub raa: f64,
     pub bias: Bias,
@@ -353,7 +292,12 @@ impl PowerValues {
         tube: Pentode::EL34,
         tubes_per_side: 2.0,
         b_plus: 470.0,
-        screen: 460.0,
+        // 500 Ω to each pair's screens from the plate supply, as on the 1970 drawing.
+        screen: 470.0,
+        screen_r: 500.0,
+        // A quartet as it comes from a shop, not a matched one: the second pair 6% weaker,
+        // idling about 2 mA lower.
+        mismatch: 0.06,
         raa: 1_700.0,
         bias: Bias::Fixed { idle: 0.035 },
         inverter: InverterValues::SUPER_LEAD,
@@ -362,10 +306,17 @@ impl PowerValues {
         source_r: 35e3,
         feedback_db: 8.0,
         presence: Presence::Feedback,
-        // Solid-state rectifier.
+        // Solid-state rectifier, then a choke into the screens' 50 µF, then 10k-ish dropping
+        // resistors and 32–50 µF caps down to the phase inverter and the preamp.
         supply: Supply {
             source_r: 45.0,
             reservoir_c: 50e-6,
+            choke: Some(Choke {
+                henries: 5.0,
+                ohms: 70.0,
+                screen_c: 50e-6,
+            }),
+            preamp_tau: 0.4,
         },
         // A full swing saturates it below about 45 Hz. 35 H rather than the 20 H first
         // estimated: with less, the inductance alone softened the attack of low notes more
@@ -384,6 +335,8 @@ impl PowerValues {
         tubes_per_side: 2.0,
         b_plus: 460.0,
         screen: 450.0,
+        screen_r: 0.0,
+        mismatch: 0.0,
         raa: 2_000.0,
         bias: Bias::Fixed { idle: 0.035 },
         inverter: InverterValues::AB763,
@@ -396,6 +349,8 @@ impl PowerValues {
         supply: Supply {
             source_r: 40.0,
             reservoir_c: 70e-6,
+            choke: None,
+            preamp_tau: 0.0,
         },
         // The heaviest transformer: a full swing saturates it only below about 30 Hz.
         transformer: Transformer {
@@ -412,6 +367,8 @@ impl PowerValues {
         tubes_per_side: 2.0,
         b_plus: 330.0,
         screen: 320.0,
+        screen_r: 0.0,
+        mismatch: 0.0,
         raa: 4_000.0,
         bias: Bias::Cathode {
             rk: 50.0,
@@ -427,6 +384,8 @@ impl PowerValues {
         supply: Supply {
             source_r: 250.0,
             reservoir_c: 32e-6,
+            choke: None,
+            preamp_tau: 0.0,
         },
         // Small for 30 W: a full swing saturates it below about 55 Hz.
         transformer: Transformer {
@@ -442,18 +401,91 @@ impl PowerValues {
         match self.bias {
             Bias::Fixed { idle } => {
                 // Bisection: the plate current rises with the grid voltage.
-                let f = |vg: f64| self.tube.plate(vg, self.b_plus, self.screen).0 - idle;
+                let f = |vg: f64| {
+                    self.tube_at(0, vg, self.b_plus, self.screen, self.screen)
+                        .ip
+                        - idle
+                };
                 (bisect(f, -200.0, 0.0), 0.0)
             }
             Bias::Cathode { rk, .. } => {
                 let f = |vk: f64| {
                     let (vp, vs) = (self.b_plus - vk, self.screen - vk);
-                    let ik = self.tube.plate(-vk, vp, vs).0 + self.tube.screen(-vk, vp, vs);
+                    let t = self.tube_at(0, -vk, vp, vs, vs);
+                    let ik = t.ip + t.is;
                     vk - rk * tubes * ik
                 };
                 (0.0, bisect(f, 0.0, 100.0))
             }
         }
+    }
+}
+
+/// One tube's currents at a solved screen voltage.
+#[derive(Debug, Clone, Copy)]
+struct TubeState {
+    ip: f64,
+    /// dIp/dVak, the screen following.
+    dip: f64,
+    is: f64,
+    /// Screen–cathode voltage.
+    vs: f64,
+}
+
+impl PowerValues {
+    /// One tube's currents for grid `vgk` and plate `vak`, its screens fed from `vsup` through
+    /// the side's screen resistor (shared by `tubes_per_side` tubes), solved by Newton from
+    /// screen voltage `guess`.
+    #[inline]
+    fn tube_at(&self, side: usize, vgk: f64, vak: f64, vsup: f64, guess: f64) -> TubeState {
+        let mut state = self.tube_linear(side, vgk, vak, vsup, guess);
+        for _ in 0..NEWTON_ITER {
+            let previous = state.vs;
+            state = self.tube_linear(side, vgk, vak, vsup, previous);
+            if (state.vs - previous).abs() < 1e-6 {
+                break;
+            }
+        }
+        state
+    }
+
+    /// One Newton step on the screen voltage from `guess`, with the currents carried to the
+    /// new screen voltage along their slope instead of evaluated again: inside the output
+    /// solve, whose own iterations bring the screen along, that halves the tube evaluations.
+    #[inline]
+    fn tube_linear(&self, side: usize, vgk: f64, vak: f64, vsup: f64, guess: f64) -> TubeState {
+        let scale = self.side_scale(side);
+        if self.screen_r == 0.0 {
+            let (ip, _, dip) = self.tube.plate(vgk, vak, vsup);
+            let is = self.tube.screen(vgk, vak, vsup);
+            return TubeState {
+                ip: scale * ip,
+                dip: scale * dip,
+                is: scale * is,
+                vs: vsup,
+            };
+        }
+        let r = self.screen_r * self.tubes_per_side;
+        let vs0 = guess.clamp(1.0, vsup.max(1.0));
+        let (ip, is) = self.tube.currents(vgk, vak, vs0);
+        let (ip, is) = (ip.scale(scale), is.scale(scale));
+        let f = vs0 + r * is.v - vsup;
+        let vs = (vs0 - f / (1.0 + r * is.s)).clamp(1.0, vsup.max(1.0));
+        let moved = vs - vs0;
+        // The screen falls as the plate takes less of the cathode current: dVs/dVa.
+        let dvs = -r * is.p / (1.0 + r * is.s);
+        TubeState {
+            ip: ip.v + ip.s * moved,
+            dip: ip.p + ip.s * dvs,
+            is: is.v + is.s * moved,
+            vs,
+        }
+    }
+
+    /// Current scale of side `side`'s tubes ([`PowerValues::mismatch`]).
+    #[inline]
+    fn side_scale(&self, side: usize) -> f64 {
+        if side == 1 { 1.0 - self.mismatch } else { 1.0 }
     }
 }
 
@@ -499,9 +531,20 @@ pub struct PowerAmp {
     cathode: f64,
     fb_low: f64,
     cut_low: f64,
+    /// Each side's screen–cathode voltage, from the last sample: where the screen solve starts.
+    screen_v: [f64; 2],
     /// Plate and screen supplies, after the sag.
     b_plus: f64,
     screen: f64,
+    /// Transformer flux at idle: the two sides' plate currents differ when the tubes are
+    /// mismatched, and the primary carries the difference as magnetising current.
+    flux_idle: f64,
+    /// Current through the choke, and what it carries at idle (the screens' current).
+    choke_i: f64,
+    choke_idle: f64,
+    /// The screen node's sag from nominal as the phase inverter and preamp see it: through
+    /// their own filters ([`Supply::preamp_tau`]). Zero or negative, in volts.
+    droop: f64,
 }
 
 impl PowerAmp {
@@ -538,6 +581,11 @@ impl PowerAmp {
             cut_low: 0.0,
             b_plus: values.b_plus,
             screen: values.screen,
+            screen_v: [values.screen; 2],
+            choke_i: 0.0,
+            choke_idle: 0.0,
+            flux_idle: 0.0,
+            droop: 0.0,
         };
         amp.set_sample_rate(sample_rate);
         amp
@@ -549,8 +597,12 @@ impl PowerAmp {
         self.speaker =
             SpeakerLoad::new(self.v.speaker, self.v.raa / 4.0 / SPEAKER_NOMINAL, self.dt);
         self.reset();
-        let idle = self.current([self.grid_supply; 2], self.cathode_idle, 0.0);
-        self.supply_open = self.v.b_plus + self.v.supply.source_r * idle;
+        let (plates, screens) = self.current([self.grid_supply; 2], self.cathode_idle, 0.0);
+        self.supply_open = self.v.b_plus + self.v.supply.source_r * (plates + screens);
+        self.choke_idle = screens;
+        self.choke_i = screens;
+        self.flux_idle = self.idle_flux();
+        self.flux = self.flux_idle;
         // β from the open-loop small-signal gain at idle (coupling capacitors as shorts).
         let g0 = (self.static_output(1e-3) - self.static_output(-1e-3)) / 2e-3;
         self.beta = if g0 > 0.0 {
@@ -574,14 +626,43 @@ impl PowerAmp {
         self.b_plus
     }
 
-    /// Cathode current (plates and screens) of every power tube for grids `g`, cathode `k` and
+    /// Plate and screen currents of every power tube together for grids `g`, cathode `k` and
     /// output `half`: what the supply delivers.
-    #[inline]
-    fn current(&self, g: [f64; 2], k: f64, half: f64) -> f64 {
+    fn current(&self, g: [f64; 2], k: f64, half: f64) -> (f64, f64) {
         let (v, s) = (&self.v, self.screen - k);
-        let side =
-            |g: f64, plate: f64| v.tube.plate(g - k, plate, s).0 + v.tube.screen(g - k, plate, s);
-        v.tubes_per_side * (side(g[0], self.b_plus - half - k) + side(g[1], self.b_plus + half - k))
+        let side = |i: usize, plate: f64| v.tube_at(i, g[i] - k, plate, s, self.screen_v[i]);
+        let (a, b) = (
+            side(0, self.b_plus - half - k),
+            side(1, self.b_plus + half - k),
+        );
+        (
+            v.tubes_per_side * (a.ip + b.ip),
+            v.tubes_per_side * (a.is + b.is),
+        )
+    }
+
+    /// Flux at which the primary's magnetising current takes the idle imbalance of the plate
+    /// currents (at DC the inductance shorts the load).
+    fn idle_flux(&self) -> f64 {
+        let v = &self.v;
+        let (g, k) = (self.grid_supply, self.cathode_idle);
+        let side = |i| {
+            v.tube_at(i, g - k, v.b_plus - k, v.screen - k, v.screen - k)
+                .ip
+        };
+        let imbalance = v.tubes_per_side * (side(0) - side(1));
+        let mut flux = 0.0;
+        for _ in 0..NEWTON_ITER {
+            let (i, di) = v.transformer.magnetising(flux);
+            flux -= (i - imbalance) / di;
+        }
+        flux
+    }
+
+    /// The screen node's sag as the phase inverter and preamp see it, in volts (zero or
+    /// negative): add it to their nominal supplies.
+    pub fn droop(&self) -> f64 {
+        self.droop
     }
 
     pub fn reset(&mut self) {
@@ -591,13 +672,16 @@ impl PowerAmp {
         self.grid = [self.grid_supply; 2];
         self.half = 0.0;
         self.half_prev = 0.0;
-        self.flux = 0.0;
+        self.flux = self.flux_idle;
         self.slope = -1.0;
         self.cathode = self.cathode_idle;
         self.fb_low = 0.0;
         self.cut_low = 0.0;
         self.b_plus = self.v.b_plus;
         self.screen = self.v.screen;
+        self.choke_i = self.choke_idle;
+        self.droop = 0.0;
+        self.screen_v = [self.v.screen; 2];
         self.speaker.reset();
     }
 
@@ -621,28 +705,54 @@ impl PowerAmp {
         let rh = v.tubes_per_side / load.0;
         let offset = load.1 / load.0;
         let screen = self.screen - k;
-        // Largest plate current of each side: its plate far above the knee.
-        let max_a = v.tube.plate(g[0] - k, 1e6, screen).0;
-        let max_b = v.tube.plate(g[1] - k, 1e6, screen).0;
-        let (mut lo, mut hi) = (offset - rh * max_b - 1e-9, offset + rh * max_a + 1e-9);
-        let mut x = guess.clamp(lo, hi);
+        // The bracket (each side's largest plate current, its plate far above the knee) costs
+        // two tube evaluations, and Newton from the last sample's answer seldom needs it:
+        // built only when a step is long or leaves the interval known so far.
+        let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+        let mut bracketed = false;
+        let mut x = guess;
+        let mut vs = self.screen_v;
         for _ in 0..NEWTON_ITER + 40 {
-            let (ia, _, dia) = v.tube.plate(g[0] - k, self.b_plus - x - k, screen);
-            let (ib, _, dib) = v.tube.plate(g[1] - k, self.b_plus + x - k, screen);
+            // Once Newton has needed the bracket the case is a hard one: each step then solves
+            // the screens fully, so every residual is a true one and narrows the bracket.
+            let tube = |i: usize, plate: f64| {
+                if bracketed {
+                    v.tube_at(i, g[i] - k, plate, screen, vs[i])
+                } else {
+                    v.tube_linear(i, g[i] - k, plate, screen, vs[i])
+                }
+            };
+            let (a, b) = (tube(0, self.b_plus - x - k), tube(1, self.b_plus + x - k));
+            let screen_moved = (a.vs - vs[0]).abs().max((b.vs - vs[1]).abs()) > 1e-3;
+            vs = [a.vs, b.vs];
+            let (ia, dia, ib, dib) = (a.ip, a.dip, b.ip, b.dip);
             let f = x - offset - rh * (ia - ib);
-            if f > 0.0 {
+            // While the screens still move, f is not yet the true residual: it cannot narrow
+            // the bracket.
+            if screen_moved && !bracketed {
+            } else if f > 0.0 {
                 hi = x;
             } else {
                 lo = x;
             }
             let df = 1.0 + rh * (dia + dib);
             let mut next = x - f / df;
-            if !(next > lo && next < hi) {
-                next = 0.5 * (lo + hi);
+            // A long step may leave the range the plates can reach at all.
+            if !(next > lo && next < hi) || (!bracketed && (next - x).abs() > 10.0) {
+                if !bracketed {
+                    bracketed = true;
+                    let max_a = v.tube.plate(g[0] - k, 1e6, screen).0;
+                    let max_b = v.side_scale(1) * v.tube.plate(g[1] - k, 1e6, screen).0;
+                    lo = lo.max(offset - rh * max_b - 1e-9);
+                    hi = hi.min(offset + rh * max_a + 1e-9);
+                }
+                if !(next > lo && next < hi) {
+                    next = 0.5 * (lo + hi);
+                }
             }
             let step = next - x;
             x = next;
-            if step.abs() < TOL || hi - lo < TOL {
+            if (step.abs() < TOL && !screen_moved) || hi - lo < TOL {
                 break;
             }
         }
@@ -653,7 +763,10 @@ impl PowerAmp {
     /// filter's next state. Pure.
     #[inline]
     fn phase_inverter(&self, u: f64, presence: f64) -> ([f64; 2], f64) {
-        let (non, inv) = self.pi.process(u);
+        // The phase inverter's supply follows the sag: its swing and clipping scale with it.
+        let scale = 1.0 + self.droop / self.v.inverter.b_plus;
+        let (non, inv) = self.pi.process(u / scale);
+        let (non, inv) = (non * scale, inv * scale);
         match self.v.presence {
             Presence::Cut => {
                 // The Cut network sits between the two plates: it filters what they do apart.
@@ -774,14 +887,46 @@ impl PowerAmp {
         self.cut_low = cut_low;
 
         let v = self.v;
-        let current = self.current(grid, self.cathode, half);
-        if let Bias::Cathode { rk, ck } = v.bias {
-            self.cathode += self.dt * (current - self.cathode / rk) / ck;
+        // Each side's currents, its screen voltage carried one Newton step (the output solve
+        // already brought it close).
+        let (k, sup) = (self.cathode, self.screen - self.cathode);
+        let (mut plates, mut screens) = (0.0, 0.0);
+        for (i, plate) in [self.b_plus - half - k, self.b_plus + half - k]
+            .into_iter()
+            .enumerate()
+        {
+            let t = v.tube_linear(i, grid[i] - k, plate, sup, self.screen_v[i]);
+            self.screen_v[i] = t.vs;
+            plates += v.tubes_per_side * t.ip;
+            screens += v.tubes_per_side * t.is;
         }
-        // The rectifier only charges the reservoir; the screens follow B+ with their idle drop.
+        if let Bias::Cathode { rk, ck } = v.bias {
+            self.cathode += self.dt * (plates + screens - self.cathode / rk) / ck;
+        }
+        // The rectifier only charges the reservoir. The screens hang on it with their idle
+        // drop, or on their own node behind the choke (semi-implicit Euler: stable for any
+        // step much shorter than the choke's resonance).
         let charge = ((self.supply_open - self.b_plus) / v.supply.source_r).max(0.0);
-        self.b_plus += self.dt * (charge - current) / v.supply.reservoir_c;
-        self.screen = self.b_plus - (v.b_plus - v.screen);
+        let drawn = match v.supply.choke {
+            Some(choke) => {
+                // The drop it shows at idle is folded into the nominal screen voltage.
+                let idle_drop = v.b_plus - v.screen - choke.ohms * self.choke_idle;
+                self.choke_i += self.dt
+                    * (self.b_plus - idle_drop - self.screen - choke.ohms * self.choke_i)
+                    / choke.henries;
+                self.screen += self.dt * (self.choke_i - screens) / choke.screen_c;
+                plates + self.choke_i
+            }
+            None => plates + screens,
+        };
+        self.b_plus += self.dt * (charge - drawn) / v.supply.reservoir_c;
+        if v.supply.choke.is_none() {
+            self.screen = self.b_plus - (v.b_plus - v.screen);
+        }
+        if v.supply.preamp_tau > 0.0 {
+            let sag = (self.screen - v.screen).min(0.0);
+            self.droop += self.dt / v.supply.preamp_tau * (sag - self.droop);
+        }
         if self.speaker_on {
             self.speaker.update(half);
         }
@@ -816,6 +961,41 @@ mod tests {
         x.iter().fold(0.0f64, |m, v| m.max(v.abs()))
     }
 
+    /// Amplitude of harmonic `k` of `hz` in the last half of `x`, relative to the fundamental.
+    fn harmonic(x: &[f64], hz: f64, k: f64) -> f64 {
+        let tail = &x[x.len() / 2..];
+        let amp = |f: f64| {
+            let w = TAU * f / SR;
+            let (c, s) = tail.iter().enumerate().fold((0.0, 0.0), |(c, s), (i, v)| {
+                (c + v * (w * i as f64).cos(), s + v * (w * i as f64).sin())
+            });
+            c.hypot(s)
+        };
+        amp(k * hz) / amp(hz)
+    }
+
+    #[test]
+    fn mismatched_tubes_add_even_harmonics_and_stay_quiet_at_rest() {
+        let values = PowerValues::BRITISH_CRUNCH;
+        let matched = PowerValues {
+            mismatch: 0.0,
+            ..values
+        };
+        // Silence stays silent: the transformer starts at its idle flux, so no thump.
+        let mut amp = PowerAmp::new(values, SR);
+        let rest = sine(&mut amp, 0.0, 100.0, 0.2, 0.5);
+        assert!(peak(&rest) < 1e-3, "rest {}", peak(&rest));
+        // A clean note: the phase inverter's own imbalance leaves some second harmonic (about
+        // 0.8%); weaker tubes on one side add to it, as push-pull no longer cancels theirs.
+        let second = |values| {
+            let mut amp = PowerAmp::new(values, SR);
+            harmonic(&sine(&mut amp, 2.0, 200.0, 0.4, 0.5), 200.0, 2.0)
+        };
+        let (with, without) = (second(values), second(matched));
+        assert!(with > 1.3 * without, "mismatched {with}, matched {without}");
+        assert!(with < 0.02, "mismatched {with}");
+    }
+
     #[test]
     fn idle_points() {
         for (values, lo, hi) in [
@@ -824,7 +1004,9 @@ mod tests {
         ] {
             let (vg, _) = values.idle();
             assert!((lo..hi).contains(&vg), "{vg} V");
-            let ip = values.tube.plate(vg, values.b_plus, values.screen).0;
+            let ip = values
+                .tube_at(0, vg, values.b_plus, values.screen, values.screen)
+                .ip;
             assert!((ip - 0.035).abs() < 1e-6, "{ip} A");
         }
         // AC30-style cathode bias: around 10 V on the cathode, a hot idle current.
@@ -838,15 +1020,17 @@ mod tests {
     #[test]
     fn matches_ngspice_static_transfer() {
         // `ngspice -b spice/push_pull.cir`: two EL34s per side, grids at the idle bias ± a.
-        assert!((PowerValues::BRITISH_CRUNCH.idle().0 + 43.67556074793487).abs() < 1e-6);
+        assert!((PowerValues::BRITISH_CRUNCH.idle().0 + 42.0168110740219).abs() < 1e-6);
         let values = PowerValues::BRITISH_CRUNCH;
         let amp = PowerAmp::new(values, SR);
         let (vg, _) = values.idle();
+        // The second pair is 6% weaker: at a = 0 the output already sits off zero.
         for (a, want) in [
-            (1.0, 7.927104),
-            (10.0, 86.56127),
-            (30.0, 333.4437),
-            (60.0, 449.2617),
+            (0.0, 1.596741),
+            (1.0, 9.311118),
+            (10.0, 78.19282),
+            (30.0, 241.7550),
+            (60.0, 431.0775),
         ] {
             let got = amp.solve_output([vg + a, vg - a], 0.0, 0.0, (4.0 / values.raa, 0.0));
             assert!(
@@ -993,6 +1177,27 @@ mod tests {
             "clean: bass {bass_fb} dB"
         );
         assert!(top_fb < top, "clean: top {top_fb} dB");
+    }
+
+    #[test]
+    fn preamp_supply_follows_the_screen_node_slowly() {
+        let values = PowerValues::BRITISH_CRUNCH;
+        let mut amp = PowerAmp::new(values, SR);
+        sine(&mut amp, 0.0, 100.0, 0.05, 0.5);
+        assert!(amp.droop().abs() < 1e-6, "idle {}", amp.droop());
+        // A loud second: the screen node behind the choke sags, the preamp's supply after it.
+        sine(&mut amp, 5.0, 100.0, 1.0, 0.5);
+        let loaded = amp.droop();
+        assert!((-40.0..-2.0).contains(&loaded), "loaded {loaded} V");
+        // It recovers over its 0.4 s time constant, not at once.
+        sine(&mut amp, 0.0, 100.0, 0.1, 0.5);
+        assert!(amp.droop() < 0.5 * loaded, "after 0.1 s {}", amp.droop());
+        sine(&mut amp, 0.0, 100.0, 3.0, 0.5);
+        assert!(amp.droop() > -0.1, "after 3 s {}", amp.droop());
+        // Without a choke the stage keeps a fixed preamp supply.
+        let mut clean = PowerAmp::new(PowerValues::AMERICAN_CLEAN, SR);
+        sine(&mut clean, 5.0, 100.0, 1.0, 0.5);
+        assert_eq!(clean.droop(), 0.0);
     }
 
     #[test]

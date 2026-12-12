@@ -30,6 +30,9 @@ pub struct Amp {
     controls: Controls,
     oversampler: Oversampler,
     v1: TriodeStage,
+    /// The second channel's triode, with the inputs jumped ([`Chain::jumped`]).
+    v1_normal: TriodeStage,
+    has_normal: bool,
     v2: TriodeStage,
     /// The third stage, on archetypes that have one ([`Chain::v3`]).
     v3: TriodeStage,
@@ -57,6 +60,8 @@ pub struct Amp {
     /// for the audio thread, where a style change happens.
     inverters: Box<[PhaseInverter; 4]>,
     knob_clock: u32,
+    /// Values that replace an archetype's [`Chain`], for calibration ([`Amp::set_tuning`]).
+    tuning: Option<(Archetype, Chain)>,
     dc_block: DcBlock,
     input_gain: Smoothed,
     output_gain: Smoothed,
@@ -71,6 +76,8 @@ impl Amp {
             controls,
             oversampler: Oversampler::new(Factor::default(), MAX_CHUNK),
             v1: TriodeStage::new(chain.v1, sample_rate as f64 * 4.0),
+            v1_normal: TriodeStage::new(chain.v1, sample_rate as f64 * 4.0),
+            has_normal: false,
             v2: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             v3: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v3: false,
@@ -92,6 +99,7 @@ impl Amp {
             knobs: [controls.bass, controls.mid, controls.treble]
                 .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
             knob_clock: 0,
+            tuning: None,
             master: Smoothed::new(
                 master_taper(controls.master),
                 SMOOTHING_MS,
@@ -106,7 +114,7 @@ impl Amp {
             input_gain: Smoothed::new(db_to_gain(controls.input_db), SMOOTHING_MS, sample_rate),
             output_gain: Smoothed::new(db_to_gain(controls.output_db), SMOOTHING_MS, sample_rate),
         };
-        amp.configure_archetype(controls.archetype);
+        amp.configure_archetype(controls.archetype, controls.jumped);
         amp.set_sample_rate(sample_rate);
         amp
     }
@@ -148,6 +156,7 @@ impl Amp {
     fn configure_internal_rate(&mut self) {
         let rate = self.internal_rate();
         self.v1.set_sample_rate(rate as f64);
+        self.v1_normal.set_sample_rate(rate as f64);
         self.v2.set_sample_rate(rate as f64);
         self.v3.set_sample_rate(rate as f64);
         self.gain.set_time(SMOOTHING_MS, rate);
@@ -164,16 +173,26 @@ impl Amp {
     }
 
     /// Real-time safe (no allocation). Resets the preamp: a style change is not glitch-free.
-    fn configure_archetype(&mut self, archetype: Archetype) {
-        let chain = Chain::for_archetype(archetype);
+    fn configure_archetype(&mut self, archetype: Archetype, jumped: bool) {
+        let chain = match self.tuning {
+            Some((tuned, chain)) if tuned == archetype => chain,
+            _ => Chain::for_archetype(archetype),
+        };
         let rate = self.internal_rate() as f64;
         self.v1 = TriodeStage::new(chain.v1, rate);
+        let normal = chain.jumped.filter(|_| jumped);
+        self.has_normal = normal.is_some();
+        self.v1_normal = TriodeStage::new(normal.map_or(chain.v1, |n| n.v1), rate);
         self.v2 = TriodeStage::new(chain.v2, rate);
         self.has_v3 = chain.v3.is_some();
         self.v3 = TriodeStage::new(chain.last_stage(), rate);
         self.has_follower = chain.follower.is_some();
         self.has_volume = chain.volume.is_some();
         if let Some(values) = chain.volume {
+            let values = VolumeValues {
+                normal: normal.map(|n| n.channel),
+                ..values
+            };
             self.volume = Volume::new(values, self.gain_knob.target() as f64, rate);
         }
         if let Some(values) = chain.follower {
@@ -184,6 +203,10 @@ impl Amp {
             .iter()
             .position(|&a| a == archetype)
             .unwrap_or(0);
+        if self.inverters[index].values() != chain.power.inverter {
+            // Only a tuning changes the phase inverter: building it allocates.
+            self.inverters[index] = PhaseInverter::new(chain.power.inverter);
+        }
         self.power = PowerAmp::with(chain.power, self.inverters[index].clone(), rate);
         self.power.set_speaker_load(self.controls.speaker_load);
         self.stack_first = chain.stack_first;
@@ -196,6 +219,15 @@ impl Amp {
         };
     }
 
+    /// Replace `archetype`'s circuit values with `chain` (or go back to its own with `None`),
+    /// for fitting the model to a reference: [`Chain::drive_db`], the power amp's feedback and
+    /// the like are not knobs. Not real-time safe when the phase inverter's values change.
+    pub fn set_tuning(&mut self, archetype: Archetype, chain: Option<Chain>) {
+        self.tuning = chain.map(|c| (archetype, c));
+        self.configure_archetype(self.controls.archetype, self.controls.jumped);
+        self.reset();
+    }
+
     pub fn controls(&self) -> Controls {
         self.controls
     }
@@ -203,8 +235,9 @@ impl Amp {
     /// Takes effect smoothly over the next few milliseconds. Real-time safe.
     pub fn set_controls(&mut self, controls: Controls) {
         let controls = controls.clamped();
-        if controls.archetype != self.controls.archetype {
-            self.configure_archetype(controls.archetype);
+        if controls.archetype != self.controls.archetype || controls.jumped != self.controls.jumped
+        {
+            self.configure_archetype(controls.archetype, controls.jumped);
         }
         self.controls = controls;
         self.power.set_speaker_load(controls.speaker_load);
@@ -227,6 +260,7 @@ impl Amp {
     pub fn reset(&mut self) {
         self.oversampler.reset();
         self.v1.reset();
+        self.v1_normal.reset();
         self.v2.reset();
         self.v3.reset();
         self.follower.reset();
@@ -256,6 +290,8 @@ impl Amp {
         let Self {
             oversampler,
             v1,
+            v1_normal,
+            has_normal,
             v2,
             v3,
             has_v3,
@@ -280,7 +316,7 @@ impl Amp {
         // The plates swing up to about the supply either way: that maps to -6 dBFS.
         let output_scale = 0.5 / power.values().b_plus * *level_trim;
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
-        let (has_volume, has_v3) = (*has_volume, *has_v3);
+        let (has_volume, has_v3, has_normal) = (*has_volume, *has_v3, *has_normal);
         let drive_trim = *drive_trim;
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
@@ -293,14 +329,26 @@ impl Amp {
                     if has_volume {
                         volume.set_knob(gain_knob);
                     }
+                    // The preamp's supply follows the power supply's sag.
+                    let droop = power.droop();
+                    for stage in [&mut *v1, &mut *v1_normal, &mut *v2, &mut *v3] {
+                        stage.set_supply_droop(droop);
+                    }
+                    follower.set_supply_droop(droop);
                 }
-                let mut x = v1.process(*sample as f64 * FULL_SCALE_VOLTS);
+                let input = *sample as f64 * FULL_SCALE_VOLTS;
+                let normal = if has_normal {
+                    v1_normal.process(input)
+                } else {
+                    0.0
+                };
+                let mut x = v1.process(input);
                 if stack_first {
                     x = stack.process(x);
                 }
                 let gain = gain.next_value() as f64;
                 x = v2.process(if has_volume {
-                    volume.process(x)
+                    volume.process(x, normal)
                 } else {
                     x * gain
                 });
@@ -792,5 +840,74 @@ mod tests {
         assert_eq!(gain_taper(0.0), 0.0);
         assert!((gain_taper(1.0) - 1.0).abs() < 1e-6);
         assert!((20.0 * gain_taper(0.5).log10() + 20.8).abs() < 0.5);
+    }
+
+    #[test]
+    fn jumped_inputs_add_lows_on_the_crunch_only() {
+        // An open low E: the normal channel's 22 nF passes what the bright channel's 2.2 nF
+        // cuts, so the jumped Crunch has more of it. Styles without a second channel ignore it.
+        let sr = 48_000.0;
+        let low_e = |archetype, jumped| {
+            let mut x: Vec<f32> = (0..(sr * 0.5) as usize)
+                .map(|i| 0.05 * (TAU * 82.4 * i as f32 / sr).sin())
+                .collect();
+            let mut amp = Amp::new(sr);
+            amp.set_controls(Controls {
+                archetype,
+                gain: 0.3,
+                jumped,
+                ..Controls::default()
+            });
+            amp.reset();
+            amp.process(&mut x);
+            rms(&x[x.len() / 2..])
+        };
+        let crunch = 20.0
+            * (low_e(Archetype::BritishCrunch, true) / low_e(Archetype::BritishCrunch, false))
+                .log10();
+        assert!(crunch > 3.0, "crunch {crunch} dB");
+        assert_eq!(
+            low_e(Archetype::BritishLead, true),
+            low_e(Archetype::BritishLead, false)
+        );
+    }
+
+    /// A loud steady note into the Crunch, set like the NAM Plexi capture: the second triode's
+    /// grid current must not hold it in cutoff, which turns the wave into a half-wave and the
+    /// second harmonic up to the fundamental (the capture keeps it near −22 dB).
+    #[test]
+    fn loud_notes_do_not_block_the_crunch_second_triode() {
+        let sr = 48_000.0;
+        let mut amp = Amp::new(sr);
+        amp.set_controls(Controls {
+            archetype: Archetype::BritishCrunch,
+            gain: 0.8,
+            bass: 0.0,
+            mid: 0.8,
+            treble: 0.8,
+            presence: 0.0,
+            master: 0.9,
+            input_db: -1.6,
+            ..Controls::default()
+        });
+        amp.reset();
+        let mut warm = vec![0f32; 48_000];
+        amp.process(&mut warm);
+        let f = 880.0f32;
+        let mut x = sine(f, 0.126, 0.5, sr);
+        amp.process(&mut x);
+        let tail = &x[x.len() / 2..];
+        let level = |h: f32| {
+            let w = TAU * f * h / sr;
+            let n = tail.len() as f32;
+            let (c, s) = tail.iter().enumerate().fold((0.0, 0.0), |(c, s), (i, &v)| {
+                let hann = 0.5 - 0.5 * (TAU * i as f32 / (n - 1.0)).cos();
+                let p = w * i as f32;
+                (c + v * hann * p.cos(), s + v * hann * p.sin())
+            });
+            c.hypot(s)
+        };
+        let h2 = 20.0 * (level(2.0) / level(1.0)).log10();
+        assert!(h2 < -14.0, "second harmonic {h2:.1} dB");
     }
 }

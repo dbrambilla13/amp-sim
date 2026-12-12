@@ -140,6 +140,8 @@ struct AmpParams {
     input_db: FloatParam,
     #[id = "spkload"]
     speaker_load: BoolParam,
+    #[id = "jumped"]
+    jumped: BoolParam,
     #[id = "cab"]
     cab: BoolParam,
     /// The cabinet IR's file name in [`cab::ir_dir`], saved with the project.
@@ -187,6 +189,7 @@ impl Default for AmpParams {
             .with_unit(" dB")
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
             speaker_load: BoolParam::new("Speaker load", true),
+            jumped: BoolParam::new("Jumped inputs", false),
             cab: BoolParam::new("Cab", true),
             cab_ir: Arc::new(RwLock::new(String::new())),
         }
@@ -225,6 +228,7 @@ impl AmpParams {
             input_db: self.input_db.value(),
             output_db: k.output_db.value(),
             speaker_load: self.speaker_load.value(),
+            jumped: self.jumped.value(),
         }
     }
 }
@@ -423,6 +427,7 @@ mod tests {
         assert_eq!(c.gain, 0.5);
         assert_eq!(c.input_db, DEFAULT_INPUT_DB);
         assert!(c.speaker_load);
+        assert!(!c.jumped);
     }
 
     #[test]

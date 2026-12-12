@@ -1,6 +1,9 @@
 //! Which stages each archetype puts in its preamp, in which order, with which values.
 
-use crate::{Archetype, FollowerValues, PowerValues, StageValues, ToneStackValues, VolumeValues};
+use crate::{
+    Archetype, FollowerValues, NormalChannel, PowerValues, StageValues, ToneStackValues,
+    VolumeValues,
+};
 
 /// An archetype's chain: first triode, Gain pot, second triode, an optional third triode, then
 /// either the tone stack alone (between the first two triodes when `stack_first`) or a cathode
@@ -8,6 +11,8 @@ use crate::{Archetype, FollowerValues, PowerValues, StageValues, ToneStackValues
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Chain {
     pub v1: StageValues,
+    /// The second channel, on archetypes whose inputs can be jumped ([`crate::Controls::jumped`]).
+    pub jumped: Option<Jumped>,
     pub v2: StageValues,
     /// A third gain stage after the second (the British Lead's), coupled through its own
     /// capacitor and grid leak.
@@ -27,6 +32,14 @@ pub struct Chain {
     pub level_db: f64,
 }
 
+/// A second channel that takes the guitar alongside the first, as on a 1959 with its inputs
+/// jumped: its own triode `v1`, then `channel` in the volume network, at the Gain knob's setting.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Jumped {
+    pub v1: StageValues,
+    pub channel: NormalChannel,
+}
+
 /// The input stage takes the guitar directly: no coupling capacitor, so a large one.
 const INPUT_CIN: f64 = 1e-6;
 
@@ -39,6 +52,7 @@ impl Chain {
             cin: INPUT_CIN,
             ..StageValues::ECC83_PREAMP
         },
+        jumped: None,
         v2: StageValues {
             ck: 25e-6,
             ..StageValues::ECC83_PREAMP
@@ -65,14 +79,33 @@ impl Chain {
             b_plus: 282.0,
             ..StageValues::ECC83_PREAMP
         },
-        // The stage keeps its own 22 nF and 1M: grid current charges that capacitor and it
-        // recovers in tens of milliseconds, as the 1959's coupling capacitor does through the
-        // pot and mixer. (A transparent coupling with a large leak held the bias shift for
-        // seconds and cut the sound out after hard notes.)
+        // Inputs jumped, as Plexis are mostly played: the normal channel's triode has a
+        // fully bypassed 820 Ω cathode (250 µF), so it passes the lows the bright channel
+        // thins out.
+        jumped: Some(Jumped {
+            v1: StageValues {
+                rk: 820.0,
+                ck: 250e-6,
+                cin: INPUT_CIN,
+                b_plus: 282.0,
+                ..StageValues::ECC83_PREAMP
+            },
+            channel: NormalChannel::SUPER_LEAD,
+        }),
+        // The second triode's grid hangs straight off the mixer, as on the 1959: no coupling
+        // capacitor of its own. The volume network gives its open-circuit voltage; the grid
+        // sees the network's impedance, about 270k (the 470k mixer plus the wiper, against
+        // the other channel's 470k) bypassed by the two 470 pF. That impedance is what limits
+        // grid current on loud notes; a capacitor of the stage's own, charged through a 68k
+        // stopper, held the grid in cutoff for half the cycle and filled the sound with
+        // second harmonic that the NAM capture does not have.
         v2: StageValues {
             rk: 820.0,
             ck: 0.68e-6,
             b_plus: 282.0,
+            cin: 0.0,
+            r_stopper: 270e3,
+            c_stopper: 940e-12,
             ..StageValues::ECC83_PREAMP
         },
         v3: None,
@@ -81,8 +114,8 @@ impl Chain {
         stack: ToneStackValues::BRITISH_CRUNCH,
         stack_first: false,
         power: PowerValues::BRITISH_CRUNCH,
-        drive_db: 4.0,
-        level_db: -0.8,
+        drive_db: 22.0,
+        level_db: -6.3,
     };
 
     /// Reference: AC30 with the Top Boost: a gain stage and a cathode follower before the tone
@@ -94,6 +127,7 @@ impl Chain {
             cin: INPUT_CIN,
             ..StageValues::ECC83_PREAMP
         },
+        jumped: None,
         v2: StageValues {
             ra: 220e3,
             ck: 25e-6,
@@ -129,6 +163,7 @@ impl Chain {
         },
         // As on the Crunch, the stage keeps its own 22 nF and 1M so a hard note's grid current
         // recovers in tens of milliseconds.
+        jumped: None,
         v2: StageValues {
             rk: 10e3,
             ck: 0.0,
@@ -176,7 +211,11 @@ mod tests {
     fn operating_points_are_sane() {
         for archetype in Archetype::ALL {
             let chain = Chain::for_archetype(archetype);
-            for values in [chain.v1, chain.v2].into_iter().chain(chain.v3) {
+            for values in [chain.v1, chain.v2]
+                .into_iter()
+                .chain(chain.v3)
+                .chain(chain.jumped.map(|j| j.v1))
+            {
                 let op = TriodeStage::new(values, 192_000.0).operating_point();
                 // A cold clipper (large unbypassed cathode resistor) idles near cutoff on
                 // purpose; every other stage sits mid-swing.
@@ -221,5 +260,18 @@ mod tests {
         let tilt = |v| 20.0 * (gain(v, 1_000.0) / gain(v, 60.0)).log10();
         assert!(tilt(crunch) > 3.0, "crunch {}", tilt(crunch));
         assert!(tilt(clean).abs() < 1.0, "clean {}", tilt(clean));
+    }
+
+    #[test]
+    fn jumped_channels_meet_in_a_volume_network() {
+        for archetype in Archetype::ALL {
+            let chain = Chain::for_archetype(archetype);
+            if chain.jumped.is_some() {
+                let volume = chain
+                    .volume
+                    .expect("a jumped chain needs its volume network");
+                assert!(volume.normal.is_none(), "{archetype:?}");
+            }
+        }
     }
 }

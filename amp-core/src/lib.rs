@@ -15,6 +15,7 @@ mod follower;
 mod inverter;
 mod levels;
 mod oversample;
+mod pentode;
 mod power;
 mod smooth;
 mod tonestack;
@@ -24,7 +25,7 @@ mod volume;
 pub use amp::Amp;
 pub use archetype::Archetype;
 pub use cab::{Cabinet, IrError, MAX_IR_SECONDS, prepare_ir};
-pub use chain::Chain;
+pub use chain::{Chain, Jumped};
 pub use controls::Controls;
 pub use follower::{CathodeFollower, FollowerValues};
 pub use inverter::{InverterValues, PhaseInverter};
@@ -33,8 +34,9 @@ pub use levels::{
     calibration_for_peak,
 };
 pub use oversample::{Factor, Oversampler};
-pub use power::{Bias, Pentode, PowerAmp, PowerValues, Presence, Transformer};
+pub use pentode::{Ayumi, Koren, Pentode};
+pub use power::{Bias, PowerAmp, PowerValues, Presence, Transformer};
 pub use smooth::Smoothed;
 pub use tonestack::{Taper, ToneStack, ToneStackValues};
 pub use triode::{OperatingPoint, StageValues, TriodeStage, Tube};
-pub use volume::{Volume, VolumeValues};
+pub use volume::{NormalChannel, Volume, VolumeValues};
