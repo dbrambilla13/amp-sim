@@ -1,8 +1,8 @@
 //! The plugin window: the input channel, the style, one row per control in the amp's order, then
 //! the cabinet. Every control is a host parameter, so automation, undo and the host's generic
-//! view stay in step with it; the IR choice is saved with the project instead. Auto next to
-//! Input listens to the guitar and sets Input; Auto next to Output switches the automatic output
-//! gain.
+//! view stay in step with it; the IR choice is saved with the project instead. Each style has
+//! its own knobs and Output, so the rows show the chosen style's. Auto next to Input listens to
+//! the guitar and sets Input.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -196,22 +196,17 @@ pub fn create(
                             }
                         }
                         ui.end_row();
-                        row(ui, "Gain", &params.gain);
-                        row(ui, "Bass", &params.bass);
-                        row(ui, "Mid", &params.mid);
-                        row(ui, "Treble", &params.treble);
-                        row(ui, "Presence", &params.presence);
-                        row(ui, "Master", &params.master);
-                        slider(ui, "Output", &params.output_db);
-                        checkbox(ui, setter, &params.auto_output, "Auto")
-                            .on_hover_text("Output follows the guitar: 0 dB is unity");
-                        ui.end_row();
+                        let k = params.knobs(params.style.value());
+                        row(ui, "Gain", &k.gain);
+                        row(ui, "Bass", &k.bass);
+                        row(ui, "Mid", &k.mid);
+                        row(ui, "Treble", &k.treble);
+                        row(ui, "Presence", &k.presence);
+                        row(ui, "Master", &k.master);
+                        row(ui, "Output", &k.output_db);
                     });
                 let note = match &gui.message {
                     Some((text, at)) if at.elapsed() < MESSAGE_TIME => Some(text.clone()),
-                    _ if params.auto_output.value() => {
-                        Some(format!("Auto output: {:+.1} dB", levels.auto_output_db()))
-                    }
                     _ => None,
                 };
                 if let Some(note) = note {

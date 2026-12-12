@@ -430,28 +430,31 @@ impl App {
                     levels.start_calibration();
                 }
                 ui.end_row();
-                row(ui, "Gain", &mut amp.gain, 0.0..=10.0, 5.0, "");
-                ui.end_row();
-                row(ui, "Bass", &mut amp.bass, 0.0..=10.0, 5.0, "");
-                ui.end_row();
-                row(ui, "Mid", &mut amp.mid, 0.0..=10.0, 5.0, "");
-                ui.end_row();
-                row(ui, "Treble", &mut amp.treble, 0.0..=10.0, 5.0, "");
-                ui.end_row();
-                row(ui, "Presence", &mut amp.presence, 0.0..=10.0, 5.0, "");
-                ui.end_row();
-                row(ui, "Master", &mut amp.master, 0.0..=10.0, 5.0, "");
-                ui.end_row();
-                row(ui, "Output", &mut amp.output_db, -24.0..=12.0, 0.0, " dB");
-                ui.checkbox(&mut amp.auto_output, "Auto")
-                    .on_hover_text("Output follows the guitar: 0 dB is unity");
+                let default_output = amp.style.default_output_db();
+                let k = amp.knobs_mut();
+                for (name, value) in [
+                    ("Gain", &mut k.gain),
+                    ("Bass", &mut k.bass),
+                    ("Mid", &mut k.mid),
+                    ("Treble", &mut k.treble),
+                    ("Presence", &mut k.presence),
+                    ("Master", &mut k.master),
+                ] {
+                    row(ui, name, value, 0.0..=10.0, 5.0, "");
+                    ui.end_row();
+                }
+                row(
+                    ui,
+                    "Output",
+                    &mut k.output_db,
+                    -24.0..=12.0,
+                    default_output,
+                    " dB",
+                );
                 ui.end_row();
             });
         let note = match &*message {
             Some((text, at)) if at.elapsed() < MESSAGE_TIME => Some(text.clone()),
-            _ if amp.auto_output => {
-                Some(format!("Auto output: {:+.1} dB", levels.auto_output_db()))
-            }
             _ => None,
         };
         if let Some(note) = note {

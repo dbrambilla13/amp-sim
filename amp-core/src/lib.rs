@@ -29,8 +29,8 @@ pub use controls::Controls;
 pub use follower::{CathodeFollower, FollowerValues};
 pub use inverter::{InverterValues, PhaseInverter};
 pub use levels::{
-    AutoOutput, CALIBRATION_SECONDS, CALIBRATION_TARGET_VOLTS, Calibration, INPUT_DB_RANGE,
-    InputCalibrator, calibration_for_peak,
+    CALIBRATION_SECONDS, CALIBRATION_TARGET_VOLTS, Calibration, INPUT_DB_RANGE, InputCalibrator,
+    calibration_for_peak,
 };
 pub use oversample::{Factor, Oversampler};
 pub use power::{Bias, Pentode, PowerAmp, PowerValues, Presence, Transformer};

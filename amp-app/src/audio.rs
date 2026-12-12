@@ -84,7 +84,6 @@ pub fn outputs() -> Vec<DeviceInfo> {
 pub struct Live {
     pub controls: Controls,
     pub cab: bool,
-    pub auto_output: bool,
 }
 
 pub struct Shared {
@@ -253,8 +252,6 @@ impl Engine {
                 cab: CabStage::new(rate as f32, BLOCK),
                 cab_on: true,
                 levels: LevelStage::new(rate as f32),
-                auto_output: false,
-                output_db: 0.0,
                 consumer,
                 mono: vec![0.0; BLOCK],
                 prime,
@@ -325,8 +322,6 @@ struct OutputState {
     cab: CabStage,
     cab_on: bool,
     levels: LevelStage,
-    auto_output: bool,
-    output_db: f32,
     consumer: rtrb::Consumer<f32>,
     mono: Vec<f32>,
     /// Samples the ring must hold before the output starts (again) after running dry.
@@ -364,8 +359,6 @@ impl OutputState {
         if let Ok(live) = self.shared.controls.try_lock() {
             self.amp.set_controls(live.controls);
             self.cab_on = live.cab;
-            self.auto_output = live.auto_output;
-            self.output_db = live.controls.output_db;
         }
         self.cab.take_new(&self.shared.cab);
 
@@ -409,8 +402,6 @@ impl OutputState {
             self.levels.before(mono, &self.shared.levels);
             self.amp.process(mono);
             self.cab.process(mono, self.cab_on);
-            self.levels
-                .after(mono, self.auto_output, self.output_db, &self.shared.levels);
             let out = &mut data[done * self.channels..(done + n) * self.channels];
             for (frame, &v) in out.chunks_exact_mut(self.channels).zip(mono.iter()) {
                 peak = peak.max(v.abs());
@@ -497,7 +488,6 @@ mod tests {
         let shared = Arc::new(Shared::new(Live {
             controls: Controls::default(),
             cab: false,
-            auto_output: false,
         }));
         let (producer, consumer) = rtrb::RingBuffer::new(8192);
         let mut input = InputState {
@@ -514,8 +504,6 @@ mod tests {
             cab: CabStage::new(48_000.0, BLOCK),
             cab_on: false,
             levels: LevelStage::new(48_000.0),
-            auto_output: false,
-            output_db: 0.0,
             consumer,
             mono: vec![0.0; BLOCK],
             prime: 64,

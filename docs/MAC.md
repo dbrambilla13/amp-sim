@@ -114,10 +114,8 @@ plugin (con **Cabinet** spento): **Add › File**, solo **Wet**, **ZL** attivo.
 2. A mano: Input a +12 dB vuol dire pennate forti a −12 dBFS sul meter della traccia.
    Se l'ampli satura poco alza Input; se rompe troppo presto, abbassalo.
 
-**Auto** accanto a **Output** fa seguire al volume in uscita quello della chitarra pulita:
-alzando Gain o Master il volume resta lo stesso, suonando più piano esce più piano.
-Con Auto acceso, Output a 0 dB è unity; spostalo per avere un po' più o meno volume.
-Sotto i controlli compare il guadagno che sta applicando ("Auto output: −12,3 dB").
+Ogni stile ricorda le sue manopole e il suo Output: passando da uno stile all'altro
+ritrovi le regolazioni di ciascuno. Output parte da 0 dB, il British Crunch da −12 dB.
 
 ## Live
 

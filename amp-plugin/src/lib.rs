@@ -60,14 +60,10 @@ impl From<Style> for Archetype {
     }
 }
 
-/// Parameter ids are stored in hosts' projects: never rename them.
+/// One amp's own controls. Each style keeps its own set, so switching style brings back its
+/// settings. Parameter ids are stored in hosts' projects: never rename them.
 #[derive(Params)]
-struct AmpParams {
-    /// Window size, saved with the project.
-    #[persist = "editor-state"]
-    editor_state: Arc<EguiState>,
-    #[id = "style"]
-    style: EnumParam<Style>,
+struct AmpKnobs {
     #[id = "gain"]
     gain: FloatParam,
     #[id = "bass"]
@@ -80,19 +76,65 @@ struct AmpParams {
     presence: FloatParam,
     #[id = "master"]
     master: FloatParam,
+    #[id = "output"]
+    output_db: FloatParam,
+}
+
+impl AmpKnobs {
+    fn new(output_db: f32) -> Self {
+        Self {
+            gain: knob("Gain"),
+            bass: knob("Bass"),
+            mid: knob("Mid"),
+            treble: knob("Treble"),
+            presence: knob("Presence"),
+            master: knob("Master"),
+            output_db: FloatParam::new(
+                "Output",
+                output_db,
+                FloatRange::Linear {
+                    min: -24.0,
+                    max: 12.0,
+                },
+            )
+            .with_step_size(0.1)
+            .with_unit(" dB")
+            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+        }
+    }
+}
+
+/// Output level each style starts from, in dB: the British Crunch is the loudest at noon.
+fn default_output_db(style: Style) -> f32 {
+    match style {
+        Style::Crunch => -12.0,
+        Style::Chime | Style::Clean => 0.0,
+    }
+}
+
+/// Parameter ids are stored in hosts' projects: never rename them. American Clean keeps the
+/// ids every style shared before each had its own set.
+#[derive(Params)]
+struct AmpParams {
+    /// Window size, saved with the project.
+    #[persist = "editor-state"]
+    editor_state: Arc<EguiState>,
+    #[id = "style"]
+    style: EnumParam<Style>,
+    #[nested(group = "American Clean")]
+    clean: AmpKnobs,
+    #[nested(id_prefix = "crunch", group = "British Crunch")]
+    crunch: AmpKnobs,
+    #[nested(id_prefix = "chime", group = "British Chime")]
+    chime: AmpKnobs,
     #[id = "inch"]
     input_channel: EnumParam<InputChannel>,
     #[id = "input"]
     input_db: FloatParam,
-    #[id = "output"]
-    output_db: FloatParam,
     #[id = "spkload"]
     speaker_load: BoolParam,
     #[id = "cab"]
     cab: BoolParam,
-    /// Output follows the guitar's loudness: with it on, Output 0 dB is unity.
-    #[id = "autoout"]
-    auto_output: BoolParam,
     /// The cabinet IR's file name in [`cab::ir_dir`], saved with the project.
     #[persist = "cab-ir"]
     cab_ir: Arc<RwLock<String>>,
@@ -119,12 +161,9 @@ impl Default for AmpParams {
         Self {
             editor_state: editor::default_state(),
             style: EnumParam::new("Style", Style::Clean),
-            gain: knob("Gain"),
-            bass: knob("Bass"),
-            mid: knob("Mid"),
-            treble: knob("Treble"),
-            presence: knob("Presence"),
-            master: knob("Master"),
+            clean: AmpKnobs::new(default_output_db(Style::Clean)),
+            crunch: AmpKnobs::new(default_output_db(Style::Crunch)),
+            chime: AmpKnobs::new(default_output_db(Style::Chime)),
             input_channel: EnumParam::new("Input channel", InputChannel::One),
             // An interface's instrument input reaches 0 dBFS at about 3-5 V: with the strongest
             // strums peaking near -12 dBFS, +12 dB puts about 1 V into the amp, like a guitar.
@@ -139,20 +178,8 @@ impl Default for AmpParams {
             .with_step_size(0.1)
             .with_unit(" dB")
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
-            output_db: FloatParam::new(
-                "Output",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 12.0,
-                },
-            )
-            .with_step_size(0.1)
-            .with_unit(" dB")
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
             speaker_load: BoolParam::new("Speaker load", true),
             cab: BoolParam::new("Cab", true),
-            auto_output: BoolParam::new("Auto output", false),
             cab_ir: Arc::new(RwLock::new(String::new())),
         }
     }
@@ -166,17 +193,28 @@ impl AmpParams {
             .clone()
     }
 
+    /// The controls of `style`'s own amp.
+    fn knobs(&self, style: Style) -> &AmpKnobs {
+        match style {
+            Style::Chime => &self.chime,
+            Style::Clean => &self.clean,
+            Style::Crunch => &self.crunch,
+        }
+    }
+
     fn controls(&self) -> Controls {
+        let style = self.style.value();
+        let k = self.knobs(style);
         Controls {
-            archetype: self.style.value().into(),
-            gain: self.gain.value() / 10.0,
-            bass: self.bass.value() / 10.0,
-            mid: self.mid.value() / 10.0,
-            treble: self.treble.value() / 10.0,
-            presence: self.presence.value() / 10.0,
-            master: self.master.value() / 10.0,
+            archetype: style.into(),
+            gain: k.gain.value() / 10.0,
+            bass: k.bass.value() / 10.0,
+            mid: k.mid.value() / 10.0,
+            treble: k.treble.value() / 10.0,
+            presence: k.presence.value() / 10.0,
+            master: k.master.value() / 10.0,
             input_db: self.input_db.value(),
-            output_db: self.output_db.value(),
+            output_db: k.output_db.value(),
             speaker_load: self.speaker_load.value(),
         }
     }
@@ -263,7 +301,6 @@ impl Plugin for AmpPlugin {
     fn reset(&mut self) {
         self.amp.reset();
         self.cab.reset();
-        self.levels.reset();
     }
 
     fn process(
@@ -284,12 +321,6 @@ impl Plugin for AmpPlugin {
             self.levels.before(first, &self.level_shared);
             self.amp.process(first);
             self.cab.process(first, self.params.cab.value());
-            self.levels.after(
-                first,
-                self.params.auto_output.value(),
-                self.params.output_db.value(),
-                &self.level_shared,
-            );
             for other in rest {
                 other.copy_from_slice(first);
             }
@@ -383,5 +414,24 @@ mod tests {
         assert_eq!(c.gain, 0.5);
         assert_eq!(c.input_db, DEFAULT_INPUT_DB);
         assert!(c.speaker_load);
+    }
+
+    #[test]
+    fn each_style_keeps_its_own_settings() {
+        let p = AmpParams::default();
+        assert_eq!(p.crunch.output_db.value(), -12.0);
+        assert_eq!(p.clean.output_db.value(), 0.0);
+        // Ids: American Clean keeps the old ones, the others are prefixed.
+        let ids: Vec<String> = p.param_map().into_iter().map(|(id, _, _)| id).collect();
+        for id in [
+            "gain",
+            "output",
+            "crunch_gain",
+            "crunch_output",
+            "chime_master",
+        ] {
+            assert!(ids.iter().any(|i| i == id), "{id} missing from {ids:?}");
+        }
+        assert!(!ids.iter().any(|i| i == "autoout"));
     }
 }
