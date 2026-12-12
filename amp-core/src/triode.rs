@@ -161,6 +161,8 @@ pub struct TriodeStage {
     p: f64,
     k: f64,
     dc: OperatingPoint,
+    /// The supply in `v` before any sag ([`TriodeStage::set_supply_droop`]).
+    b_nominal: f64,
 }
 
 const MAX_ITER: usize = 12;
@@ -170,6 +172,7 @@ impl TriodeStage {
     pub fn new(values: StageValues, sample_rate: f64) -> Self {
         let mut s = Self {
             v: values,
+            b_nominal: values.b_plus,
             t: 1.0 / sample_rate,
             gc: 0.0,
             gk: 0.0,
@@ -201,7 +204,15 @@ impl TriodeStage {
     }
 
     /// Settle at the quiescent point with no signal. Allocation-free.
+    /// Lower the supply by the power supply's sag (`droop` volts, zero or negative). Cheap:
+    /// call it every few samples.
+    #[inline]
+    pub fn set_supply_droop(&mut self, droop: f64) {
+        self.v.b_plus = self.b_nominal + droop;
+    }
+
     pub fn reset(&mut self) {
+        self.v.b_plus = self.b_nominal;
         // Capacitors open: solve the DC point.
         self.gc = 0.0;
         self.gk = 0.0;

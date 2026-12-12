@@ -64,6 +64,22 @@ pub struct Supply {
     pub source_r: f64,
     /// Reservoir capacitor, in farads.
     pub reservoir_c: f64,
+    /// Choke and filter capacitor between the reservoir and the screens; `None`: the screens
+    /// hang on the reservoir.
+    pub choke: Option<Choke>,
+    /// Time constant, in seconds, of the dropping resistors and filter capacitors that feed the
+    /// phase inverter and the preamp from the screen node: they follow its sag that slowly.
+    /// 0: they hold their nominal supply.
+    pub preamp_tau: f64,
+}
+
+/// Filter choke feeding the screen node and its capacitor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Choke {
+    pub henries: f64,
+    /// Winding resistance, in ohms.
+    pub ohms: f64,
+    pub screen_c: f64,
 }
 
 /// Output transformer core: primary inductance that saturates. Typical values for each amp's
@@ -283,10 +299,17 @@ impl PowerValues {
         source_r: 35e3,
         feedback_db: 8.0,
         presence: Presence::Feedback,
-        // Solid-state rectifier.
+        // Solid-state rectifier, then a choke into the screens' 50 µF, then 10k-ish dropping
+        // resistors and 32–50 µF caps down to the phase inverter and the preamp.
         supply: Supply {
             source_r: 45.0,
             reservoir_c: 50e-6,
+            choke: Some(Choke {
+                henries: 5.0,
+                ohms: 70.0,
+                screen_c: 50e-6,
+            }),
+            preamp_tau: 0.4,
         },
         // A full swing saturates it below about 45 Hz. 35 H rather than the 20 H first
         // estimated: with less, the inductance alone softened the attack of low notes more
@@ -318,6 +341,8 @@ impl PowerValues {
         supply: Supply {
             source_r: 40.0,
             reservoir_c: 70e-6,
+            choke: None,
+            preamp_tau: 0.0,
         },
         // The heaviest transformer: a full swing saturates it only below about 30 Hz.
         transformer: Transformer {
@@ -350,6 +375,8 @@ impl PowerValues {
         supply: Supply {
             source_r: 250.0,
             reservoir_c: 32e-6,
+            choke: None,
+            preamp_tau: 0.0,
         },
         // Small for 30 W: a full swing saturates it below about 55 Hz.
         transformer: Transformer {
@@ -488,6 +515,12 @@ pub struct PowerAmp {
     /// Plate and screen supplies, after the sag.
     b_plus: f64,
     screen: f64,
+    /// Current through the choke, and what it carries at idle (the screens' current).
+    choke_i: f64,
+    choke_idle: f64,
+    /// The screen node's sag from nominal as the phase inverter and preamp see it: through
+    /// their own filters ([`Supply::preamp_tau`]). Zero or negative, in volts.
+    droop: f64,
 }
 
 impl PowerAmp {
@@ -525,6 +558,9 @@ impl PowerAmp {
             b_plus: values.b_plus,
             screen: values.screen,
             screen_v: [values.screen; 2],
+            choke_i: 0.0,
+            choke_idle: 0.0,
+            droop: 0.0,
         };
         amp.set_sample_rate(sample_rate);
         amp
@@ -536,8 +572,10 @@ impl PowerAmp {
         self.speaker =
             SpeakerLoad::new(self.v.speaker, self.v.raa / 4.0 / SPEAKER_NOMINAL, self.dt);
         self.reset();
-        let idle = self.current([self.grid_supply; 2], self.cathode_idle, 0.0);
-        self.supply_open = self.v.b_plus + self.v.supply.source_r * idle;
+        let (plates, screens) = self.current([self.grid_supply; 2], self.cathode_idle, 0.0);
+        self.supply_open = self.v.b_plus + self.v.supply.source_r * (plates + screens);
+        self.choke_idle = screens;
+        self.choke_i = screens;
         // β from the open-loop small-signal gain at idle (coupling capacitors as shorts).
         let g0 = (self.static_output(1e-3) - self.static_output(-1e-3)) / 2e-3;
         self.beta = if g0 > 0.0 {
@@ -561,16 +599,25 @@ impl PowerAmp {
         self.b_plus
     }
 
-    /// Cathode current (plates and screens) of every power tube for grids `g`, cathode `k` and
+    /// Plate and screen currents of every power tube together for grids `g`, cathode `k` and
     /// output `half`: what the supply delivers.
-    #[inline]
-    fn current(&self, g: [f64; 2], k: f64, half: f64) -> f64 {
+    fn current(&self, g: [f64; 2], k: f64, half: f64) -> (f64, f64) {
         let (v, s) = (&self.v, self.screen - k);
-        let side = |i: usize, plate: f64| {
-            let t = v.tube_at(g[i] - k, plate, s, self.screen_v[i]);
-            t.ip + t.is
-        };
-        v.tubes_per_side * (side(0, self.b_plus - half - k) + side(1, self.b_plus + half - k))
+        let side = |i: usize, plate: f64| v.tube_at(g[i] - k, plate, s, self.screen_v[i]);
+        let (a, b) = (
+            side(0, self.b_plus - half - k),
+            side(1, self.b_plus + half - k),
+        );
+        (
+            v.tubes_per_side * (a.ip + b.ip),
+            v.tubes_per_side * (a.is + b.is),
+        )
+    }
+
+    /// The screen node's sag as the phase inverter and preamp see it, in volts (zero or
+    /// negative): add it to their nominal supplies.
+    pub fn droop(&self) -> f64 {
+        self.droop
     }
 
     pub fn reset(&mut self) {
@@ -587,6 +634,8 @@ impl PowerAmp {
         self.cut_low = 0.0;
         self.b_plus = self.v.b_plus;
         self.screen = self.v.screen;
+        self.choke_i = self.choke_idle;
+        self.droop = 0.0;
         self.screen_v = [self.v.screen; 2];
         self.speaker.reset();
     }
@@ -669,7 +718,10 @@ impl PowerAmp {
     /// filter's next state. Pure.
     #[inline]
     fn phase_inverter(&self, u: f64, presence: f64) -> ([f64; 2], f64) {
-        let (non, inv) = self.pi.process(u);
+        // The phase inverter's supply follows the sag: its swing and clipping scale with it.
+        let scale = 1.0 + self.droop / self.v.inverter.b_plus;
+        let (non, inv) = self.pi.process(u / scale);
+        let (non, inv) = (non * scale, inv * scale);
         match self.v.presence {
             Presence::Cut => {
                 // The Cut network sits between the two plates: it filters what they do apart.
@@ -793,22 +845,43 @@ impl PowerAmp {
         // Each side's currents, its screen voltage carried one Newton step (the output solve
         // already brought it close).
         let (k, sup) = (self.cathode, self.screen - self.cathode);
-        let mut current = 0.0;
+        let (mut plates, mut screens) = (0.0, 0.0);
         for (i, plate) in [self.b_plus - half - k, self.b_plus + half - k]
             .into_iter()
             .enumerate()
         {
             let t = v.tube_linear(grid[i] - k, plate, sup, self.screen_v[i]);
             self.screen_v[i] = t.vs;
-            current += v.tubes_per_side * (t.ip + t.is);
+            plates += v.tubes_per_side * t.ip;
+            screens += v.tubes_per_side * t.is;
         }
         if let Bias::Cathode { rk, ck } = v.bias {
-            self.cathode += self.dt * (current - self.cathode / rk) / ck;
+            self.cathode += self.dt * (plates + screens - self.cathode / rk) / ck;
         }
-        // The rectifier only charges the reservoir; the screens follow B+ with their idle drop.
+        // The rectifier only charges the reservoir. The screens hang on it with their idle
+        // drop, or on their own node behind the choke (semi-implicit Euler: stable for any
+        // step much shorter than the choke's resonance).
         let charge = ((self.supply_open - self.b_plus) / v.supply.source_r).max(0.0);
-        self.b_plus += self.dt * (charge - current) / v.supply.reservoir_c;
-        self.screen = self.b_plus - (v.b_plus - v.screen);
+        let drawn = match v.supply.choke {
+            Some(choke) => {
+                // The drop it shows at idle is folded into the nominal screen voltage.
+                let idle_drop = v.b_plus - v.screen - choke.ohms * self.choke_idle;
+                self.choke_i += self.dt
+                    * (self.b_plus - idle_drop - self.screen - choke.ohms * self.choke_i)
+                    / choke.henries;
+                self.screen += self.dt * (self.choke_i - screens) / choke.screen_c;
+                plates + self.choke_i
+            }
+            None => plates + screens,
+        };
+        self.b_plus += self.dt * (charge - drawn) / v.supply.reservoir_c;
+        if v.supply.choke.is_none() {
+            self.screen = self.b_plus - (v.b_plus - v.screen);
+        }
+        if v.supply.preamp_tau > 0.0 {
+            let sag = (self.screen - v.screen).min(0.0);
+            self.droop += self.dt / v.supply.preamp_tau * (sag - self.droop);
+        }
         if self.speaker_on {
             self.speaker.update(half);
         }
@@ -1022,6 +1095,27 @@ mod tests {
             "clean: bass {bass_fb} dB"
         );
         assert!(top_fb < top, "clean: top {top_fb} dB");
+    }
+
+    #[test]
+    fn preamp_supply_follows_the_screen_node_slowly() {
+        let values = PowerValues::BRITISH_CRUNCH;
+        let mut amp = PowerAmp::new(values, SR);
+        sine(&mut amp, 0.0, 100.0, 0.05, 0.5);
+        assert!(amp.droop().abs() < 1e-6, "idle {}", amp.droop());
+        // A loud second: the screen node behind the choke sags, the preamp's supply after it.
+        sine(&mut amp, 5.0, 100.0, 1.0, 0.5);
+        let loaded = amp.droop();
+        assert!((-40.0..-2.0).contains(&loaded), "loaded {loaded} V");
+        // It recovers over its 0.4 s time constant, not at once.
+        sine(&mut amp, 0.0, 100.0, 0.1, 0.5);
+        assert!(amp.droop() < 0.5 * loaded, "after 0.1 s {}", amp.droop());
+        sine(&mut amp, 0.0, 100.0, 3.0, 0.5);
+        assert!(amp.droop() > -0.1, "after 3 s {}", amp.droop());
+        // Without a choke the stage keeps a fixed preamp supply.
+        let mut clean = PowerAmp::new(PowerValues::AMERICAN_CLEAN, SR);
+        sine(&mut clean, 5.0, 100.0, 1.0, 0.5);
+        assert_eq!(clean.droop(), 0.0);
     }
 
     #[test]

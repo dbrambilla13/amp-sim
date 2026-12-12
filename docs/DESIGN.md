@@ -410,6 +410,20 @@ fermarsi a un tetto fisso. A riposo la polarizzazione per 35 mA esce −42,0 V,
 come nello schema. Gli altri archetipi non hanno resistenza di schermo
 (`screen_r: 0`).
 
+**Catena di filtri** (British Crunch e Lead): dopo il serbatoio, una bobina di
+filtro (5 H, 70 Ω) porta la B+ al nodo degli schermi con il suo 50 µF; la placca
+resta sul serbatoio. Bobina e condensatore sono due stati in più (Eulero
+semi-implicito), con risonanza attorno ai 10 Hz: sulle note forti il nodo degli
+schermi cala e rimbalza, invece di seguire la B+ istantaneamente. Più a valle, le
+resistenze di caduta e i condensatori verso l'inverter di fase e il
+preamplificatore seguono quel calo con una costante di tempo di 0,4 s
+(`Supply::preamp_tau`). Ogni pochi campioni gli stadi del preamplificatore e il
+cathode follower ricevono la B+ abbassata (`set_supply_droop`); l'inverter, che è
+una tabella, scala ingresso e uscita in proporzione alla sua alimentazione.
+Dopo un secondo forte la caduta vista dal preamplificatore è di qualche volt e
+torna in qualche secondo. Contro il NAM cambia poco (bassi +0,2 dB): l'effetto è
+il "respiro" lento sugli accordi tenuti, non il timbro.
+
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
 | Raddrizzatore | diodi | diodi | GZ34 |

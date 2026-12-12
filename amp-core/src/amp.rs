@@ -310,6 +310,12 @@ impl Amp {
                     if has_volume {
                         volume.set_knob(gain_knob);
                     }
+                    // The preamp's supply follows the power supply's sag.
+                    let droop = power.droop();
+                    for stage in [&mut *v1, &mut *v1_normal, &mut *v2, &mut *v3] {
+                        stage.set_supply_droop(droop);
+                    }
+                    follower.set_supply_droop(droop);
                 }
                 let input = *sample as f64 * FULL_SCALE_VOLTS;
                 let normal = if has_normal {

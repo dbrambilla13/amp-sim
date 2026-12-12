@@ -48,6 +48,8 @@ pub struct CathodeFollower {
     g: f64,
     k: f64,
     k_rest: f64,
+    /// The supply in `v` before any sag ([`CathodeFollower::set_supply_droop`]).
+    b_nominal: f64,
 }
 
 impl CathodeFollower {
@@ -59,13 +61,22 @@ impl CathodeFollower {
             g: input_rest,
             k: input_rest,
             k_rest: 0.0,
+            b_nominal: values.b_plus,
         };
         f.reset();
         f
     }
 
     /// Settle at the quiescent point. Allocation-free.
+    /// Lower the supply by the power supply's sag (`droop` volts, zero or negative). Cheap:
+    /// call it every few samples.
+    #[inline]
+    pub fn set_supply_droop(&mut self, droop: f64) {
+        self.v.b_plus = self.b_nominal + droop;
+    }
+
     pub fn reset(&mut self) {
+        self.v.b_plus = self.b_nominal;
         self.g = self.input_rest;
         self.k = self.input_rest;
         for _ in 0..200 {
