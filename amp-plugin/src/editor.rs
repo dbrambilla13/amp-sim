@@ -1,22 +1,29 @@
 //! The plugin window: the input channel, the style, one row per control in the amp's order, then
 //! the cabinet. Every control is a host parameter, so automation, undo and the host's generic
-//! view stay in step with it; the IR choice is saved with the project instead.
+//! view stay in step with it; the IR choice is saved with the project instead. Auto next to
+//! Input listens to the guitar and sets Input; Auto next to Output switches the automatic output
+//! gain.
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use nih_plug::prelude::*;
 use nih_plug_egui::egui::{self, Color32, RichText};
 use nih_plug_egui::{EguiState, create_egui_editor, widgets::ParamSlider};
 
 use crate::{AmpParams, InputChannel, Style};
-use amp_ir::{self as cab, CabShared};
+use amp_core::Calibration;
+use amp_ir::{self as cab, CabShared, CalibrationState, LevelShared};
 
 pub const WIDTH: u32 = 480;
 pub const HEIGHT: u32 = 560;
 
 const AMBER: Color32 = Color32::from_rgb(0xe8, 0xb0, 0x4a);
 const NO_IR: &str = "None";
+const SLIDER_WIDTH: f32 = 240.0;
+/// How long the calibration's result stays on screen.
+const MESSAGE_TIME: Duration = Duration::from_secs(6);
 
 pub fn default_state() -> Arc<EguiState> {
     EguiState::from_size(WIDTH, HEIGHT)
@@ -26,6 +33,8 @@ pub fn default_state() -> Arc<EguiState> {
 struct Gui {
     dir: PathBuf,
     irs: Vec<String>,
+    /// The last calibration's outcome, and when it came.
+    message: Option<(String, Instant)>,
 }
 
 impl Gui {
@@ -51,13 +60,20 @@ fn choices<T: Enum + PartialEq + Copy + Send + Sync + 'static>(
     }
 }
 
-fn checkbox(ui: &mut egui::Ui, setter: &ParamSetter, param: &BoolParam, label: &str) {
+fn checkbox(
+    ui: &mut egui::Ui,
+    setter: &ParamSetter,
+    param: &BoolParam,
+    label: &str,
+) -> egui::Response {
     let mut value = param.value();
-    if ui.checkbox(&mut value, label).changed() {
+    let response = ui.checkbox(&mut value, label);
+    if response.changed() {
         setter.begin_set_parameter(param);
         setter.set_parameter(param, value);
         setter.end_set_parameter(param);
     }
+    response
 }
 
 /// Open `dir` in the Finder (or the desktop's file manager).
@@ -70,10 +86,23 @@ fn reveal(dir: &std::path::Path) {
     let _ = std::process::Command::new(opener).arg(dir).spawn();
 }
 
-pub fn create(params: Arc<AmpParams>, shared: Arc<CabShared>) -> Option<Box<dyn Editor>> {
+/// What the window says about a finished calibration.
+fn calibration_message(result: Calibration) -> String {
+    match result {
+        Calibration::InputDb(db) => format!("Input set to {db:+.1} dB"),
+        Calibration::Silent => "No signal: check the input and play during the count".into(),
+    }
+}
+
+pub fn create(
+    params: Arc<AmpParams>,
+    shared: Arc<CabShared>,
+    levels: Arc<LevelShared>,
+) -> Option<Box<dyn Editor>> {
     let gui = Gui {
         dir: cab::ir_dir(),
         irs: Vec::new(),
+        message: None,
     };
     create_egui_editor(
         params.editor_state.clone(),
@@ -81,6 +110,21 @@ pub fn create(params: Arc<AmpParams>, shared: Arc<CabShared>) -> Option<Box<dyn 
         |_, gui| gui.rescan(),
         move |ctx, setter, gui| {
             shared.collect();
+            if let Some(result) = levels.take_calibration() {
+                if let Calibration::InputDb(db) = result {
+                    setter.begin_set_parameter(&params.input_db);
+                    setter.set_parameter(&params.input_db, db);
+                    setter.end_set_parameter(&params.input_db);
+                }
+                gui.message = Some((calibration_message(result), Instant::now()));
+            }
+            let listening = match levels.state() {
+                CalibrationState::Listening(progress) => Some(progress),
+                _ => None,
+            };
+            if listening.is_some() {
+                ctx.request_repaint();
+            }
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.add_space(4.0);
                 ui.heading(RichText::new("Amp Sim").color(AMBER).strong());
@@ -114,23 +158,65 @@ pub fn create(params: Arc<AmpParams>, shared: Arc<CabShared>) -> Option<Box<dyn 
                 ui.add_space(10.0);
 
                 egui::Grid::new("controls")
-                    .num_columns(2)
+                    .num_columns(3)
                     .spacing([16.0, 10.0])
                     .show(ui, |ui| {
-                        let row = |ui: &mut egui::Ui, name: &str, param: &FloatParam| {
+                        let slider = |ui: &mut egui::Ui, name: &str, param: &FloatParam| {
                             ui.label(name);
-                            ui.add(ParamSlider::for_param(param, setter).with_width(300.0));
+                            ui.add(ParamSlider::for_param(param, setter).with_width(SLIDER_WIDTH));
+                        };
+                        let row = |ui: &mut egui::Ui, name: &str, param: &FloatParam| {
+                            slider(ui, name, param);
                             ui.end_row();
                         };
-                        row(ui, "Input", &params.input_db);
+                        slider(ui, "Input", &params.input_db);
+                        match listening {
+                            Some(progress) => {
+                                let left = amp_core::CALIBRATION_SECONDS * (1.0 - progress);
+                                if ui
+                                    .button(format!("Play! {left:.0} s"))
+                                    .on_hover_text("Strum as hard as you play")
+                                    .clicked()
+                                {
+                                    levels.start_calibration();
+                                }
+                            }
+                            None => {
+                                if ui
+                                    .button("Auto")
+                                    .on_hover_text(
+                                        "Listen for a few seconds and set Input: \
+                                         strum as hard as you play",
+                                    )
+                                    .clicked()
+                                {
+                                    gui.message = None;
+                                    levels.start_calibration();
+                                }
+                            }
+                        }
+                        ui.end_row();
                         row(ui, "Gain", &params.gain);
                         row(ui, "Bass", &params.bass);
                         row(ui, "Mid", &params.mid);
                         row(ui, "Treble", &params.treble);
                         row(ui, "Presence", &params.presence);
                         row(ui, "Master", &params.master);
-                        row(ui, "Output", &params.output_db);
+                        slider(ui, "Output", &params.output_db);
+                        checkbox(ui, setter, &params.auto_output, "Auto")
+                            .on_hover_text("Output follows the guitar: 0 dB is unity");
+                        ui.end_row();
                     });
+                let note = match &gui.message {
+                    Some((text, at)) if at.elapsed() < MESSAGE_TIME => Some(text.clone()),
+                    _ if params.auto_output.value() => {
+                        Some(format!("Auto output: {:+.1} dB", levels.auto_output_db()))
+                    }
+                    _ => None,
+                };
+                if let Some(note) = note {
+                    ui.label(RichText::new(note).small().color(AMBER));
+                }
                 ui.add_space(10.0);
                 checkbox(
                     ui,

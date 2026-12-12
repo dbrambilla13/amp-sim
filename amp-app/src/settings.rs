@@ -5,6 +5,8 @@
 use std::path::PathBuf;
 
 use amp_core::{Archetype, Controls};
+
+use crate::audio::Live;
 use serde::{Deserialize, Serialize};
 
 /// Buffer sizes offered, in samples.
@@ -78,6 +80,8 @@ pub struct Amp {
     pub output_db: f32,
     pub speaker_load: bool,
     pub cab: bool,
+    /// Output follows the guitar's loudness: with it on, Output 0 dB is unity.
+    pub auto_output: bool,
     /// The IR's file name in `amp_ir::ir_dir()`; empty for none.
     pub cab_ir: String,
 }
@@ -96,6 +100,7 @@ impl Default for Amp {
             output_db: 0.0,
             speaker_load: true,
             cab: true,
+            auto_output: false,
             cab_ir: String::new(),
         }
     }
@@ -114,6 +119,15 @@ impl Amp {
             input_db: self.input_db,
             output_db: self.output_db,
             speaker_load: self.speaker_load,
+        }
+    }
+
+    /// What the audio thread needs.
+    pub fn live(&self) -> Live {
+        Live {
+            controls: self.controls(),
+            cab: self.cab,
+            auto_output: self.auto_output,
         }
     }
 }

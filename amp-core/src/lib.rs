@@ -12,6 +12,7 @@ mod cab;
 mod chain;
 mod controls;
 mod follower;
+mod levels;
 mod oversample;
 mod power;
 mod smooth;
@@ -24,6 +25,10 @@ pub use cab::{Cabinet, IrError, MAX_IR_SECONDS, prepare_ir};
 pub use chain::Chain;
 pub use controls::Controls;
 pub use follower::{CathodeFollower, FollowerValues};
+pub use levels::{
+    AutoOutput, CALIBRATION_SECONDS, CALIBRATION_TARGET_VOLTS, Calibration, INPUT_DB_RANGE,
+    InputCalibrator, calibration_for_peak,
+};
 pub use oversample::{Factor, Oversampler};
 pub use power::{Bias, Pentode, PowerAmp, PowerValues, Presence};
 pub use smooth::Smoothed;

@@ -10,8 +10,10 @@ mod settings;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use amp_core::Calibration;
+use amp_ir::CalibrationState;
 use eframe::egui::{self, Color32, RichText};
 
 use audio::{DeviceInfo, Engine, Shared};
@@ -22,6 +24,8 @@ const GREEN: Color32 = Color32::from_rgb(0x6c, 0xc0, 0x6c);
 const RED: Color32 = Color32::from_rgb(0xe0, 0x5a, 0x4a);
 const NO_IR: &str = "None";
 const DEFAULT_DEVICE: &str = "System default";
+/// How long the calibration's result stays on screen.
+const MESSAGE_TIME: Duration = Duration::from_secs(6);
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -36,6 +40,8 @@ fn main() -> eframe::Result {
 
 struct App {
     settings: Settings,
+    /// The last calibration's outcome, and when it came.
+    message: Option<(String, Instant)>,
     /// The settings as last applied, to see what the window changed.
     applied: Settings,
     shared: Arc<Shared>,
@@ -53,11 +59,12 @@ struct App {
 impl App {
     fn new() -> Self {
         let settings = Settings::load();
-        let shared = Arc::new(Shared::new(settings.amp.controls(), settings.amp.cab));
+        let shared = Arc::new(Shared::new(settings.amp.live()));
         let ir_dir = amp_ir::ir_dir();
         let mut app = Self {
             applied: settings.clone(),
             settings,
+            message: None,
             shared,
             engine: None,
             engine_error: None,
@@ -121,7 +128,7 @@ impl App {
                 .select(&self.ir_dir, &self.settings.amp.cab_ir);
         }
         if let Ok(mut c) = self.shared.controls.lock() {
-            *c = (self.settings.amp.controls(), self.settings.amp.cab);
+            *c = self.settings.amp.live();
         }
         self.applied = self.settings.clone();
         self.settings.save();
@@ -349,8 +356,26 @@ impl App {
         );
     }
 
+    /// Take a finished calibration: set Input and say what happened.
+    fn collect_calibration(&mut self) {
+        if let Some(result) = self.shared.levels.take_calibration() {
+            let text = match result {
+                Calibration::InputDb(db) => {
+                    self.settings.amp.input_db = (db * 10.0).round() / 10.0;
+                    format!("Input set to {db:+.1} dB")
+                }
+                Calibration::Silent => {
+                    "No signal: check the input and play during the count".to_string()
+                }
+            };
+            self.message = Some((text, Instant::now()));
+        }
+    }
+
     fn amp_controls(&mut self, ui: &mut egui::Ui) {
         let amp = &mut self.settings.amp;
+        let levels = &self.shared.levels;
+        let message = &mut self.message;
         ui.horizontal(|ui| {
             for (style, label) in Style::ALL {
                 ui.selectable_value(&mut amp.style, style, label);
@@ -359,7 +384,7 @@ impl App {
         ui.add_space(10.0);
         ui.spacing_mut().slider_width = 280.0;
         egui::Grid::new("controls")
-            .num_columns(2)
+            .num_columns(3)
             .spacing([16.0, 10.0])
             .show(ui, |ui| {
                 let row = |ui: &mut egui::Ui,
@@ -378,7 +403,6 @@ impl App {
                     if r.double_clicked() {
                         *value = default;
                     }
-                    ui.end_row();
                 };
                 row(
                     ui,
@@ -388,14 +412,51 @@ impl App {
                     DEFAULT_INPUT_DB,
                     " dB",
                 );
+                let label = match levels.state() {
+                    CalibrationState::Listening(progress) => format!(
+                        "Play! {:.0} s",
+                        amp_core::CALIBRATION_SECONDS * (1.0 - progress)
+                    ),
+                    _ => "Auto".to_string(),
+                };
+                if ui
+                    .button(label)
+                    .on_hover_text(
+                        "Listen for a few seconds and set Input: strum as hard as you play",
+                    )
+                    .clicked()
+                {
+                    *message = None;
+                    levels.start_calibration();
+                }
+                ui.end_row();
                 row(ui, "Gain", &mut amp.gain, 0.0..=10.0, 5.0, "");
+                ui.end_row();
                 row(ui, "Bass", &mut amp.bass, 0.0..=10.0, 5.0, "");
+                ui.end_row();
                 row(ui, "Mid", &mut amp.mid, 0.0..=10.0, 5.0, "");
+                ui.end_row();
                 row(ui, "Treble", &mut amp.treble, 0.0..=10.0, 5.0, "");
+                ui.end_row();
                 row(ui, "Presence", &mut amp.presence, 0.0..=10.0, 5.0, "");
+                ui.end_row();
                 row(ui, "Master", &mut amp.master, 0.0..=10.0, 5.0, "");
+                ui.end_row();
                 row(ui, "Output", &mut amp.output_db, -24.0..=12.0, 0.0, " dB");
+                ui.checkbox(&mut amp.auto_output, "Auto")
+                    .on_hover_text("Output follows the guitar: 0 dB is unity");
+                ui.end_row();
             });
+        let note = match &*message {
+            Some((text, at)) if at.elapsed() < MESSAGE_TIME => Some(text.clone()),
+            _ if amp.auto_output => {
+                Some(format!("Auto output: {:+.1} dB", levels.auto_output_db()))
+            }
+            _ => None,
+        };
+        if let Some(note) = note {
+            ui.label(RichText::new(note).small().color(AMBER));
+        }
         ui.add_space(8.0);
         ui.checkbox(
             &mut amp.speaker_load,
@@ -453,6 +514,7 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.shared.cab.collect();
+        self.collect_calibration();
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.horizontal(|ui| {

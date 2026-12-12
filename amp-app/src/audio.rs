@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use amp_core::{Amp, Controls};
-use amp_ir::{CabShared, CabStage};
+use amp_ir::{CabShared, CabStage, LevelShared, LevelStage};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
     BufferSize, Device, FromSample, Sample, SampleFormat, SizedSample, StreamConfig,
@@ -79,11 +79,20 @@ pub fn outputs() -> Vec<DeviceInfo> {
 }
 
 /// What the window and the audio callbacks share.
+/// The amp's controls and switches, as the audio thread needs them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Live {
+    pub controls: Controls,
+    pub cab: bool,
+    pub auto_output: bool,
+}
+
 pub struct Shared {
-    /// The amp's controls and whether the cabinet is in; the window writes, the output
-    /// callback reads with `try_lock` (a busy lock keeps the previous values for one block).
-    pub controls: Mutex<(Controls, bool)>,
+    /// What the window sets; the output callback reads it with `try_lock` (a busy lock keeps
+    /// the previous values for one block).
+    pub controls: Mutex<Live>,
     pub cab: CabShared,
+    pub levels: LevelShared,
     /// Peaks since the window last looked, as `f32` bits (non-negative, so `fetch_max` works).
     in_peak: AtomicU32,
     out_peak: AtomicU32,
@@ -94,10 +103,11 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(controls: Controls, cab_on: bool) -> Self {
+    pub fn new(live: Live) -> Self {
         Self {
-            controls: Mutex::new((controls, cab_on)),
+            controls: Mutex::new(live),
             cab: CabShared::default(),
+            levels: LevelShared::default(),
             in_peak: AtomicU32::new(0),
             out_peak: AtomicU32::new(0),
             dropouts: AtomicU32::new(0),
@@ -217,7 +227,11 @@ impl Engine {
         let buffer = audio.buffer.max(16);
         let prime = buffer as usize;
         shared.cab.sample_rate.store(rate, Ordering::Relaxed);
-        let (controls, _) = *shared.controls.lock().unwrap_or_else(|e| e.into_inner());
+        let controls = shared
+            .controls
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .controls;
 
         // Fresh state for each attempt: a fixed buffer size first, then the device's own.
         let states = || {
@@ -238,6 +252,9 @@ impl Engine {
                 amp,
                 cab: CabStage::new(rate as f32, BLOCK),
                 cab_on: true,
+                levels: LevelStage::new(rate as f32),
+                auto_output: false,
+                output_db: 0.0,
                 consumer,
                 mono: vec![0.0; BLOCK],
                 prime,
@@ -307,6 +324,9 @@ struct OutputState {
     amp: Amp,
     cab: CabStage,
     cab_on: bool,
+    levels: LevelStage,
+    auto_output: bool,
+    output_db: f32,
     consumer: rtrb::Consumer<f32>,
     mono: Vec<f32>,
     /// Samples the ring must hold before the output starts (again) after running dry.
@@ -341,9 +361,11 @@ impl OutputState {
     where
         T: SizedSample + FromSample<f32>,
     {
-        if let Ok(c) = self.shared.controls.try_lock() {
-            self.amp.set_controls(c.0);
-            self.cab_on = c.1;
+        if let Ok(live) = self.shared.controls.try_lock() {
+            self.amp.set_controls(live.controls);
+            self.cab_on = live.cab;
+            self.auto_output = live.auto_output;
+            self.output_db = live.controls.output_db;
         }
         self.cab.take_new(&self.shared.cab);
 
@@ -384,8 +406,11 @@ impl OutputState {
                 self.priming = true;
                 self.shared.dropouts.fetch_add(1, Ordering::Relaxed);
             }
+            self.levels.before(mono, &self.shared.levels);
             self.amp.process(mono);
             self.cab.process(mono, self.cab_on);
+            self.levels
+                .after(mono, self.auto_output, self.output_db, &self.shared.levels);
             let out = &mut data[done * self.channels..(done + n) * self.channels];
             for (frame, &v) in out.chunks_exact_mut(self.channels).zip(mono.iter()) {
                 peak = peak.max(v.abs());
@@ -469,7 +494,11 @@ mod tests {
     /// silent, and the output waits for the ring to prime.
     #[test]
     fn routes_one_input_channel_to_one_output_pair() {
-        let shared = Arc::new(Shared::new(Controls::default(), false));
+        let shared = Arc::new(Shared::new(Live {
+            controls: Controls::default(),
+            cab: false,
+            auto_output: false,
+        }));
         let (producer, consumer) = rtrb::RingBuffer::new(8192);
         let mut input = InputState {
             producer,
@@ -484,6 +513,9 @@ mod tests {
             amp,
             cab: CabStage::new(48_000.0, BLOCK),
             cab_on: false,
+            levels: LevelStage::new(48_000.0),
+            auto_output: false,
+            output_db: 0.0,
             consumer,
             mono: vec![0.0; BLOCK],
             prime: 64,

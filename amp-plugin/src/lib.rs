@@ -12,13 +12,15 @@ use nih_plug_egui::EguiState;
 mod editor;
 
 use amp_ir as cab;
-use amp_ir::{CabShared, CabStage};
+use amp_ir::{CabShared, CabStage, LevelShared, LevelStage};
 
 pub struct AmpPlugin {
     params: Arc<AmpParams>,
     amp: Amp,
     cab: CabStage,
     shared: Arc<CabShared>,
+    levels: LevelStage,
+    level_shared: Arc<LevelShared>,
     /// The layout has two inputs, so Input channel chooses between them.
     stereo_in: bool,
 }
@@ -88,6 +90,9 @@ struct AmpParams {
     speaker_load: BoolParam,
     #[id = "cab"]
     cab: BoolParam,
+    /// Output follows the guitar's loudness: with it on, Output 0 dB is unity.
+    #[id = "autoout"]
+    auto_output: BoolParam,
     /// The cabinet IR's file name in [`cab::ir_dir`], saved with the project.
     #[persist = "cab-ir"]
     cab_ir: Arc<RwLock<String>>,
@@ -147,6 +152,7 @@ impl Default for AmpParams {
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
             speaker_load: BoolParam::new("Speaker load", true),
             cab: BoolParam::new("Cab", true),
+            auto_output: BoolParam::new("Auto output", false),
             cab_ir: Arc::new(RwLock::new(String::new())),
         }
     }
@@ -183,6 +189,8 @@ impl Default for AmpPlugin {
             amp: Amp::new(48_000.0),
             cab: CabStage::new(48_000.0, 0),
             shared: Arc::new(CabShared::default()),
+            levels: LevelStage::new(48_000.0),
+            level_shared: Arc::new(LevelShared::default()),
             stereo_in: false,
         }
     }
@@ -226,7 +234,11 @@ impl Plugin for AmpPlugin {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
-        editor::create(self.params.clone(), self.shared.clone())
+        editor::create(
+            self.params.clone(),
+            self.shared.clone(),
+            self.level_shared.clone(),
+        )
     }
 
     fn initialize(
@@ -244,12 +256,14 @@ impl Plugin for AmpPlugin {
             buffer_config.max_buffer_size as usize,
         );
         self.load_cab(buffer_config.sample_rate as u32);
+        self.levels = LevelStage::new(buffer_config.sample_rate);
         true
     }
 
     fn reset(&mut self) {
         self.amp.reset();
         self.cab.reset();
+        self.levels.reset();
     }
 
     fn process(
@@ -267,8 +281,15 @@ impl Plugin for AmpPlugin {
                     first.copy_from_slice(second);
                 }
             }
+            self.levels.before(first, &self.level_shared);
             self.amp.process(first);
             self.cab.process(first, self.params.cab.value());
+            self.levels.after(
+                first,
+                self.params.auto_output.value(),
+                self.params.output_db.value(),
+                &self.level_shared,
+            );
             for other in rest {
                 other.copy_from_slice(first);
             }
