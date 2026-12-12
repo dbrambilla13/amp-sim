@@ -153,7 +153,7 @@ Dempwolf come sorgenti B). Placca massima / minima:
 Il test `matches_ngspice` confronta questi valori.
 
 **Preamplificatore**: la catena di ogni archetipo è nella sezione "Catena del
-preamplificatore". Finale e sag arrivano con i passi successivi.
+preamplificatore"; finale, sag e altoparlante nelle sezioni che seguono.
 
 **Livelli**: un campione di 1,0 è 1 V all'ingresso dell'amplificatore
 (`FULL_SCALE_VOLTS`). Un pickup single coil dà picchi intorno a 0,5 V, un
@@ -230,8 +230,9 @@ il Master (pot audio più ripido del Gain: circa −30 dB a ore 12).
 - **Pentodi**: modello di Koren, con i parametri entro il 10–13% dai datasheet.
   Le placche si muovono contro il carico riflesso da un trasformatore ideale a
   presa centrale, `Raa/4` per metà avvolgimento. Al ginocchio la corrente smette
-  di crescere e l'uscita si appiattisce. Per ora il carico è resistivo: il carico
-  di altoparlante arriva al passo 7.
+  di crescere e l'uscita si appiattisce. Lo schermo prende la parte di corrente
+  di catodo che il termine del ginocchio di Koren toglie alla placca: poca a
+  riposo, quanta la placca vicino al ginocchio. Il carico è descritto sotto.
 - **Polarizzazione**: fissa (griglia regolata per la corrente a riposo) su Clean
   e Crunch, di catodo sul Chime. Lì la tensione del catodo sale con la corrente
   media e lo stadio comprime sulle note lunghe.
@@ -266,7 +267,40 @@ Uscita: mezzo primario all'alimentazione = 0,5 (−6 dBFS).
 
 CPU: 23 s di audio sul Crunch in 6,4 s, circa 3,6 volte più veloce del tempo
 reale su un core di questa macchina. Il finale costa circa quanto il
-preamplificatore.
+preamplificatore. Con sag e altoparlante: 21 s in 6,7 s.
+
+## Alimentazione e altoparlante
+
+**Sag**: il raddrizzatore carica il condensatore di filtro attraverso la sua
+resistenza interna, le valvole finali (placche e schermi) lo scaricano. Il
+raddrizzatore non assorbe corrente, quindi tra le pennate la tensione torna su
+con la costante R·C. La tensione a vuoto è scelta perché a riposo B+ sia quella
+nominale; lo schermo segue B+ con la sua caduta a riposo. Inverter di fase e
+preamplificatore restano su un'alimentazione fissa.
+
+| | American Clean | British Crunch | British Chime |
+| --- | --- | --- | --- |
+| Raddrizzatore | diodi | diodi | GZ34 |
+| Resistenza interna | 40 Ω | 45 Ω | 250 Ω |
+| Condensatore | 70 µF | 50 µF | 32 µF |
+| Calo di B+ a piena potenza, 100 Hz, carico resistivo | ~6 V (1%) | ~22 V (5%) | ~23 V (7%) |
+
+Sul Chime il sag si somma alla polarizzazione di catodo: è l'archetipo più
+cedevole al tocco.
+
+**Altoparlante**: un altoparlante generico da 8 Ω, la bobina (6,5 Ω e
+0,6 mH) in serie con la risonanza del cono (35 Ω ∥ L ∥ C, 100 Hz, Q 3), visto
+attraverso il trasformatore e scalato perché 8 Ω valgano `Raa/4`. Impedenza:
+circa 41 Ω a 100 Hz, 7 Ω a 400 Hz, 20 Ω a 5 kHz. Bobina e risonanza sono
+modelli compagni trapezoidali. Nel campione il carico è lineare, `i = g·v − j`,
+quindi entra nel Newton dell'uscita senza costi in più. Il test confronta
+l'impedenza discreta con quella analitica entro l'1%.
+
+Effetto rispetto al carico resistivo, a piccolo segnale (100 Hz e 5 kHz contro
+400 Hz): sul Chime, senza controreazione, i pentodi sono quasi un generatore di
+corrente e l'uscita segue l'impedenza, +14 dB e +9 dB. Con la controreazione
+molto meno: +4 e +5 dB sul Crunch, +2,5 e +3 dB sul Clean. `Speaker load` off
+torna al carico resistivo.
 
 ## Tone stack
 
@@ -389,7 +423,7 @@ quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
    controlli comuni.
 5. ✅ Cathode follower e catena del preamplificatore per i tre archetipi.
 6. ✅ Inverter di fase, finale push-pull, controreazione e presence.
-7. Alimentazione con sag e carico di altoparlante.
+7. ✅ Alimentazione con sag e carico di altoparlante.
 8. Calibrazione dei tre archetipi all'ascolto (tutto a ore 12 = tipico) e
    misura del costo di CPU.
 9. Interfaccia grafica del plugin (facoltativa).

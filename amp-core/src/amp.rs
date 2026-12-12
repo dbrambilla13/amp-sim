@@ -22,9 +22,9 @@ const DC_BLOCK_HZ: f64 = 5.0;
 /// Today: the archetype's [`Chain`]: two 12AX7 stages with the Gain pot between them and the
 /// tone stack, between the stages on the American Clean (as on the Twin, so the stack's loss
 /// keeps it clean), after a cathode follower on the British archetypes; then the Master pot and
-/// the power amp. A sample of 0.5 out is the power amp's supply voltage on half the primary. Tone stacks, the power amp and the supply come next
-/// (`docs/DESIGN.md`, plan); each is added behind this same interface, so the CLI and the plugin
-/// do not change. The nonlinear stages run at the oversampled rate.
+/// the power amp with its sagging supply, into a loudspeaker or a resistor. A sample of 0.5 out
+/// is the nominal supply voltage on half the primary. The nonlinear stages run at the
+/// oversampled rate.
 pub struct Amp {
     sample_rate: f32,
     controls: Controls,
@@ -139,6 +139,7 @@ impl Amp {
         }
         self.stack.set_values(chain.stack);
         self.power = PowerAmp::new(chain.power, rate);
+        self.power.set_speaker_load(self.controls.speaker_load);
         self.stack_first = chain.stack_first;
         self.stack_trim = if self.stack_first {
             1.0
@@ -158,6 +159,7 @@ impl Amp {
             self.configure_archetype(controls.archetype);
         }
         self.controls = controls;
+        self.power.set_speaker_load(controls.speaker_load);
         for (knob, target) in
             self.knobs
                 .iter_mut()

@@ -17,9 +17,13 @@
 //!   current stops growing and the output flattens.
 //! - Fixed bias holds a set idle current; cathode bias lets the shared cathode voltage rise with
 //!   the average current, so the stage compresses on long loud notes.
-//! - Feedback takes the output back to the phase inverter one sample late (at 4× oversampling
-//!   that is 5 µs). Presence lowers the feedback above about 2 kHz. Without feedback (British
+//! - Feedback takes the output back to the phase inverter in the same sample, solved with the
+//!   secant method. Presence lowers the feedback above about 2 kHz. Without feedback (British
 //!   Chime), presence opens the Cut filter on the phase inverter's output instead.
+//! - The supply sags: the rectifier charges the reservoir capacitor through its source
+//!   resistance while the power tubes draw from it, so B+ and the screens fall on loud chords.
+//! - The load is a resistor or a loudspeaker: a voice coil (resistance and inductance) in series
+//!   with the cone's resonance (a parallel RLC), seen through the output transformer.
 
 use std::f64::consts::TAU;
 
@@ -31,7 +35,8 @@ const PRESENCE_HZ: f64 = 2_000.0;
 const GRID_SIEMENS: f64 = 1.0 / 1_500.0;
 const GRID_SOFTNESS: f64 = 10.0;
 
-/// Koren's pentode model (screen current neglected).
+/// Koren's pentode model. The screen takes the part of the cathode current that Koren's knee
+/// term keeps from the plate: a little at idle, as much as the plate near the knee.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pentode {
     pub mu: f64,
@@ -80,6 +85,18 @@ impl Pentode {
         let dip_dvp = base * 2.0 / self.kvb / (1.0 + (vpk / self.kvb).powi(2));
         (base * knee, dip_dvg, dip_dvp)
     }
+
+    /// Screen current, for the same voltages as [`Pentode::plate`].
+    #[inline]
+    pub fn screen(&self, vgk: f64, vpk: f64, vg2k: f64) -> f64 {
+        let vpk = vpk.max(0.0);
+        let vg2k = vg2k.max(1.0);
+        let e1 = vg2k / self.kp * softplus(self.kp * (1.0 / self.mu + vgk / vg2k));
+        if e1 <= 0.0 {
+            return 0.0;
+        }
+        e1.powf(self.ex) / self.kg1 * (std::f64::consts::PI - 2.0 * (vpk / self.kvb).atan())
+    }
 }
 
 /// Smooth grid current of a power tube and its derivative.
@@ -104,6 +121,120 @@ fn sigmoid(x: f64) -> f64 {
     } else {
         let e = x.exp();
         e / (1.0 + e)
+    }
+}
+
+/// Power supply: rectifier and reservoir capacitor. The unloaded voltage is set so that B+ sits
+/// at its nominal value at idle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Supply {
+    /// Transformer and rectifier source resistance, in ohms.
+    pub source_r: f64,
+    /// Reservoir capacitor, in farads.
+    pub reservoir_c: f64,
+}
+
+/// Equivalent circuit of a generic 8 Ω guitar loudspeaker: voice coil `re` + `le` in series
+/// with the cone's resonance, `rm` ∥ `lm` ∥ `cm`. Resonance at 100 Hz with a peak of about
+/// 40 Ω, then the impedance rises with the voice coil's inductance.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Speaker {
+    re: f64,
+    le: f64,
+    rm: f64,
+    lm: f64,
+    cm: f64,
+}
+
+const SPEAKER_NOMINAL: f64 = 8.0;
+const SPEAKER: Speaker = Speaker {
+    re: 6.5,
+    le: 0.6e-3,
+    rm: 35.0,
+    // Q = 3 at 100 Hz: lm = rm / (Q ω0), cm = 1 / (ω0² lm).
+    lm: 35.0 / (3.0 * TAU * 100.0),
+    cm: 3.0 / (35.0 * TAU * 100.0),
+};
+
+impl Speaker {
+    /// Impedance magnitude at `hz`, in ohms.
+    #[cfg(test)]
+    fn impedance(&self, hz: f64) -> f64 {
+        let w = TAU * hz;
+        // Motional branch: 1 / (1/rm + 1/(jω lm) + jω cm).
+        let (yr, yi) = (1.0 / self.rm, w * self.cm - 1.0 / (w * self.lm));
+        let d = yr * yr + yi * yi;
+        let (zr, zi) = (self.re + yr / d, w * self.le - yi / d);
+        (zr * zr + zi * zi).sqrt()
+    }
+}
+
+/// Trapezoidal companion model of the loudspeaker, scaled to the reflected load.
+#[derive(Debug, Clone, Copy, Default)]
+struct SpeakerLoad {
+    g_le: f64,
+    g_lm: f64,
+    g_cm: f64,
+    g_m: f64,
+    z_total: f64,
+    // State: inductor currents and voltages, capacitor current and voltage.
+    i_le: f64,
+    v_le: f64,
+    i_lm: f64,
+    i_cm: f64,
+    v_m: f64,
+}
+
+impl SpeakerLoad {
+    fn new(scale: f64, dt: f64) -> Self {
+        let s = SPEAKER;
+        let g_le = dt / (2.0 * s.le * scale);
+        let g_lm = dt / (2.0 * s.lm * scale);
+        let g_cm = 2.0 * s.cm / scale / dt;
+        let g_m = 1.0 / (s.rm * scale) + g_lm + g_cm;
+        Self {
+            g_le,
+            g_lm,
+            g_cm,
+            g_m,
+            z_total: s.re * scale + 1.0 / g_le + 1.0 / g_m,
+            ..Self::default()
+        }
+    }
+
+    fn reset(&mut self) {
+        (self.i_le, self.v_le, self.i_lm, self.i_cm, self.v_m) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    }
+
+    /// History currents of the voice coil inductance and of the motional branch.
+    #[inline]
+    fn history(&self) -> (f64, f64) {
+        let j_le = self.i_le + self.g_le * self.v_le;
+        let j_m = (self.i_lm + self.g_lm * self.v_m) - (self.i_cm + self.g_cm * self.v_m);
+        (j_le, j_m)
+    }
+
+    /// The load as `current = g · voltage − j` for this sample.
+    #[inline]
+    fn linear(&self) -> (f64, f64) {
+        let (j_le, j_m) = self.history();
+        let g = 1.0 / self.z_total;
+        (g, -(j_le / self.g_le + j_m / self.g_m) * g)
+    }
+
+    /// Advance the state once this sample's voltage `x` is known.
+    #[inline]
+    fn update(&mut self, x: f64) {
+        let (g, j) = self.linear();
+        let (j_le, j_m) = self.history();
+        let i = g * x - j;
+        let v_le = (i - j_le) / self.g_le;
+        let v_m = (i - j_m) / self.g_m;
+        self.i_lm = self.g_lm * v_m + (self.i_lm + self.g_lm * self.v_m);
+        self.i_cm = self.g_cm * v_m - (self.i_cm + self.g_cm * self.v_m);
+        self.i_le = i;
+        self.v_le = v_le;
+        self.v_m = v_m;
     }
 }
 
@@ -145,6 +276,7 @@ pub struct PowerValues {
     /// Global negative feedback at idle, in dB of gain reduction.
     pub feedback_db: f64,
     pub presence: Presence,
+    pub supply: Supply,
 }
 
 impl PowerValues {
@@ -163,6 +295,11 @@ impl PowerValues {
         source_r: 35e3,
         feedback_db: 8.0,
         presence: Presence::Feedback,
+        // Solid-state rectifier.
+        supply: Supply {
+            source_r: 45.0,
+            reservoir_c: 50e-6,
+        },
     };
 
     /// Reference: Twin Reverb AB763. Four 6L6GCs in fixed bias, more feedback: lots of clean
@@ -181,6 +318,11 @@ impl PowerValues {
         source_r: 35e3,
         feedback_db: 12.0,
         presence: Presence::Feedback,
+        // Solid-state rectifier and a big reservoir: the stiffest supply.
+        supply: Supply {
+            source_r: 40.0,
+            reservoir_c: 70e-6,
+        },
     };
 
     /// Reference: AC30. Four EL84s with a shared cathode resistor and no global feedback.
@@ -202,6 +344,11 @@ impl PowerValues {
         source_r: 35e3,
         feedback_db: 0.0,
         presence: Presence::Cut,
+        // GZ34 valve rectifier: the most sag.
+        supply: Supply {
+            source_r: 250.0,
+            reservoir_c: 32e-6,
+        },
     };
 
     /// Idle grid supply (fixed bias) and cathode voltage (cathode bias).
@@ -215,8 +362,9 @@ impl PowerValues {
             }
             Bias::Cathode { rk, .. } => {
                 let f = |vk: f64| {
-                    let ip = self.tube.plate(-vk, self.b_plus - vk, self.screen - vk).0;
-                    vk - rk * tubes * ip
+                    let (vp, vs) = (self.b_plus - vk, self.screen - vk);
+                    let ik = self.tube.plate(-vk, vp, vs).0 + self.tube.screen(-vk, vp, vs);
+                    vk - rk * tubes * ik
                 };
                 (0.0, bisect(f, 0.0, 100.0))
             }
@@ -246,6 +394,13 @@ pub struct PowerAmp {
     /// Feedback factor from the output to the phase inverter's input.
     beta: f64,
     band_coeff: f64,
+    /// Unloaded supply voltage.
+    supply_open: f64,
+    speaker_on: bool,
+    speaker: SpeakerLoad,
+    /// This sample's load: current = load_g · voltage − load_j.
+    load_g: f64,
+    load_j: f64,
     // State.
     cap: [f64; 2],
     grid: [f64; 2],
@@ -256,6 +411,9 @@ pub struct PowerAmp {
     cathode: f64,
     fb_low: f64,
     cut_low: f64,
+    /// Plate and screen supplies, after the sag.
+    b_plus: f64,
+    screen: f64,
 }
 
 impl PowerAmp {
@@ -268,6 +426,11 @@ impl PowerAmp {
             cathode_idle,
             beta: 0.0,
             band_coeff: 0.0,
+            supply_open: values.b_plus,
+            speaker_on: false,
+            speaker: SpeakerLoad::default(),
+            load_g: 0.0,
+            load_j: 0.0,
             cap: [0.0; 2],
             grid: [0.0; 2],
             half: 0.0,
@@ -276,6 +439,8 @@ impl PowerAmp {
             cathode: 0.0,
             fb_low: 0.0,
             cut_low: 0.0,
+            b_plus: values.b_plus,
+            screen: values.screen,
         };
         amp.set_sample_rate(sample_rate);
         amp
@@ -284,7 +449,10 @@ impl PowerAmp {
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.dt = 1.0 / sample_rate;
         self.band_coeff = 1.0 - (-TAU * PRESENCE_HZ / sample_rate).exp();
+        self.speaker = SpeakerLoad::new(self.v.raa / 4.0 / SPEAKER_NOMINAL, self.dt);
         self.reset();
+        let idle = self.current([self.grid_supply; 2], self.cathode_idle, 0.0);
+        self.supply_open = self.v.b_plus + self.v.supply.source_r * idle;
         // β from the open-loop small-signal gain at idle (coupling capacitors as shorts).
         let g0 = (self.static_output(1e-3) - self.static_output(-1e-3)) / 2e-3;
         self.beta = if g0 > 0.0 {
@@ -298,6 +466,26 @@ impl PowerAmp {
         self.v
     }
 
+    /// Load the output transformer with the loudspeaker (`true`) or with a resistor.
+    pub fn set_speaker_load(&mut self, on: bool) {
+        self.speaker_on = on;
+    }
+
+    /// Plate supply after the sag, in volts.
+    pub fn b_plus(&self) -> f64 {
+        self.b_plus
+    }
+
+    /// Cathode current (plates and screens) of every power tube for grids `g`, cathode `k` and
+    /// output `half`: what the supply delivers.
+    #[inline]
+    fn current(&self, g: [f64; 2], k: f64, half: f64) -> f64 {
+        let (v, s) = (&self.v, self.screen - k);
+        let side =
+            |g: f64, plate: f64| v.tube.plate(g - k, plate, s).0 + v.tube.screen(g - k, plate, s);
+        v.tubes_per_side * (side(g[0], self.b_plus - half - k) + side(g[1], self.b_plus + half - k))
+    }
+
     pub fn reset(&mut self) {
         // At rest each coupling capacitor holds the grid supply: 0 V on the phase inverter's
         // side, the bias on the grid's side.
@@ -309,25 +497,30 @@ impl PowerAmp {
         self.cathode = self.cathode_idle;
         self.fb_low = 0.0;
         self.cut_low = 0.0;
+        self.b_plus = self.v.b_plus;
+        self.screen = self.v.screen;
+        self.speaker.reset();
     }
 
     /// Half-primary voltage for a phase inverter input held at `u`, without memory.
     fn static_output(&self, u: f64) -> f64 {
         let a = self.v.pi_swing * (self.v.pi_gain * u / self.v.pi_swing).tanh();
         let g = [self.grid_supply + a, self.grid_supply - a];
-        self.solve_output(g, self.cathode_idle, 0.0)
+        self.solve_output(g, self.cathode_idle, 0.0, (4.0 / self.v.raa, 0.0))
     }
 
-    /// Solve the half-primary voltage for grid voltages `g` and cathode `k`, from `guess`.
+    /// Solve the half-primary voltage for grid voltages `g` and cathode `k`, from `guess`, into
+    /// a load drawing `current = load.0 · voltage − load.1`.
     #[inline]
-    fn solve_output(&self, g: [f64; 2], k: f64, guess: f64) -> f64 {
+    fn solve_output(&self, g: [f64; 2], k: f64, guess: f64, load: (f64, f64)) -> f64 {
         let v = &self.v;
-        let rh = v.raa / 4.0 * v.tubes_per_side;
+        let rh = v.tubes_per_side / load.0;
+        let offset = load.1 / load.0;
         let mut x = guess;
         for _ in 0..NEWTON_ITER {
-            let (ia, _, dia) = v.tube.plate(g[0] - k, v.b_plus - x - k, v.screen - k);
-            let (ib, _, dib) = v.tube.plate(g[1] - k, v.b_plus + x - k, v.screen - k);
-            let f = x - rh * (ia - ib);
+            let (ia, _, dia) = v.tube.plate(g[0] - k, self.b_plus - x - k, self.screen - k);
+            let (ib, _, dib) = v.tube.plate(g[1] - k, self.b_plus + x - k, self.screen - k);
+            let f = x - offset - rh * (ia - ib);
             let df = 1.0 + rh * (dia + dib);
             let step = (f / df).clamp(-50.0, 50.0);
             x -= step;
@@ -389,7 +582,7 @@ impl PowerAmp {
             cap[side] = self.cap[side] + self.dt * ic / v.coupling_c;
             grid[side] = g;
         }
-        let half = self.solve_output(grid, k, self.half);
+        let half = self.solve_output(grid, k, self.half, (self.load_g, self.load_j));
         (grid, cap, half)
     }
 
@@ -397,6 +590,11 @@ impl PowerAmp {
     /// the knob in `0..=1`. Returns the half-primary voltage (the output transformer's swing).
     #[inline]
     pub fn process(&mut self, drive: f64, presence: f64) -> f64 {
+        (self.load_g, self.load_j) = if self.speaker_on {
+            self.speaker.linear()
+        } else {
+            (4.0 / self.v.raa, 0.0)
+        };
         // The feedback signal is linear in this sample's output h: fb = alpha·h + gamma (the
         // presence band split is a one-pole filter).
         let c = self.band_coeff;
@@ -447,18 +645,16 @@ impl PowerAmp {
         self.cut_low = cut_low;
 
         let v = self.v;
+        let current = self.current(grid, self.cathode, half);
         if let Bias::Cathode { rk, ck } = v.bias {
-            let k = self.cathode;
-            let ia = v
-                .tube
-                .plate(grid[0] - k, v.b_plus - half - k, v.screen - k)
-                .0;
-            let ib = v
-                .tube
-                .plate(grid[1] - k, v.b_plus + half - k, v.screen - k)
-                .0;
-            let current = v.tubes_per_side * (ia + ib);
             self.cathode += self.dt * (current - self.cathode / rk) / ck;
+        }
+        // The rectifier only charges the reservoir; the screens follow B+ with their idle drop.
+        let charge = ((self.supply_open - self.b_plus) / v.supply.source_r).max(0.0);
+        self.b_plus += self.dt * (charge - current) / v.supply.reservoir_c;
+        self.screen = self.b_plus - (v.b_plus - v.screen);
+        if self.speaker_on {
+            self.speaker.update(half);
         }
         self.fb_low += c * (half - self.fb_low);
         half
@@ -514,7 +710,7 @@ mod tests {
             (30.0, 333.4437),
             (60.0, 449.2617),
         ] {
-            let got = amp.solve_output([vg + a, vg - a], 0.0, 0.0);
+            let got = amp.solve_output([vg + a, vg - a], 0.0, 0.0, (4.0 / values.raa, 0.0));
             assert!(
                 (got - want).abs() < 0.01,
                 "a = {a}: {got} vs {want} (grid {vg})"
@@ -596,5 +792,118 @@ mod tests {
             let db = 20.0 * (level(1.0) / level(0.0)).log10();
             assert!(db > 3.0, "{values:?}: {db} dB");
         }
+    }
+
+    #[test]
+    fn speaker_impedance_has_a_bass_peak_and_a_rising_top() {
+        let z = |hz| SPEAKER.impedance(hz);
+        assert!((z(100.0) - 41.5).abs() < 0.5, "{}", z(100.0));
+        assert!((6.0..10.0).contains(&z(400.0)), "{}", z(400.0));
+        assert!((15.0..30.0).contains(&z(5_000.0)), "{}", z(5_000.0));
+    }
+
+    #[test]
+    fn discrete_speaker_follows_the_analog_impedance() {
+        // Drive the companion model with a sine voltage and read the current back.
+        for hz in [50.0, 100.0, 400.0, 2_000.0, 8_000.0] {
+            let mut load = SpeakerLoad::new(1.0, 1.0 / SR);
+            let w = TAU * hz / SR;
+            let n = (0.2 * SR) as usize;
+            let mut peak_i = 0.0f64;
+            for i in 0..n {
+                let x = (w * i as f64).sin();
+                let (g, j) = load.linear();
+                if i > n / 2 {
+                    peak_i = peak_i.max((g * x - j).abs());
+                }
+                load.update(x);
+            }
+            let z = 1.0 / peak_i;
+            let want = SPEAKER.impedance(hz);
+            assert!((z / want - 1.0).abs() < 0.01, "{hz} Hz: {z} vs {want}");
+        }
+    }
+
+    #[test]
+    fn speaker_load_shapes_the_response_without_feedback() {
+        // No feedback (British Chime): the pentodes are nearly a current source, so the output
+        // follows the load's impedance. With feedback (American Clean) much less.
+        let tilt = |values: PowerValues| {
+            let level = |speaker: bool, hz: f64| {
+                let mut amp = PowerAmp::new(values, SR);
+                amp.set_speaker_load(speaker);
+                peak(&sine(&mut amp, 0.005, hz, 0.3, 0.5)[(0.2 * SR) as usize..])
+            };
+            let db = |hz| 20.0 * (level(true, hz) / level(false, hz)).log10();
+            (db(100.0) - db(400.0), db(5_000.0) - db(400.0))
+        };
+        let (bass, top) = tilt(PowerValues::BRITISH_CHIME);
+        assert!(
+            bass > 6.0 && top > 3.0,
+            "chime: bass {bass} dB, top {top} dB"
+        );
+        let (bass_fb, top_fb) = tilt(PowerValues::AMERICAN_CLEAN);
+        assert!(
+            bass_fb > 0.5 && bass_fb < bass - 3.0,
+            "clean: bass {bass_fb} dB"
+        );
+        assert!(top_fb < top, "clean: top {top_fb} dB");
+    }
+
+    #[test]
+    fn supply_sags_on_loud_chords_and_recovers() {
+        for values in [
+            PowerValues::BRITISH_CRUNCH,
+            PowerValues::AMERICAN_CLEAN,
+            PowerValues::BRITISH_CHIME,
+        ] {
+            let mut amp = PowerAmp::new(values, SR);
+            sine(&mut amp, 0.0, 100.0, 0.05, 0.5);
+            assert!(
+                (amp.b_plus() - values.b_plus).abs() < 0.1,
+                "{}",
+                amp.b_plus()
+            );
+            sine(&mut amp, 5.0, 100.0, 0.2, 0.5);
+            let sag = values.b_plus - amp.b_plus();
+            assert!((3.0..60.0).contains(&sag), "{values:?}: {sag} V");
+            sine(&mut amp, 0.0, 100.0, 0.3, 0.5);
+            assert!(
+                (amp.b_plus() - values.b_plus).abs() < 0.5,
+                "{}",
+                amp.b_plus()
+            );
+        }
+        // The valve rectifier sags the most, the Twin's supply the least.
+        let sag = |values: PowerValues| {
+            let mut amp = PowerAmp::new(values, SR);
+            sine(&mut amp, 5.0, 100.0, 0.2, 0.5);
+            (values.b_plus - amp.b_plus()) / values.b_plus
+        };
+        let (chime, crunch, clean) = (
+            sag(PowerValues::BRITISH_CHIME),
+            sag(PowerValues::BRITISH_CRUNCH),
+            sag(PowerValues::AMERICAN_CLEAN),
+        );
+        assert!(chime > crunch && crunch > clean, "{chime} {crunch} {clean}");
+    }
+
+    #[test]
+    fn sag_lowers_the_ceiling() {
+        let values = PowerValues::BRITISH_CHIME;
+        let stiff = PowerValues {
+            supply: Supply {
+                source_r: 1e-3,
+                ..values.supply
+            },
+            ..values
+        };
+        let late = |values: PowerValues| {
+            let mut amp = PowerAmp::new(values, SR);
+            let out = sine(&mut amp, 5.0, 100.0, 0.3, 0.5);
+            peak(&out[out.len() - 9_600..])
+        };
+        let (sagging, firm) = (late(values), late(stiff));
+        assert!(sagging < 0.97 * firm, "sag {sagging}, stiff {firm}");
     }
 }
