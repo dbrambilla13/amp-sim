@@ -1,0 +1,441 @@
+//! Fit the amp to a reference (a NAM capture or a real amp): knobs, input level and circuit
+//! values that are not knobs, chosen so the amp's output is as close as possible to the
+//! reference's on the same input. See docs/CALIBRATION.md for the procedure.
+//!
+//! Closeness is measured on what the ear separates:
+//! - on a real DI: the third-octave spectrum (timbre), the envelope of three bands in 20 ms
+//!   frames (attack, compression, sustain) and the crest factor (peaks);
+//! - on the test signal of [`crate::probe`], when the reference has rendered it: small-signal
+//!   response, compression with level, harmonics, recovery after a loud burst.
+//!
+//! The search is a coordinate search: each round tries one step up and down on every free
+//! parameter (in parallel), keeps the best move, and halves the steps when none helps.
+
+use std::fmt::Write as _;
+
+use amp_core::{Amp, Archetype, Chain, Controls, Factor};
+
+use crate::probe::{self, Profile};
+
+const BLOCK: usize = 512;
+
+/// A parameter the fit can move: a knob, the input gain, or a circuit value.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Param {
+    Gain,
+    Bass,
+    Mid,
+    Treble,
+    Presence,
+    Master,
+    /// Input gain in dB: where the reference's input level sits against ours.
+    Input,
+    /// [`Chain::drive_db`]: how hard the power amp is driven.
+    Drive,
+    /// The power amp's negative feedback in dB.
+    Feedback,
+}
+
+impl Param {
+    pub const ALL: [Param; 9] = [
+        Param::Gain,
+        Param::Bass,
+        Param::Mid,
+        Param::Treble,
+        Param::Presence,
+        Param::Master,
+        Param::Input,
+        Param::Drive,
+        Param::Feedback,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Param::Gain => "gain",
+            Param::Bass => "bass",
+            Param::Mid => "mid",
+            Param::Treble => "treble",
+            Param::Presence => "presence",
+            Param::Master => "master",
+            Param::Input => "input",
+            Param::Drive => "drive",
+            Param::Feedback => "feedback",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Param> {
+        Param::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    fn range(self) -> (f64, f64) {
+        match self {
+            Param::Input => (-24.0, 24.0),
+            Param::Drive => (-40.0, 40.0),
+            Param::Feedback => (0.0, 24.0),
+            _ => (0.0, 10.0),
+        }
+    }
+
+    fn first_step(self) -> f64 {
+        match self {
+            Param::Drive | Param::Input => 3.0,
+            _ => 2.0,
+        }
+    }
+}
+
+/// Everything about a render that the fit does not move.
+#[derive(Debug, Clone, Copy)]
+pub struct Setup {
+    pub archetype: Archetype,
+    pub jumped: bool,
+    pub speaker_load: bool,
+    pub oversampling: Factor,
+}
+
+/// Current value of every parameter.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Values(pub Vec<(Param, f64)>);
+
+impl Values {
+    /// The archetype's own circuit values and noon knobs, the input at 0 dB.
+    pub fn defaults(archetype: Archetype) -> Self {
+        let chain = Chain::for_archetype(archetype);
+        Values(
+            Param::ALL
+                .into_iter()
+                .map(|p| {
+                    let v = match p {
+                        Param::Input => 0.0,
+                        Param::Drive => chain.drive_db,
+                        Param::Feedback => chain.power.feedback_db,
+                        _ => 5.0,
+                    };
+                    (p, v)
+                })
+                .collect(),
+        )
+    }
+
+    pub fn get(&self, param: Param) -> f64 {
+        self.0
+            .iter()
+            .find(|(p, _)| *p == param)
+            .map_or(0.0, |(_, v)| *v)
+    }
+
+    pub fn set(&mut self, param: Param, value: f64) {
+        let (lo, hi) = param.range();
+        if let Some(entry) = self.0.iter_mut().find(|(p, _)| *p == param) {
+            entry.1 = value.clamp(lo, hi);
+        }
+    }
+
+    /// The values as `amp-cli render` options (the circuit values as a comment: they need a
+    /// code change).
+    pub fn describe(&self, setup: &Setup) -> String {
+        let mut s = String::new();
+        for p in &self.0[..6] {
+            let _ = write!(s, "--{} {:.2} ", p.0.name(), p.1);
+        }
+        let _ = write!(s, "--input-gain-db {:.2}", self.get(Param::Input));
+        if setup.jumped {
+            s.push_str(" --jumped");
+        }
+        if !setup.speaker_load {
+            s.push_str(" --no-speaker-load");
+        }
+        let chain = Chain::for_archetype(setup.archetype);
+        let _ = write!(
+            s,
+            "   [drive_db {:.2} (now {:.2}), feedback_db {:.2} (now {:.2})]",
+            self.get(Param::Drive),
+            chain.drive_db,
+            self.get(Param::Feedback),
+            chain.power.feedback_db
+        );
+        s
+    }
+}
+
+/// Render `input` (at `rate`) through the amp set to `values`.
+pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f32> {
+    let mut amp = Amp::new(rate as f32);
+    amp.set_oversampling(setup.oversampling);
+    let mut chain = Chain::for_archetype(setup.archetype);
+    chain.drive_db = values.get(Param::Drive);
+    chain.power.feedback_db = values.get(Param::Feedback);
+    amp.set_tuning(setup.archetype, Some(chain));
+    let knob = |p| (values.get(p) / 10.0) as f32;
+    amp.set_controls(Controls {
+        archetype: setup.archetype,
+        gain: knob(Param::Gain),
+        bass: knob(Param::Bass),
+        mid: knob(Param::Mid),
+        treble: knob(Param::Treble),
+        presence: knob(Param::Presence),
+        master: knob(Param::Master),
+        input_db: values.get(Param::Input) as f32,
+        output_db: 0.0,
+        speaker_load: setup.speaker_load,
+        jumped: setup.jumped,
+    });
+    amp.reset();
+    let mut out = input.to_vec();
+    for block in out.chunks_mut(BLOCK) {
+        amp.process(block);
+    }
+    out
+}
+
+/// Third-octave band centres of the DI timbre comparison.
+const TIMBRE_BANDS: [f64; 12] = [
+    100.0, 160.0, 250.0, 400.0, 630.0, 1_000.0, 1_600.0, 2_500.0, 4_000.0, 6_300.0, 10_000.0,
+    16_000.0,
+];
+const ENVELOPE_BANDS: [(f64, f64); 3] = [(80.0, 400.0), (400.0, 2_000.0), (2_000.0, 8_000.0)];
+const FRAME_SECS: f64 = 0.02;
+
+/// What a DI render reveals: timbre, band envelopes in time, crest factor.
+pub struct Phrase {
+    timbre: Vec<f64>,
+    envelopes: Vec<Vec<f64>>,
+    crest: f64,
+}
+
+impl Phrase {
+    pub fn analyse(x: &[f32], rate: u32) -> Self {
+        let sr = rate as f64;
+        // Timbre: Welch power spectrum, bands relative to 800 Hz–2 kHz.
+        let n = 8192;
+        let window: Vec<f64> = (0..n)
+            .map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos())
+            .collect();
+        let mut planner = realfft::RealFftPlanner::<f64>::new();
+        let fft = planner.plan_fft_forward(n);
+        let mut power = vec![0.0; n / 2 + 1];
+        let (mut buf, mut spec) = (fft.make_input_vec(), fft.make_output_vec());
+        let mut start = 0;
+        while start + n <= x.len() {
+            for (i, b) in buf.iter_mut().enumerate() {
+                *b = x[start + i] as f64 * window[i];
+            }
+            fft.process(&mut buf, &mut spec)
+                .expect("sizes from the planner");
+            for (p, c) in power.iter_mut().zip(&spec) {
+                *p += c.norm_sqr();
+            }
+            start += n / 2;
+        }
+        let hz = sr / n as f64;
+        let band = |lo: f64, hi: f64| {
+            let sum: f64 = power[(lo / hz) as usize..((hi / hz) as usize).min(power.len())]
+                .iter()
+                .sum();
+            10.0 * (sum + 1e-30).log10()
+        };
+        let reference = band(800.0, 2_000.0);
+        let third = 2f64.powf(1.0 / 6.0);
+        let timbre = TIMBRE_BANDS
+            .iter()
+            .map(|&c| band(c / third, (c * third).min(sr / 2.0)) - reference)
+            .collect();
+
+        // Envelopes: each band cut out in the frequency domain, then RMS per frame.
+        let len = x.len().next_power_of_two();
+        let fft = planner.plan_fft_forward(len);
+        let ifft = planner.plan_fft_inverse(len);
+        let mut whole = vec![0.0; len];
+        for (a, &b) in whole.iter_mut().zip(x) {
+            *a = b as f64;
+        }
+        let mut spectrum = fft.make_output_vec();
+        fft.process(&mut whole, &mut spectrum)
+            .expect("sizes from the planner");
+        let frame = (FRAME_SECS * sr) as usize;
+        let frames = x.len() / frame;
+        let bin_hz = sr / len as f64;
+        let envelopes = ENVELOPE_BANDS
+            .iter()
+            .map(|&(lo, hi)| {
+                let mut s: Vec<_> = spectrum
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &c)| {
+                        let f = k as f64 * bin_hz;
+                        if f >= lo && f < hi { c } else { c * 0.0 }
+                    })
+                    .collect();
+                let mut y = ifft.make_output_vec();
+                ifft.process(&mut s, &mut y)
+                    .expect("sizes from the planner");
+                (0..frames)
+                    .map(|i| {
+                        let e: f64 = y[i * frame..(i + 1) * frame].iter().map(|v| v * v).sum();
+                        10.0 * (e / frame as f64 + 1e-30).log10()
+                    })
+                    .collect()
+            })
+            .collect();
+
+        let peak = x.iter().fold(0.0f64, |m, &v| m.max((v as f64).abs()));
+        let rms =
+            (x.iter().map(|&v| (v as f64).powi(2)).sum::<f64>() / x.len().max(1) as f64).sqrt();
+        Self {
+            timbre,
+            envelopes,
+            crest: 20.0 * (peak / rms.max(1e-30)).log10(),
+        }
+    }
+
+    /// (timbre, envelope, crest) distances in dB from `reference`.
+    pub fn distance(&self, reference: &Phrase) -> (f64, f64, f64) {
+        let timbre = self
+            .timbre
+            .iter()
+            .zip(&reference.timbre)
+            .map(|(a, b)| (a - b).abs())
+            .sum::<f64>()
+            / self.timbre.len() as f64;
+        let mut envelope = 0.0;
+        for (ours, theirs) in self.envelopes.iter().zip(&reference.envelopes) {
+            let frames = ours.len().min(theirs.len());
+            let loudest = theirs[..frames].iter().copied().fold(f64::MIN, f64::max);
+            // Only where the reference plays; level offset per band removed (median).
+            let active: Vec<usize> = (0..frames)
+                .filter(|&i| theirs[i] > loudest - 35.0)
+                .collect();
+            let mut diffs: Vec<f64> = active.iter().map(|&i| ours[i] - theirs[i]).collect();
+            diffs.sort_by(f64::total_cmp);
+            let offset = diffs.get(diffs.len() / 2).copied().unwrap_or(0.0);
+            envelope +=
+                diffs.iter().map(|d| (d - offset).abs()).sum::<f64>() / diffs.len().max(1) as f64;
+        }
+        envelope /= self.envelopes.len() as f64;
+        (timbre, envelope, (self.crest - reference.crest).abs())
+    }
+}
+
+/// The references and the inputs that produced them.
+pub struct Target {
+    /// DI (at its rate) and the reference's output for it.
+    pub phrase: Option<(Vec<f32>, u32, Phrase)>,
+    /// The reference's profile on [`probe::signal`].
+    pub probe: Option<Profile>,
+}
+
+/// One evaluation: its score and the parts, for printing.
+#[derive(Debug, Clone, Copy)]
+pub struct Score {
+    pub total: f64,
+    pub timbre: f64,
+    pub envelope: f64,
+    pub crest: f64,
+    pub probe: f64,
+}
+
+impl Score {
+    pub fn describe(&self) -> String {
+        format!(
+            "score {:.3} (timbre {:.2}, envelope {:.2}, crest {:.2}, test signal {:.2})",
+            self.total, self.timbre, self.envelope, self.crest, self.probe
+        )
+    }
+}
+
+pub fn score(setup: &Setup, values: &Values, target: &Target) -> anyhow::Result<Score> {
+    let (mut timbre, mut envelope, mut crest, mut probe_d) = (0.0, 0.0, 0.0, 0.0);
+    if let Some((di, rate, reference)) = &target.phrase {
+        let out = render(setup, values, di, *rate);
+        (timbre, envelope, crest) = Phrase::analyse(&out, *rate).distance(reference);
+    }
+    if let Some(reference) = &target.probe {
+        let out = render(setup, values, &probe::signal(), probe::RATE);
+        probe_d = Profile::analyse(&out)?.distance(reference).total();
+    }
+    Ok(Score {
+        total: timbre + 0.5 * envelope + 0.1 * crest + probe_d,
+        timbre,
+        envelope,
+        crest,
+        probe: probe_d,
+    })
+}
+
+/// Coordinate search from `start`, moving only `free`. Prints its progress; returns the best.
+pub fn search(
+    setup: &Setup,
+    target: &Target,
+    start: Values,
+    free: &[Param],
+) -> anyhow::Result<(Values, Score)> {
+    let mut best = start;
+    let mut best_score = score(setup, &best, target)?;
+    eprintln!(
+        "start: {}\n  {}",
+        best.describe(setup),
+        best_score.describe()
+    );
+    let mut steps: Vec<f64> = free.iter().map(|p| p.first_step()).collect();
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    for round in 0..60 {
+        let candidates: Vec<(usize, Values)> = free
+            .iter()
+            .enumerate()
+            .flat_map(|(i, &p)| {
+                [-1.0, 1.0].into_iter().filter_map({
+                    let best = &best;
+                    let steps = &steps;
+                    move |dir| {
+                        let mut v = best.clone();
+                        v.set(p, best.get(p) + dir * steps[i]);
+                        (v.get(p) != best.get(p)).then_some((i, v))
+                    }
+                })
+            })
+            .collect();
+        let mut scores = Vec::with_capacity(candidates.len());
+        for chunk in candidates.chunks(threads) {
+            let results: Vec<anyhow::Result<Score>> = std::thread::scope(|s| {
+                let handles: Vec<_> = chunk
+                    .iter()
+                    .map(|(_, v)| s.spawn(move || score(setup, v, target)))
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().expect("fit thread panicked"))
+                    .collect()
+            });
+            for r in results {
+                scores.push(r?);
+            }
+        }
+        let winner = scores
+            .iter()
+            .enumerate()
+            .min_by(|a, b| a.1.total.total_cmp(&b.1.total));
+        match winner {
+            Some((k, s)) if s.total < best_score.total - 1e-3 => {
+                let (i, values) = &candidates[k];
+                eprintln!(
+                    "round {round}: {} -> {:.2}  {}",
+                    free[*i].name(),
+                    values.get(free[*i]),
+                    s.describe()
+                );
+                best = values.clone();
+                best_score = *s;
+            }
+            _ => {
+                if steps.iter().all(|&s| s <= 0.25) {
+                    break;
+                }
+                for s in &mut steps {
+                    *s = (*s / 2.0).max(0.25);
+                }
+                eprintln!("round {round}: steps halved");
+            }
+        }
+    }
+    Ok((best, best_score))
+}

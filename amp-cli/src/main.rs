@@ -3,8 +3,13 @@
 //! cabinet IR, for listening only.
 //!
 //! `synth`: a synthetic guitar DI (single coil or humbucker) for repeatable tests.
+//!
+//! `probe`, `compare`, `fit`: calibration against a reference amp or NAM capture (see
+//! docs/CALIBRATION.md).
 
 mod cab;
+mod fit;
+mod probe;
 mod synth;
 
 use std::path::{Path, PathBuf};
@@ -28,6 +33,52 @@ enum Command {
     Render(Args),
     /// Write a synthetic guitar DI phrase (volts at the amp input: 1.0 = 1 V).
     Synth(SynthArgs),
+    /// Write the calibration test signal (sweep, level steps, burst) at 48 kHz.
+    Probe {
+        /// Output WAV.
+        output: PathBuf,
+    },
+    /// Compare two renders of the test signal: a reference's and the amp's.
+    Compare {
+        /// The reference's render of `probe`'s signal.
+        reference: PathBuf,
+        /// The amp's render of the same signal.
+        ours: PathBuf,
+    },
+    /// Fit knobs, input level and circuit values to a reference.
+    Fit(FitArgs),
+}
+
+#[derive(clap::Args)]
+struct FitArgs {
+    #[arg(long, value_enum)]
+    archetype: Style,
+    /// A DI recording...
+    #[arg(long, requires = "reference")]
+    di: Option<PathBuf>,
+    /// ...and the reference's output for it.
+    #[arg(long, requires = "di")]
+    reference: Option<PathBuf>,
+    /// Use only this many seconds of the DI (shorter is faster).
+    #[arg(long, default_value_t = 15.0)]
+    seconds: f64,
+    /// The reference's render of `probe`'s signal.
+    #[arg(long)]
+    probe_reference: Option<PathBuf>,
+    /// Parameters to move, comma-separated: gain, bass, mid, treble, presence, master, input,
+    /// drive, feedback.
+    #[arg(long, default_value = "gain,bass,mid,treble,presence,master,input")]
+    free: String,
+    /// Starting values, e.g. `--start gain=8 --start input=-1.6`. Others start at noon (knobs),
+    /// 0 dB (input) or the archetype's own values.
+    #[arg(long)]
+    start: Vec<String>,
+    #[arg(long)]
+    jumped: bool,
+    #[arg(long)]
+    no_speaker_load: bool,
+    #[arg(long, default_value_t = 4, value_parser = parse_factor)]
+    oversampling: usize,
 }
 
 #[derive(clap::Args)]
@@ -184,7 +235,93 @@ fn main() -> Result<()> {
             );
             Ok(())
         }
+        Command::Probe { output } => {
+            write_pcm24(&output, &probe::signal(), probe::RATE)?;
+            eprintln!(
+                "{}: render it through the reference at 48 kHz, unchanged",
+                output.display()
+            );
+            Ok(())
+        }
+        Command::Compare { reference, ours } => {
+            let profile = |path: &Path| -> Result<probe::Profile> {
+                let (x, rate) = read_mono(path)?;
+                if rate != probe::RATE {
+                    bail!(
+                        "{} is at {rate} Hz: the test signal is at 48 kHz",
+                        path.display()
+                    );
+                }
+                probe::Profile::analyse(&x)
+            };
+            print!("{}", probe::report(&profile(&reference)?, &profile(&ours)?));
+            Ok(())
+        }
+        Command::Fit(args) => run_fit(args),
     }
+}
+
+fn run_fit(args: FitArgs) -> Result<()> {
+    let setup = fit::Setup {
+        archetype: args.archetype.into(),
+        jumped: args.jumped,
+        speaker_load: !args.no_speaker_load,
+        oversampling: Factor::from_ratio(args.oversampling).expect("validated by clap"),
+    };
+    let phrase = match (&args.di, &args.reference) {
+        (Some(di), Some(reference)) => {
+            let (di, rate) = read_mono(di)?;
+            let (theirs, their_rate) = read_mono(reference)?;
+            let take = |x: Vec<f32>, r: u32| {
+                let n = ((args.seconds * r as f64) as usize).min(x.len());
+                x[..n].to_vec()
+            };
+            let reference = fit::Phrase::analyse(&take(theirs, their_rate), their_rate);
+            Some((take(di, rate), rate, reference))
+        }
+        _ => None,
+    };
+    let probe = match &args.probe_reference {
+        Some(path) => {
+            let (x, rate) = read_mono(path)?;
+            if rate != probe::RATE {
+                bail!(
+                    "{} is at {rate} Hz: the test signal is at 48 kHz",
+                    path.display()
+                );
+            }
+            Some(probe::Profile::analyse(&x)?)
+        }
+        None => None,
+    };
+    if phrase.is_none() && probe.is_none() {
+        bail!("give --di and --reference, or --probe-reference, or both");
+    }
+    let free = args
+        .free
+        .split(',')
+        .map(|n| fit::Param::parse(n.trim()).with_context(|| format!("unknown parameter {n}")))
+        .collect::<Result<Vec<_>>>()?;
+    let mut start = fit::Values::defaults(setup.archetype);
+    for entry in &args.start {
+        let (name, value) = entry.split_once('=').context("--start takes name=value")?;
+        let param = fit::Param::parse(name).with_context(|| format!("unknown parameter {name}"))?;
+        start.set(
+            param,
+            value
+                .parse()
+                .with_context(|| format!("not a number: {value}"))?,
+        );
+    }
+    let target = fit::Target { phrase, probe };
+    let (best, score) = fit::search(&setup, &target, start, &free)?;
+    println!(
+        "best: {}
+  {}",
+        best.describe(&setup),
+        score.describe()
+    );
+    Ok(())
 }
 
 fn render(args: Args) -> Result<()> {
@@ -288,4 +425,28 @@ fn write_mono(path: &Path, samples: &[f32], sample_rate: u32) -> Result<()> {
     }
     writer.finalize()?;
     Ok(())
+}
+
+/// A plain 24-bit PCM WAV (format tag 1). hound writes 24 bits as WAVE_FORMAT_EXTENSIBLE, which
+/// some readers (NAM's own tools among them) refuse; the test signal must load everywhere.
+fn write_pcm24(path: &Path, samples: &[f32], sample_rate: u32) -> Result<()> {
+    let data_len = samples.len() as u32 * 3;
+    let mut bytes = Vec::with_capacity(44 + data_len as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    bytes.extend_from_slice(&1u16.to_le_bytes()); // mono
+    bytes.extend_from_slice(&sample_rate.to_le_bytes());
+    bytes.extend_from_slice(&(sample_rate * 3).to_le_bytes());
+    bytes.extend_from_slice(&3u16.to_le_bytes());
+    bytes.extend_from_slice(&24u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_len.to_le_bytes());
+    for &s in samples {
+        let v = (s.clamp(-1.0, 1.0) as f64 * 8_388_607.0).round() as i32;
+        bytes.extend_from_slice(&v.to_le_bytes()[..3]);
+    }
+    std::fs::write(path, bytes).with_context(|| format!("cannot write {}", path.display()))
 }
