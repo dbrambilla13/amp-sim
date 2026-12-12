@@ -72,6 +72,8 @@ impl Pentode {
     /// Plate current and its derivatives with respect to Vg1k and Vpk, for screen voltage `vg2k`.
     #[inline]
     pub fn plate(&self, vgk: f64, vpk: f64, vg2k: f64) -> (f64, f64, f64) {
+        // Below 0 V the plate draws nothing and the current is flat in Vpk.
+        let flat = vpk <= 0.0;
         let vpk = vpk.max(0.0);
         let vg2k = vg2k.max(1.0);
         let z = self.kp * (1.0 / self.mu + vgk / vg2k);
@@ -82,7 +84,11 @@ impl Pentode {
         let knee = 2.0 * (vpk / self.kvb).atan();
         let base = e1.powf(self.ex) / self.kg1;
         let dip_dvg = self.ex * base / e1 * sigmoid(z) * knee;
-        let dip_dvp = base * 2.0 / self.kvb / (1.0 + (vpk / self.kvb).powi(2));
+        let dip_dvp = if flat {
+            0.0
+        } else {
+            base * 2.0 / self.kvb / (1.0 + (vpk / self.kvb).powi(2))
+        };
         (base * knee, dip_dvg, dip_dvp)
     }
 
@@ -134,13 +140,16 @@ pub struct Supply {
     pub reservoir_c: f64,
 }
 
-/// Equivalent circuit of a generic 8 Ω guitar loudspeaker: voice coil `re` + `le` in series
-/// with the cone's resonance, `rm` ∥ `lm` ∥ `cm`. Resonance at 100 Hz with a peak of about
-/// 40 Ω, then the impedance rises with the voice coil's inductance.
+/// Equivalent circuit of a generic 8 Ω guitar loudspeaker: voice coil `re` + (`le` ∥ `r2`) in
+/// series with the cone's resonance, `rm` ∥ `lm` ∥ `cm`. Resonance at 100 Hz with a peak of
+/// about 40 Ω, then the impedance rises with the voice coil's inductance. `r2` stands for the
+/// coil's eddy-current losses: the impedance levels off in the top octaves instead of growing
+/// without bound, which also keeps the output solvable when the pentodes switch hard.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Speaker {
     re: f64,
     le: f64,
+    r2: f64,
     rm: f64,
     lm: f64,
     cm: f64,
@@ -150,6 +159,7 @@ const SPEAKER_NOMINAL: f64 = 8.0;
 const SPEAKER: Speaker = Speaker {
     re: 6.5,
     le: 0.6e-3,
+    r2: 30.0,
     rm: 35.0,
     // Q = 3 at 100 Hz: lm = rm / (Q ω0), cm = 1 / (ω0² lm).
     lm: 35.0 / (3.0 * TAU * 100.0),
@@ -164,7 +174,13 @@ impl Speaker {
         // Motional branch: 1 / (1/rm + 1/(jω lm) + jω cm).
         let (yr, yi) = (1.0 / self.rm, w * self.cm - 1.0 / (w * self.lm));
         let d = yr * yr + yi * yi;
-        let (zr, zi) = (self.re + yr / d, w * self.le - yi / d);
+        // Voice coil: jω le r2 / (r2 + jω le).
+        let (xl, r2) = (w * self.le, self.r2);
+        let e = r2 * r2 + xl * xl;
+        let (zr, zi) = (
+            self.re + xl * xl * r2 / e + yr / d,
+            xl * r2 * r2 / e - yi / d,
+        );
         (zr * zr + zi * zi).sqrt()
     }
 }
@@ -173,6 +189,8 @@ impl Speaker {
 #[derive(Debug, Clone, Copy, Default)]
 struct SpeakerLoad {
     g_le: f64,
+    /// Voice coil conductance this sample: inductance plus loss resistor.
+    g_e: f64,
     g_lm: f64,
     g_cm: f64,
     g_m: f64,
@@ -192,12 +210,14 @@ impl SpeakerLoad {
         let g_lm = dt / (2.0 * s.lm * scale);
         let g_cm = 2.0 * s.cm / scale / dt;
         let g_m = 1.0 / (s.rm * scale) + g_lm + g_cm;
+        let g_e = g_le + 1.0 / (s.r2 * scale);
         Self {
             g_le,
+            g_e,
             g_lm,
             g_cm,
             g_m,
-            z_total: s.re * scale + 1.0 / g_le + 1.0 / g_m,
+            z_total: s.re * scale + 1.0 / g_e + 1.0 / g_m,
             ..Self::default()
         }
     }
@@ -219,7 +239,7 @@ impl SpeakerLoad {
     fn linear(&self) -> (f64, f64) {
         let (j_le, j_m) = self.history();
         let g = 1.0 / self.z_total;
-        (g, -(j_le / self.g_le + j_m / self.g_m) * g)
+        (g, -(j_le / self.g_e + j_m / self.g_m) * g)
     }
 
     /// Advance the state once this sample's voltage `x` is known.
@@ -228,11 +248,11 @@ impl SpeakerLoad {
         let (g, j) = self.linear();
         let (j_le, j_m) = self.history();
         let i = g * x - j;
-        let v_le = (i - j_le) / self.g_le;
+        let v_le = (i - j_le) / self.g_e;
         let v_m = (i - j_m) / self.g_m;
         self.i_lm = self.g_lm * v_m + (self.i_lm + self.g_lm * self.v_m);
         self.i_cm = self.g_cm * v_m - (self.i_cm + self.g_cm * self.v_m);
-        self.i_le = i;
+        self.i_le = self.g_le * v_le + j_le;
         self.v_le = v_le;
         self.v_m = v_m;
     }
@@ -511,20 +531,39 @@ impl PowerAmp {
 
     /// Solve the half-primary voltage for grid voltages `g` and cathode `k`, from `guess`, into
     /// a load drawing `current = load.0 · voltage − load.1`.
+    ///
+    /// The residual rises strictly with the output (slope ≥ 1: one plate falls as the other
+    /// rises), so the root is unique and lies between the bounds set by each side's largest
+    /// current. Newton steps that leave the bracket are replaced by bisection: it always
+    /// converges, in a bounded number of steps.
     #[inline]
     fn solve_output(&self, g: [f64; 2], k: f64, guess: f64, load: (f64, f64)) -> f64 {
         let v = &self.v;
         let rh = v.tubes_per_side / load.0;
         let offset = load.1 / load.0;
-        let mut x = guess;
-        for _ in 0..NEWTON_ITER {
-            let (ia, _, dia) = v.tube.plate(g[0] - k, self.b_plus - x - k, self.screen - k);
-            let (ib, _, dib) = v.tube.plate(g[1] - k, self.b_plus + x - k, self.screen - k);
+        let screen = self.screen - k;
+        // Largest plate current of each side: its plate far above the knee.
+        let max_a = v.tube.plate(g[0] - k, 1e6, screen).0;
+        let max_b = v.tube.plate(g[1] - k, 1e6, screen).0;
+        let (mut lo, mut hi) = (offset - rh * max_b - 1e-9, offset + rh * max_a + 1e-9);
+        let mut x = guess.clamp(lo, hi);
+        for _ in 0..NEWTON_ITER + 40 {
+            let (ia, _, dia) = v.tube.plate(g[0] - k, self.b_plus - x - k, screen);
+            let (ib, _, dib) = v.tube.plate(g[1] - k, self.b_plus + x - k, screen);
             let f = x - offset - rh * (ia - ib);
+            if f > 0.0 {
+                hi = x;
+            } else {
+                lo = x;
+            }
             let df = 1.0 + rh * (dia + dib);
-            let step = (f / df).clamp(-50.0, 50.0);
-            x -= step;
-            if step.abs() < TOL {
+            let mut next = x - f / df;
+            if !(next > lo && next < hi) {
+                next = 0.5 * (lo + hi);
+            }
+            let step = next - x;
+            x = next;
+            if step.abs() < TOL || hi - lo < TOL {
                 break;
             }
         }
@@ -549,7 +588,7 @@ impl PowerAmp {
     /// Grids, coupling capacitors and output for a phase inverter output `a`, from the current
     /// state. Pure: returns (grids, capacitor voltages, half-primary voltage).
     #[inline]
-    fn forward(&self, a: f64) -> ([f64; 2], [f64; 2], f64) {
+    fn forward(&self, a: f64, guess: f64) -> ([f64; 2], [f64; 2], f64) {
         let v = &self.v;
         let r = v.source_r + self.dt / v.coupling_c;
         let k = self.cathode;
@@ -582,7 +621,7 @@ impl PowerAmp {
             cap[side] = self.cap[side] + self.dt * ic / v.coupling_c;
             grid[side] = g;
         }
-        let half = self.solve_output(grid, k, self.half, (self.load_g, self.load_j));
+        let half = self.solve_output(grid, k, guess, (self.load_g, self.load_j));
         (grid, cap, half)
     }
 
@@ -609,7 +648,7 @@ impl PowerAmp {
         // Solve h = H(input(h)) with the secant method: no delay in the feedback loop.
         let eval = |h: f64| {
             let (a, cut_low) = self.phase_inverter(input(h), presence);
-            (self.forward(a), cut_low)
+            (self.forward(a, h), cut_low)
         };
         // Start from the output extrapolated from the last two samples, and take the first step
         // with the loop's slope from the last sample: two evaluations usually settle it.
@@ -657,6 +696,11 @@ impl PowerAmp {
             self.speaker.update(half);
         }
         self.fb_low += c * (half - self.fb_low);
+        if !(half.is_finite() && self.b_plus.is_finite() && self.cathode.is_finite()) {
+            // Never expected, but a stuck NaN would silence the plugin until reloaded.
+            self.reset();
+            return 0.0;
+        }
         half
     }
 }

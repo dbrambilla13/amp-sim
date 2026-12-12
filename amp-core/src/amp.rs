@@ -81,10 +81,12 @@ impl Amp {
         amp
     }
 
-    /// Call outside the audio thread: later stages size their buffers here.
+    /// Call outside the audio thread: later stages size their buffers here. Picks the
+    /// oversampling for the rate ([`Factor::for_rate`]); [`Amp::set_oversampling`] overrides it.
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         assert!(sample_rate > 0.0, "sample rate must be positive");
         self.sample_rate = sample_rate;
+        self.oversampler.set_factor(Factor::for_rate(sample_rate));
         self.output_gain.set_time(SMOOTHING_MS, sample_rate);
         self.configure_internal_rate();
         self.reset();
@@ -308,6 +310,60 @@ mod tests {
         let amp = Amp::new(48_000.0);
         assert_eq!(amp.oversampling(), Factor::X4);
         assert_eq!(amp.internal_rate(), 192_000.0);
+    }
+
+    #[test]
+    fn oversampling_follows_the_host_rate() {
+        for (rate, factor) in [
+            (44_100.0, Factor::X4),
+            (96_000.0, Factor::X2),
+            (192_000.0, Factor::X1),
+        ] {
+            let mut amp = Amp::new(48_000.0);
+            amp.set_sample_rate(rate);
+            assert_eq!(amp.oversampling(), factor);
+        }
+    }
+
+    /// Hard chords struck every 0.3 s, everything at 10, into the loudspeaker: the output must
+    /// stay finite and bounded in every archetype (a diverging solver would blow up or go
+    /// silent in a live set).
+    #[test]
+    fn survives_hard_attacks_flat_out() {
+        let sr = 48_000.0;
+        let freqs = [82.4f32, 110.0, 146.8, 196.0, 246.9, 329.6];
+        for archetype in [
+            Archetype::AmericanClean,
+            Archetype::BritishChime,
+            Archetype::BritishCrunch,
+        ] {
+            let mut amp = Amp::new(sr);
+            amp.set_controls(Controls {
+                archetype,
+                gain: 1.0,
+                bass: 1.0,
+                mid: 1.0,
+                treble: 1.0,
+                presence: 1.0,
+                master: 1.0,
+                ..Controls::default()
+            });
+            amp.reset();
+            let mut x: Vec<f32> = (0..(sr * 2.0) as usize)
+                .map(|i| {
+                    let t = i as f32 / sr;
+                    let env = (-(t % 0.3) * 6.0).exp();
+                    0.4 * env * freqs.iter().map(|f| (TAU * f * t).sin()).sum::<f32>()
+                })
+                .collect();
+            for block in x.chunks_mut(64) {
+                amp.process(block);
+            }
+            let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            assert!(x.iter().all(|v| v.is_finite()), "{archetype:?}");
+            assert!(peak < 2.0, "{archetype:?}: peak {peak}");
+            assert!(rms(&x[x.len() / 2..]) > 0.05, "{archetype:?}: went quiet");
+        }
     }
 
     #[test]
