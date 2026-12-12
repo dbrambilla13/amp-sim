@@ -53,14 +53,16 @@ impl Chain {
         level_db: 14.8,
     };
 
-    /// Reference: 1959 Super Lead, high-treble input. The first cathode is bypassed by only
-    /// 0.68 µF (bass stays tight before the drive), the second is not bypassed (820 Ω), and a
-    /// cathode follower drives the tone stack.
+    /// Reference: 1959 Super Lead, high-treble input (July 1970 drawing). The first cathode is
+    /// bypassed by only 0.68 µF (bass stays tight before the drive), the second has 820 Ω with
+    /// 0.68 µF as well, and a cathode follower drives the tone stack. The gain stages sit on
+    /// 282 V, after the 10k dropper.
     pub const BRITISH_CRUNCH: Self = Self {
         v1: StageValues {
             rk: 2.7e3,
             ck: 0.68e-6,
             cin: INPUT_CIN,
+            b_plus: 282.0,
             ..StageValues::ECC83_PREAMP
         },
         // The stage keeps its own 22 nF and 1M: grid current charges that capacitor and it
@@ -69,7 +71,8 @@ impl Chain {
         // seconds and cut the sound out after hard notes.)
         v2: StageValues {
             rk: 820.0,
-            ck: 0.0,
+            ck: 0.68e-6,
+            b_plus: 282.0,
             ..StageValues::ECC83_PREAMP
         },
         v3: None,

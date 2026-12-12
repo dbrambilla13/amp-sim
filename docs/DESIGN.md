@@ -217,24 +217,31 @@ A ±80 V la cima sale di 61 V e il fondo scende di 79 V.
 
 | | American Clean | British Crunch | British Chime | British Lead |
 | --- | --- | --- | --- | --- |
-| Primo triodo | 100k, 1,5k ∥ 25 µF | 100k, 2,7k ∥ 0,68 µF | 220k, 1,5k ∥ 25 µF | 220k, 2,7k ∥ 0,68 µF |
+| Primo triodo | 100k, 1,5k ∥ 25 µF | 100k, 2,7k ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 220k, 2,7k ∥ 0,68 µF |
 | Poi | tone stack, Gain | Gain | Gain | Gain (mixer prima del pot) |
-| Secondo triodo | 100k, 1,5k ∥ 25 µF | 100k, 820 Ω senza bypass | 220k, 1,5k ∥ 25 µF | 100k, 10k senza bypass (cold clipper) |
+| Secondo triodo | 100k, 1,5k ∥ 25 µF | 100k, 820 Ω ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 100k, 10k senza bypass (cold clipper) |
 | Terzo triodo | — | — | — | 100k, 820 Ω senza bypass, fuga 470k |
 | Poi | — | cathode follower, tone stack | cathode follower (150k in serie), tone stack | cathode follower, tone stack |
 
 Il primo stadio prende la chitarra senza condensatore di accoppiamento.
 
-- **Crunch**: i 0,68 µF sul primo catodo alzano il guadagno solo sopra i bassi,
-  quindi i bassi restano asciutti prima della saturazione. Il secondo stadio senza
-  bypass ha meno guadagno ma più margine.
+- **Crunch**: i 0,68 µF sui due catodi alzano il guadagno solo sopra i bassi,
+  quindi i bassi restano asciutti prima della saturazione. Valori del disegno Unicord
+  del luglio 1970 (ricostruito in LiveWDF): il secondo catodo è 820 Ω ∥ 0,68 µF (prima
+  era senza bypass), e gli stadi di guadagno stanno a 282 V dopo la resistenza da 10k
+  (prima 250 V, il valore comune agli altri archetipi). Confrontato con un profilo NAM
+  di un 1959 vero (catturato solo l'ampli, non distribuito con il progetto): con il
+  bypass le armoniche tra 2 e 11 kHz salgono di 1–3 dB, verso quelle del profilo.
 - **Crunch, il Gain**: non è un partitore ideale ma la rete del 1959 sul canale high
-  treble (`amp-core/src/volume.rs`): accoppiamento da 22 nF, pot da 1M logaritmico con il
+  treble (`amp-core/src/volume.rs`): accoppiamento da 2,2 nF (il 22 nF è del canale
+  normal; fino a questa versione usavamo 22 nF per errore), pot da 1M logaritmico con il
   condensatore bright da 5 nF sulla parte alta, mixer 470k ∥ 470 pF verso il secondo
   triodo, caricato dal mixer dell'altro canale (volume a zero). Sotto il massimo il bright
-  scavalca il pot sopra i bassi: a ore 12 passano medi e acuti a −9,5 dB e i 120 Hz a
-  −18 dB, dove il partitore ideale dava −20 dB a tutte le frequenze. Al massimo è piatta a
-  −7 dB. È la "croccantezza" del Plexi: i bassi restano fuori dalla saturazione del
+  scavalca il pot sopra i bassi: a ore 12 passano gli acuti a −10 dB, 1 kHz a −11,7 dB e
+  i 120 Hz a −25,7 dB, dove il partitore ideale dava −20 dB a tutte le frequenze. Al
+  massimo 1–3 kHz passano a −7,5 dB e il Mi basso (82 Hz) a −12,7 dB: il 2,2 nF toglie
+  bassi anche a volume pieno. Rispetto al profilo NAM il 22 nF lasciava 3–4 dB di troppo
+  tra 160 e 400 Hz. È la "croccantezza" del Plexi: i bassi restano fuori dalla saturazione del
   secondo stadio. Introdotta perché all'ascolto il Crunch risultava gommoso.
   Il secondo stadio tiene il suo 22 nF con fuga da 1M: la corrente di griglia carica quel
   condensatore e il bias torna a posto in qualche decina di millisecondi, come nel 1959
