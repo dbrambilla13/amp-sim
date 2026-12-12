@@ -8,6 +8,10 @@
 #   bash install.sh             # plugin, app and IRs
 #   bash install.sh --no-app    # also --no-vst3, --no-irs
 #
+# Or straight from GitHub, without downloading this file first (once gh is signed in):
+#
+#   bash <(gh api -H 'Accept: application/vnd.github.raw' repos/dbrambilla13/amp-sim/contents/packaging/macos/install.sh)
+#
 # Build artifacts are kept 30 days: if the last push to main is older, re-run the
 # "macOS VST3" workflow on GitHub (Actions › macOS VST3 › Run workflow) first.
 set -euo pipefail
@@ -23,7 +27,7 @@ for arg in "$@"; do
     --no-vst3) want_vst3=0 ;;
     --no-app) want_app=0 ;;
     --no-irs) want_irs=0 ;;
-    -h | --help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h | --help) echo "Opzioni: --no-vst3, --no-app, --no-irs"; exit 0 ;;
     *) echo "Opzione sconosciuta: $arg (vedi --help)" >&2; exit 2 ;;
   esac
 done
@@ -59,6 +63,15 @@ if [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; then
   echo "Build $run_id: https://github.com/$REPO/actions/runs/$run_id"
 fi
 
+# Let macOS run a bundle: drop the quarantine flag and, if the build's ad-hoc signature does
+# not verify here, sign it again on this Mac (Apple Silicon refuses unsigned code).
+authorize() {
+  xattr -dr com.apple.quarantine "$1" 2>/dev/null || true
+  if ! codesign --verify --deep "$1" 2>/dev/null; then
+    codesign --force --deep --sign - "$1" || fail "Non riesco a firmare $1."
+  fi
+}
+
 # Download one artifact of the run and unpack the zip inside it into $work/<name>.
 fetch() {
   local name="$1"
@@ -74,7 +87,7 @@ if [ "$want_vst3" = 1 ]; then
   mkdir -p "$VST3_DIR"
   rm -rf "$VST3_DIR/Amp Sim.vst3"
   ditto "$work/Amp-Sim-VST3-macOS/Amp Sim.vst3" "$VST3_DIR/Amp Sim.vst3"
-  xattr -dr com.apple.quarantine "$VST3_DIR/Amp Sim.vst3" 2>/dev/null || true
+  authorize "$VST3_DIR/Amp Sim.vst3"
   echo "→ $VST3_DIR/Amp Sim.vst3 (in Reaper: Settings › Plug-ins › VST › Re-scan)"
 fi
 
@@ -86,7 +99,7 @@ if [ "$want_app" = 1 ]; then
   pkill -x amp-sim-app 2>/dev/null || true
   rm -rf "$apps/Amp Sim.app"
   ditto "$work/Amp-Sim-App-macOS/Amp Sim.app" "$apps/Amp Sim.app"
-  xattr -dr com.apple.quarantine "$apps/Amp Sim.app" 2>/dev/null || true
+  authorize "$apps/Amp Sim.app"
   echo "→ $apps/Amp Sim.app"
 fi
 
