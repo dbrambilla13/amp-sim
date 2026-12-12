@@ -291,7 +291,7 @@ il Master (pot audio più ripido del Gain: circa −30 dB a ore 12).
 
   | | American Clean | British Crunch | British Chime |
   | --- | --- | --- | --- |
-  | Induttanza primaria (placca–placca) | 25 H | 20 H | 40 H |
+  | Induttanza primaria (placca–placca) | 25 H | 35 H | 40 H |
   | Saturazione a piena escursione sotto | 30 Hz | 45 Hz | 55 Hz |
 
   I valori sono tipici, non misurati. Sul Chime, senza controreazione, l'angolo
