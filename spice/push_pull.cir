@@ -1,0 +1,24 @@
+* Push-pull output stage of amp-core/src/power.rs (PowerValues::BRITISH_CRUNCH), static:
+* two EL34s per side, grids at the idle bias +/- a, plates on an ideal centre-tapped
+* transformer reflecting Raa/4 = 425 ohm per half. Koren pentode model, screen at 460 V.
+* Run: ngspice -b spice/push_pull.cir
+.param mu=11 ex=1.35 kg1=650 kp=60 kvb=24
+.param bias=-43.67556074793487 bp=470 vs=460
+
+.func sp(x) {ln(1+exp(x))}
+.func e1(vg) {vs/kp*sp(kp*(1/mu+vg/vs))}
+.func ip(vg,vp) {pwr(max(e1(vg),0),ex)/kg1*2*atan(max(vp,0)/kvb)}
+
+va a 0 dc 1
+* h is the half-primary voltage: plate A at bp - v(h), plate B at bp + v(h).
+bh 0 h i = 2*(ip(bias+v(a), bp-v(h)) - ip(bias-v(a), bp+v(h)))
+rh h 0 425
+
+.control
+foreach a 1 10 30 60
+  alter va dc = $a
+  op
+  print v(h)
+end
+.endc
+.end
