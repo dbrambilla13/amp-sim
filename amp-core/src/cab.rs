@@ -1,0 +1,350 @@
+//! The loudspeaker cabinet: convolution with a measured impulse response (IR).
+//!
+//! [`Cabinet`] adds no latency. The first [`PART`] taps of the IR run as a direct FIR; the rest
+//! is split into partitions of [`PART`] taps, each convolved in the frequency domain
+//! (uniformly partitioned overlap-save) one block late, which is exactly when its output is due.
+//! All buffers are sized in [`Cabinet::new`]; [`Cabinet::process`] never allocates.
+
+use std::fmt;
+use std::sync::Arc;
+
+use realfft::num_complex::Complex;
+use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
+
+/// Partition length in samples, and so the length of the direct FIR head. Every `PART` samples
+/// the tail costs one 2·`PART` FFT pair and one complex multiply-add per partition and bin.
+pub const PART: usize = 128;
+
+/// Longer IRs are cut here: a cabinet's response has died away long before, and the cost of the
+/// tail grows with its length.
+pub const MAX_IR_SECONDS: f32 = 0.5;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IrError {
+    Empty,
+    Silent,
+}
+
+impl fmt::Display for IrError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            IrError::Empty => write!(f, "the IR is empty"),
+            IrError::Silent => write!(f, "the IR is silent"),
+        }
+    }
+}
+
+impl std::error::Error for IrError {}
+
+/// Prepare an IR for a signal at `sample_rate`: resample it if needed, cut it at
+/// [`MAX_IR_SECONDS`] and scale it to unit energy, so that the cabinet does not change the
+/// loudness of a broadband signal and IRs compare at similar levels.
+pub fn prepare_ir(ir: Vec<f32>, ir_rate: u32, sample_rate: u32) -> Result<Vec<f32>, IrError> {
+    if ir.is_empty() {
+        return Err(IrError::Empty);
+    }
+    let mut ir = if ir_rate == sample_rate || ir_rate == 0 {
+        ir
+    } else {
+        resample(&ir, ir_rate, sample_rate)
+    };
+    ir.truncate(((MAX_IR_SECONDS * sample_rate as f32) as usize).max(1));
+    let energy: f64 = ir.iter().map(|&v| (v as f64) * (v as f64)).sum();
+    if !(energy > 0.0) || !energy.is_finite() {
+        return Err(IrError::Silent);
+    }
+    let scale = (1.0 / energy.sqrt()) as f32;
+    ir.iter_mut().for_each(|v| *v *= scale);
+    Ok(ir)
+}
+
+/// Windowed-sinc resampling (Blackman, 64 zero crossings each side). Slow, but IRs are short and
+/// this runs off the audio thread.
+fn resample(x: &[f32], from: u32, to: u32) -> Vec<f32> {
+    use std::f64::consts::PI;
+    const HALF: f64 = 64.0;
+    let ratio = to as f64 / from as f64;
+    let cutoff = ratio.min(1.0); // lowpass at the lower Nyquist
+    let out_len = ((x.len() as f64) * ratio).ceil() as usize;
+    let half_width = HALF / cutoff;
+    (0..out_len)
+        .map(|j| {
+            let t = j as f64 / ratio;
+            let lo = (t - half_width).ceil().max(0.0) as usize;
+            let hi = ((t + half_width).floor() as usize).min(x.len() - 1);
+            let mut acc = 0.0;
+            for (i, &v) in x.iter().enumerate().take(hi + 1).skip(lo) {
+                let d = i as f64 - t;
+                let arg = d * cutoff;
+                let sinc = if arg.abs() < 1e-12 {
+                    1.0
+                } else {
+                    (PI * arg).sin() / (PI * arg)
+                };
+                let w = 0.42
+                    + 0.5 * (PI * d / half_width).cos()
+                    + 0.08 * (2.0 * PI * d / half_width).cos();
+                acc += v as f64 * sinc * cutoff * w;
+            }
+            acc as f32
+        })
+        .collect()
+}
+
+/// Zero-latency convolution with one IR. Build it off the audio thread (it allocates), then
+/// hand it over; `process` and `reset` are real-time safe.
+pub struct Cabinet {
+    /// The IR's first `PART` taps, reversed, for the direct FIR.
+    head_rev: Vec<f32>,
+    /// Spectra of the following partitions, scaled for the unnormalized inverse FFT.
+    parts: Vec<Vec<Complex<f32>>>,
+    /// The previous input block, then the current one as it fills.
+    input: Vec<f32>,
+    /// Position in the current block.
+    pos: usize,
+    /// Spectra of past input block pairs, newest at `fdl_pos`.
+    fdl: Vec<Vec<Complex<f32>>>,
+    fdl_pos: usize,
+    /// The tail's output for the current block.
+    tail: Vec<f32>,
+    fft: Arc<dyn RealToComplex<f32>>,
+    ifft: Arc<dyn ComplexToReal<f32>>,
+    time: Vec<f32>,
+    acc: Vec<Complex<f32>>,
+    scratch: Vec<Complex<f32>>,
+    len: usize,
+}
+
+impl Cabinet {
+    /// `ir` is used as given: run it through [`prepare_ir`] first.
+    pub fn new(ir: &[f32]) -> Self {
+        let n = 2 * PART;
+        let mut planner = RealFftPlanner::<f32>::new();
+        let fft = planner.plan_fft_forward(n);
+        let ifft = planner.plan_fft_inverse(n);
+        let bins = n / 2 + 1;
+        let scratch_len = fft.get_scratch_len().max(ifft.get_scratch_len());
+        let mut scratch = vec![Complex::default(); scratch_len];
+
+        let head = &ir[..ir.len().min(PART)];
+        let head_rev: Vec<f32> = head.iter().rev().copied().collect();
+
+        let scale = 1.0 / n as f32;
+        let parts: Vec<Vec<Complex<f32>>> = ir
+            .get(PART..)
+            .unwrap_or(&[])
+            .chunks(PART)
+            .map(|chunk| {
+                let mut time = vec![0.0; n];
+                for (t, &v) in time.iter_mut().zip(chunk) {
+                    *t = v * scale;
+                }
+                let mut spec = vec![Complex::default(); bins];
+                let _ = fft.process_with_scratch(&mut time, &mut spec, &mut scratch);
+                spec
+            })
+            .collect();
+        let fdl = vec![vec![Complex::default(); bins]; parts.len()];
+
+        Self {
+            head_rev,
+            parts,
+            input: vec![0.0; n],
+            pos: 0,
+            fdl,
+            fdl_pos: 0,
+            tail: vec![0.0; PART],
+            fft,
+            ifft,
+            time: vec![0.0; n],
+            acc: vec![Complex::default(); bins],
+            scratch,
+            len: ir.len(),
+        }
+    }
+
+    /// IR length in samples.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Clear the history: silence in, silence out.
+    pub fn reset(&mut self) {
+        self.input.fill(0.0);
+        self.tail.fill(0.0);
+        self.fdl.iter_mut().for_each(|s| s.fill(Complex::default()));
+        self.pos = 0;
+        self.fdl_pos = 0;
+    }
+
+    /// Convolve `block` in place. Any length.
+    pub fn process(&mut self, block: &mut [f32]) {
+        let taps = self.head_rev.len();
+        for sample in block.iter_mut() {
+            let i = PART + self.pos;
+            self.input[i] = *sample;
+            let window = &self.input[i + 1 - taps..=i];
+            let direct: f32 = window
+                .iter()
+                .zip(&self.head_rev)
+                .map(|(x, h)| x * h)
+                .sum();
+            *sample = direct + self.tail[self.pos];
+            self.pos += 1;
+            if self.pos == PART {
+                self.pos = 0;
+                self.block_done();
+            }
+        }
+    }
+
+    /// A block is complete: store its spectrum, then compute the tail for the next block.
+    fn block_done(&mut self) {
+        if self.parts.is_empty() {
+            self.input.copy_within(PART.., 0);
+            return;
+        }
+        let count = self.parts.len();
+        self.fdl_pos = (self.fdl_pos + 1) % count;
+        self.time.copy_from_slice(&self.input);
+        let _ = self.fft.process_with_scratch(
+            &mut self.time,
+            &mut self.fdl[self.fdl_pos],
+            &mut self.scratch,
+        );
+        self.input.copy_within(PART.., 0);
+
+        // Partition k (1-based) meets the input pair that ended k-1 blocks ago.
+        self.acc.fill(Complex::default());
+        for (k, part) in self.parts.iter().enumerate() {
+            let x = &self.fdl[(self.fdl_pos + count - k) % count];
+            for ((a, &xv), &hv) in self.acc.iter_mut().zip(x).zip(part) {
+                *a += xv * hv;
+            }
+        }
+        // DC and Nyquist of a real signal's spectrum are real; drop rounding residue.
+        let last = self.acc.len() - 1;
+        self.acc[0].im = 0.0;
+        self.acc[last].im = 0.0;
+        let _ = self
+            .ifft
+            .process_with_scratch(&mut self.acc, &mut self.time, &mut self.scratch);
+        self.tail.copy_from_slice(&self.time[PART..]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn direct(x: &[f32], h: &[f32]) -> Vec<f32> {
+        let mut y = vec![0.0; x.len()];
+        for (i, out) in y.iter_mut().enumerate() {
+            for (j, &b) in h.iter().enumerate().take(i + 1) {
+                *out += x[i - j] * b;
+            }
+        }
+        y
+    }
+
+    fn noise(n: usize, seed: u32) -> Vec<f32> {
+        let mut s = seed;
+        (0..n)
+            .map(|_| {
+                s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (s >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+            })
+            .collect()
+    }
+
+    fn check(ir_len: usize, blocks: &[usize]) {
+        let h: Vec<f32> = noise(ir_len, 7)
+            .iter()
+            .enumerate()
+            .map(|(i, v)| v * (-(i as f32) / 400.0).exp())
+            .collect();
+        let x = noise(3000, 3);
+        let expect = direct(&x, &h);
+        let mut cab = Cabinet::new(&h);
+        let mut y = x.clone();
+        let mut start = 0;
+        let mut b = 0;
+        while start < y.len() {
+            let end = (start + blocks[b % blocks.len()]).min(y.len());
+            cab.process(&mut y[start..end]);
+            start = end;
+            b += 1;
+        }
+        for (i, (a, e)) in y.iter().zip(&expect).enumerate() {
+            assert!((a - e).abs() < 1e-4, "ir {ir_len}, sample {i}: {a} vs {e}");
+        }
+    }
+
+    #[test]
+    fn matches_direct_convolution_with_no_latency() {
+        check(1, &[64]);
+        check(100, &[64]);
+        check(PART, &[1, 7, 200]);
+        check(PART + 1, &[64]);
+        check(2100, &[64, 33, 128, 1, 500]);
+        check(5 * PART, &[PART]);
+    }
+
+    #[test]
+    fn unit_impulse_is_identity() {
+        let mut cab = Cabinet::new(&[1.0]);
+        let x = noise(500, 1);
+        let mut y = x.clone();
+        cab.process(&mut y);
+        assert_eq!(x, y);
+    }
+
+    #[test]
+    fn reset_clears_the_tail() {
+        let h = noise(1000, 5);
+        let mut cab = Cabinet::new(&h);
+        let mut x = noise(700, 9);
+        cab.process(&mut x);
+        cab.reset();
+        let mut silence = vec![0.0; 1200];
+        cab.process(&mut silence);
+        assert!(silence.iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn ir_gets_unit_energy_and_a_length_cap() {
+        let ir = prepare_ir(vec![0.5, 0.5, 0.5, 0.5], 48_000, 48_000).unwrap();
+        let e: f32 = ir.iter().map(|v| v * v).sum();
+        assert!((e - 1.0).abs() < 1e-6);
+        let long = prepare_ir(vec![0.1; 48_000], 48_000, 48_000).unwrap();
+        assert_eq!(long.len(), 24_000);
+    }
+
+    #[test]
+    fn resampling_keeps_length_ratio_and_tone() {
+        // A 1 kHz tone at 44.1 kHz resampled to 48 kHz still completes a cycle every 48 samples.
+        let x: Vec<f32> = (0..4410)
+            .map(|i| (std::f32::consts::TAU * 1000.0 * i as f32 / 44_100.0).sin())
+            .collect();
+        let y = resample(&x, 44_100, 48_000);
+        assert_eq!(y.len(), 4800);
+        for (i, &v) in y.iter().enumerate().take(3000).skip(1000) {
+            let expect = (std::f32::consts::TAU * 1000.0 * i as f32 / 48_000.0).sin();
+            assert!((v - expect).abs() < 1e-2, "{i}: {v} vs {expect}");
+        }
+    }
+
+    #[test]
+    fn rejects_silent_or_empty_ir() {
+        assert_eq!(prepare_ir(vec![0.0; 10], 48_000, 48_000), Err(IrError::Silent));
+        assert_eq!(prepare_ir(vec![], 48_000, 48_000), Err(IrError::Empty));
+        assert_eq!(
+            prepare_ir(vec![f32::NAN; 10], 48_000, 48_000),
+            Err(IrError::Silent)
+        );
+    }
+}
