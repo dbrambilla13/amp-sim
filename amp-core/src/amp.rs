@@ -38,12 +38,16 @@ pub struct Amp {
     /// Stack between the two stages (true) or after them.
     stack_first: bool,
     stack_trim: f64,
+    /// The archetype's drive into the power amp and output level, as gains.
+    drive_trim: f64,
+    level_trim: f64,
     knobs: [Smoothed; 3],
     master: Smoothed,
     presence: Smoothed,
     power: PowerAmp,
     knob_clock: u32,
     dc_block: DcBlock,
+    input_gain: Smoothed,
     output_gain: Smoothed,
 }
 
@@ -63,6 +67,8 @@ impl Amp {
             stack: ToneStack::new(chain.stack, sample_rate as f64 * 4.0),
             stack_first: false,
             stack_trim: 1.0,
+            drive_trim: 1.0,
+            level_trim: 1.0,
             knobs: [controls.bass, controls.mid, controls.treble]
                 .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
             knob_clock: 0,
@@ -74,6 +80,7 @@ impl Amp {
             presence: Smoothed::new(controls.presence, SMOOTHING_MS, sample_rate * 4.0),
             power: PowerAmp::new(chain.power, sample_rate as f64 * 4.0),
             dc_block: DcBlock::default(),
+            input_gain: Smoothed::new(db_to_gain(controls.input_db), SMOOTHING_MS, sample_rate),
             output_gain: Smoothed::new(db_to_gain(controls.output_db), SMOOTHING_MS, sample_rate),
         };
         amp.configure_archetype(controls.archetype);
@@ -87,6 +94,7 @@ impl Amp {
         assert!(sample_rate > 0.0, "sample rate must be positive");
         self.sample_rate = sample_rate;
         self.oversampler.set_factor(Factor::for_rate(sample_rate));
+        self.input_gain.set_time(SMOOTHING_MS, sample_rate);
         self.output_gain.set_time(SMOOTHING_MS, sample_rate);
         self.configure_internal_rate();
         self.reset();
@@ -143,6 +151,8 @@ impl Amp {
         self.power = PowerAmp::new(chain.power, rate);
         self.power.set_speaker_load(self.controls.speaker_load);
         self.stack_first = chain.stack_first;
+        self.drive_trim = 10f64.powf(chain.drive_db / 20.0);
+        self.level_trim = 10f64.powf(chain.level_db / 20.0);
         self.stack_trim = if self.stack_first {
             1.0
         } else {
@@ -172,6 +182,7 @@ impl Amp {
         self.master.set_target(master_taper(controls.master));
         self.presence.set_target(controls.presence);
         self.gain.set_target(gain_taper(controls.gain));
+        self.input_gain.set_target(db_to_gain(controls.input_db));
         self.output_gain.set_target(db_to_gain(controls.output_db));
     }
 
@@ -192,11 +203,15 @@ impl Amp {
         self.stack.set_knobs(bass, mid, treble);
         self.stack.reset();
         self.dc_block.reset();
+        self.input_gain.snap();
         self.output_gain.snap();
     }
 
     /// Process a block in place. Real-time safe.
     pub fn process(&mut self, block: &mut [f32]) {
+        for sample in block.iter_mut() {
+            *sample *= self.input_gain.next_value();
+        }
         let Self {
             oversampler,
             v1,
@@ -207,6 +222,8 @@ impl Amp {
             stack,
             stack_first,
             stack_trim,
+            drive_trim,
+            level_trim,
             knobs,
             knob_clock,
             master,
@@ -215,8 +232,9 @@ impl Amp {
             ..
         } = self;
         // The plates swing up to about the supply either way: that maps to -6 dBFS.
-        let output_scale = 0.5 / power.values().b_plus;
+        let output_scale = 0.5 / power.values().b_plus * *level_trim;
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
+        let drive_trim = *drive_trim;
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
                 let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
@@ -236,7 +254,7 @@ impl Amp {
                 if !stack_first {
                     x = stack.process(x) * stack_trim;
                 }
-                let drive = x * master.next_value() as f64;
+                let drive = x * master.next_value() as f64 * drive_trim;
                 let out = power.process(drive, presence.next_value() as f64);
                 *sample = (out * output_scale) as f32;
             }
@@ -361,9 +379,46 @@ mod tests {
             }
             let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             assert!(x.iter().all(|v| v.is_finite()), "{archetype:?}");
-            assert!(peak < 2.0, "{archetype:?}: peak {peak}");
-            assert!(rms(&x[x.len() / 2..]) > 0.05, "{archetype:?}: went quiet");
+            // Without the archetype's output level the plates stay within about twice B+.
+            let level = 10f32.powf(Chain::for_archetype(archetype).level_db as f32 / 20.0);
+            assert!(peak < 2.0 * level, "{archetype:?}: peak {peak}");
+            assert!(
+                rms(&x[x.len() / 2..]) > 0.05 * level,
+                "{archetype:?}: went quiet"
+            );
         }
+    }
+
+    /// With everything at noon the three archetypes come out at a similar loudness.
+    #[test]
+    fn archetypes_match_in_level_at_noon() {
+        let level = |archetype| {
+            let mut amp = Amp::new(48_000.0);
+            amp.set_controls(Controls {
+                archetype,
+                ..Controls::default()
+            });
+            amp.reset();
+            // A struck, decaying open chord at a guitar's level (0.5 V peaks).
+            let freqs = [82.4f32, 110.0, 146.8, 196.0, 246.9, 329.6];
+            let mut x: Vec<f32> = (0..96_000)
+                .map(|i| {
+                    let t = i as f32 / 48_000.0;
+                    0.09 * (-t * 2.0).exp() * freqs.iter().map(|f| (TAU * f * t).sin()).sum::<f32>()
+                })
+                .collect();
+            amp.process(&mut x);
+            20.0 * rms(&x[4_800..]).log10()
+        };
+        let levels = [
+            Archetype::AmericanClean,
+            Archetype::BritishChime,
+            Archetype::BritishCrunch,
+        ]
+        .map(level);
+        let spread = levels.iter().cloned().fold(f32::MIN, f32::max)
+            - levels.iter().cloned().fold(f32::MAX, f32::min);
+        assert!(spread < 6.0, "{levels:?}");
     }
 
     #[test]

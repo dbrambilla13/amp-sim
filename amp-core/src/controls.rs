@@ -16,6 +16,9 @@ pub struct Controls {
     pub presence: f32,
     /// Power-amp drive: compression and supply sag come from here.
     pub master: f32,
+    /// Input trim in dB, before the amp: brings an audio interface's level to a guitar's volts
+    /// (a sample of 1.0 is 1 V at 0 dB).
+    pub input_db: f32,
     /// Output level in dB. Does not change the sound.
     pub output_db: f32,
     /// Load the power amp with a simulated loudspeaker impedance instead of a resistor.
@@ -32,6 +35,7 @@ impl Default for Controls {
             treble: 0.5,
             presence: 0.5,
             master: 0.5,
+            input_db: 0.0,
             output_db: 0.0,
             speaker_load: true,
         }
@@ -49,6 +53,11 @@ impl Controls {
             treble: knob(self.treble),
             presence: knob(self.presence),
             master: knob(self.master),
+            input_db: if self.input_db.is_nan() {
+                0.0
+            } else {
+                self.input_db.clamp(-24.0, 36.0)
+            },
             output_db: if self.output_db.is_nan() {
                 0.0
             } else {

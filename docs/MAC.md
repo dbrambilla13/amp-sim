@@ -33,7 +33,8 @@ Senza questo passo macOS lo blocca perché è scaricato da internet e non è fir
 3. **FX** sulla traccia: aggiungi **VST3: Amp Sim (amp-sim)**.
 4. Subito dopo aggiungi **ReaVerb** con l'IR della cassa (vedi sotto), oppure manda
    l'uscita a una cassa vera.
-5. **Settings › Device**: un buffer da 64 o 128 campioni tiene bassa la latenza.
+5. **Settings › Device**: un buffer da 64 o 128 campioni tiene bassa la latenza. Se
+   senti click, passa a 128 o 256.
 
 ## IR delle casse
 
@@ -47,19 +48,37 @@ Senza cassa il suono è aspro. Tre IR gratuiti, uno per stile, si scaricano da G
 | British Crunch | `Allure_67_Brit_Greenback.wav` |
 
 In ReaVerb: **Add › File** e scegli il file `.wav`. Togli il segnale **Dry**
-(solo **Wet**).
+(solo **Wet**) e attiva **ZL** (zero latency), per non aggiungere latenza.
 
 ## Livello d'ingresso
 
-Il modello tratta un campione a 1,0 come 1 V all'ingresso dell'ampli. Molte schede audio
-arrivano a fondo scala con 3–4 V, quindi l'ampli sente la chitarra più debole di un ampli
-vero. Se satura poco anche con la pennata forte, metti prima di Amp Sim il plugin
-**JS: Volume Adjustment** e alza di 6–10 dB.
+1. Con Amp Sim spento (bypass), regola il **gain della scheda audio** perché le pennate
+   più forti arrivino a circa **−12 dBFS** sul meter della traccia.
+2. Lascia **Input** di Amp Sim a **+12 dB** (default): così l'ampli riceve circa 1 V,
+   come da una chitarra vera.
+3. Se l'ampli satura poco anche con la pennata forte, alza Input di qualche dB; se rompe
+   troppo presto, abbassalo.
+
+## Live
+
+- **Livelli**: con tutte le manopole a ore 12 i tre stili escono a un volume simile,
+  circa −20 dBFS RMS. Alzando il Master il volume cresce come su un ampli vero: sul
+  Clean fino a 20 dB. Usa **Output** per rimettere a posto il livello, e tieni
+  d'occhio il meter del master di Reaper (sopra 0 dBFS la scheda distorce).
+- **CPU**: per blocco il plugin usa in media il 20–35% di un core di un computer recente
+  (misura su Linux; un Mac Apple Silicon di solito è più veloce), con picchi entro il
+  65%, a qualsiasi sample rate: a 88,2–96 kHz sovracampiona 2× invece di 4×.
+- **Latenza**: il plugin non ne aggiunge (nessun lookahead).
+- **Cambio di Style**: azzera il preamplificatore, quindi fa un piccolo stacco. Cambialo
+  tra un pezzo e l'altro, non mentre suoni.
+- **Stato salvato**: Reaper salva i controlli nel progetto. Per avere i tuoi suoni a
+  portata salva dei preset dal menu **+** della finestra FX.
 
 ## Cosa c'è e cosa manca
 
-- Style, Gain, Bass, Mid, Treble, Presence, Master e Output funzionano. Il Master
-  spinge il finale: a 7–10 satura anche quello.
+- Style, Gain, Bass, Mid, Treble, Presence, Master, Input e Output funzionano. Il
+  Master spinge il finale: dal Chime che rompe già a ore 12 al Clean, che resta pulito
+  fino a circa 7.
 - Speaker load (attivo di default) carica il finale con un altoparlante simulato: più
   bassi sulla risonanza e più acuti, soprattutto sul Chime. Spegnilo se dopo il plugin
   usi una cassa vera.

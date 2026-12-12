@@ -190,8 +190,7 @@ fn render(args: Args) -> Result<()> {
     if from >= to {
         bail!("--start must be before --end and inside the file");
     }
-    let input_gain = 10f32.powf(args.input_gain_db / 20.0);
-    let samples: Vec<f32> = samples[from..to].iter().map(|v| v * input_gain).collect();
+    let samples = samples[from..to].to_vec();
 
     let mut amp = Amp::new(sample_rate as f32);
     amp.set_oversampling(Factor::from_ratio(args.oversampling).expect("validated by clap"));
@@ -203,6 +202,7 @@ fn render(args: Args) -> Result<()> {
         treble: args.treble / 10.0,
         presence: args.presence / 10.0,
         master: args.master / 10.0,
+        input_db: args.input_gain_db,
         output_db: args.output_db,
         speaker_load: !args.no_speaker_load,
     });

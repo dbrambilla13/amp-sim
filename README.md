@@ -7,7 +7,8 @@ decisioni sono in [`docs/DESIGN.md`](docs/DESIGN.md).
 > Stato: il modello è completo per i tre archetipi (triodi 12AX7, cathode
 > follower, tone stack, finale push-pull con controreazione e presence, sag
 > dell'alimentazione e carico di altoparlante; le parti validate con ngspice).
-> Prossimo passo: la calibrazione all'ascolto (vedi il piano nel documento).
+> Pronto per il live in Reaper (vedi [`docs/MAC.md`](docs/MAC.md)). Prossimo
+> passo: la calibrazione all'ascolto (vedi il piano nel documento).
 
 ## Comandi
 
