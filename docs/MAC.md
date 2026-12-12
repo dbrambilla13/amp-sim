@@ -91,12 +91,17 @@ plugin (con **Cabinet** spento): **Add › File**, solo **Wet**, **ZL** attivo.
 
 ## Livello d'ingresso
 
-1. Con Amp Sim spento (bypass), regola il **gain della scheda audio** perché le pennate
-   più forti arrivino a circa **−12 dBFS** sul meter della traccia.
-2. Lascia **Input** di Amp Sim a **+12 dB** (default): così l'ampli riceve circa 1 V,
-   come da una chitarra vera.
-3. Se l'ampli satura poco anche con la pennata forte, alza Input di qualche dB; se rompe
-   troppo presto, abbassalo.
+1. Premi **Auto** accanto a **Input** e, per i sei secondi del conto alla rovescia
+   ("Play! 6 s"), suona forte come suoni di solito. Amp Sim regola Input perché le
+   pennate più forti arrivino all'ampli a circa 1 V, come da una humbucker suonata forte.
+   Se non arriva niente lo dice e Input non cambia.
+2. A mano: Input a +12 dB vuol dire pennate forti a −12 dBFS sul meter della traccia.
+   Se l'ampli satura poco alza Input; se rompe troppo presto, abbassalo.
+
+**Auto** accanto a **Output** fa seguire al volume in uscita quello della chitarra pulita:
+alzando Gain o Master il volume resta lo stesso, suonando più piano esce più piano.
+Con Auto acceso, Output a 0 dB è unity; spostalo per avere un po' più o meno volume.
+Sotto i controlli compare il guadagno che sta applicando ("Auto output: −12,3 dB").
 
 ## Live
 

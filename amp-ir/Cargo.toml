@@ -1,6 +1,6 @@
 [package]
 name = "amp-ir"
-description = "Cabinet IR files for the plugin and the app: the IR folder, reading WAVs, and a lock-free hand-over to the audio thread."
+description = "Shared by the plugin and the app: cabinet IR files (folder, reading WAVs, lock-free hand-over to the audio thread) and the automatic levels."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

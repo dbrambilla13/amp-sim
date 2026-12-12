@@ -1,5 +1,6 @@
 //! Cabinet IR files, shared by the plugin and the app: which file, loading it off the audio
-//! thread, and handing it to the audio callback.
+//! thread, and handing it to the audio callback. The automatic levels ([`levels`]) are shared
+//! the same way.
 //!
 //! IRs live in one folder ([`ir_dir`]); the plugin saves the chosen file's name with the
 //! project, the app with its settings. Loading (reading, resampling, building the [`Cabinet`])
@@ -12,6 +13,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock};
 
 use amp_core::{Cabinet, MAX_IR_SECONDS, Smoothed, prepare_ir};
+
+pub mod levels;
+pub use levels::{CalibrationState, LevelShared, LevelStage};
 
 /// The folder the IR list is read from: `~/Music/Amp Sim/IR`, or `AMP_SIM_IR_DIR` if set.
 pub fn ir_dir() -> PathBuf {
