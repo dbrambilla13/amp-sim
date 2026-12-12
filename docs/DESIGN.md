@@ -219,8 +219,10 @@ Il primo stadio prende la chitarra senza condensatore di accoppiamento.
   −18 dB, dove il partitore ideale dava −20 dB a tutte le frequenze. Al massimo è piatta a
   −7 dB. È la "croccantezza" del Plexi: i bassi restano fuori dalla saturazione del
   secondo stadio. Introdotta perché all'ascolto il Crunch risultava gommoso.
-  Il secondo stadio ha accoppiamento trasparente (1 µF) e fuga da 10M, perché accoppiamento
-  e carico sono già nella rete.
+  Il secondo stadio tiene il suo 22 nF con fuga da 1M: la corrente di griglia carica quel
+  condensatore e il bias torna a posto in qualche decina di millisecondi, come nel 1959
+  attraverso pot e mixer. Con un accoppiamento trasparente (1 µF) e una fuga da 10M il bias
+  shift durava secondi e il suono si interrompeva dopo le note forti.
 - **Chime**: i valori sono tipici, non la copia di uno schema. Manca ancora il
   condensatore "bright" sul volume.
 

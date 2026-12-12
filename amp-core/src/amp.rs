@@ -464,6 +464,45 @@ mod tests {
         assert!(block.iter().all(|&s| s.abs() < 1e-6), "{:?}", &block[..8]);
     }
 
+    #[test]
+    fn recovers_quickly_after_a_hard_note() {
+        // A hard note shifts the bias; the sound after it must not drop out while it recovers.
+        let sr = 48_000.0;
+        for archetype in Archetype::ALL {
+            let controls = Controls {
+                archetype,
+                gain: 0.6,
+                master: 0.8,
+                ..Controls::default()
+            };
+            let soft = |amp: &mut Amp| {
+                let mut x = sine(220.0, 0.2, 0.6, sr);
+                for c in x.chunks_mut(256) {
+                    amp.process(c);
+                }
+                // From 100 ms after the hard note on.
+                rms(&x[(0.1 * sr) as usize..])
+            };
+            let mut fresh = Amp::new(sr);
+            fresh.set_controls(controls);
+            fresh.reset();
+            let steady = soft(&mut fresh);
+            let mut hit = Amp::new(sr);
+            hit.set_controls(controls);
+            hit.reset();
+            let mut hard = sine(110.0, 2.5, 0.3, sr);
+            for c in hard.chunks_mut(256) {
+                hit.process(c);
+            }
+            let after = soft(&mut hit);
+            let drop = 20.0 * (after / steady).log10();
+            assert!(
+                drop > -3.0,
+                "{archetype:?}: {drop:.1} dB after the hard note"
+            );
+        }
+    }
+
     fn render(controls: Controls, input: f32) -> Vec<f32> {
         let mut amp = Amp::new(48_000.0);
         amp.set_controls(controls);

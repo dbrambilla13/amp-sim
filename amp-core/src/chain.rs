@@ -59,13 +59,13 @@ impl Chain {
             cin: INPUT_CIN,
             ..StageValues::ECC83_PREAMP
         },
-        // The volume network couples and loads the grid: the stage's own coupling is
-        // transparent and its leak barely loads the mixer.
+        // The stage keeps its own 22 nF and 1M: grid current charges that capacitor and it
+        // recovers in tens of milliseconds, as the 1959's coupling capacitor does through the
+        // pot and mixer. (A transparent coupling with a large leak held the bias shift for
+        // seconds and cut the sound out after hard notes.)
         v2: StageValues {
             rk: 820.0,
             ck: 0.0,
-            cin: INPUT_CIN,
-            r_leak: 10e6,
             ..StageValues::ECC83_PREAMP
         },
         follower: Some(FollowerValues::ECC83_FOLLOWER),
