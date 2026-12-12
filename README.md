@@ -4,10 +4,10 @@ Amplificatore per chitarra simulato a partire dal circuito, in tempo reale, in
 Rust. Tre stili: British Chime, American Clean, British Crunch. Il progetto e le
 decisioni sono in [`docs/DESIGN.md`](docs/DESIGN.md).
 
-> Stato: preamplificatore e finale completi per i tre archetipi (triodi 12AX7,
-> cathode follower, tone stack, finale push-pull con controreazione e presence,
-> validati con ngspice). Mancano sag e carico di altoparlante (vedi il piano nel
-> documento).
+> Stato: il modello è completo per i tre archetipi (triodi 12AX7, cathode
+> follower, tone stack, finale push-pull con controreazione e presence, sag
+> dell'alimentazione e carico di altoparlante; le parti validate con ngspice).
+> Prossimo passo: la calibrazione all'ascolto (vedi il piano nel documento).
 
 ## Comandi
 

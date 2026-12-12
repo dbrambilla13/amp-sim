@@ -60,7 +60,9 @@ vero. Se satura poco anche con la pennata forte, metti prima di Amp Sim il plugi
 
 - Style, Gain, Bass, Mid, Treble, Presence, Master e Output funzionano. Il Master
   spinge il finale: a 7–10 satura anche quello.
-- Speaker load non fa ancora niente: arriva con il carico di altoparlante.
+- Speaker load (attivo di default) carica il finale con un altoparlante simulato: più
+  bassi sulla risonanza e più acuti, soprattutto sul Chime. Spegnilo se dopo il plugin
+  usi una cassa vera.
 - Non c'è un'interfaccia grafica: Reaper mostra i controlli come cursori.
 - Licenza: i binding VST3 sono GPLv3. Per uso personale non cambia nulla; per distribuire
   il plugin a terzi va rispettata la GPLv3.
