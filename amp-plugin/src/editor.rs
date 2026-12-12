@@ -1,48 +1,115 @@
-//! The plugin window: one row per control, in the amp's order. Every widget is a host parameter,
-//! so automation, undo and the host's generic view stay in step with it.
+//! The plugin window: the input channel, the style, one row per control in the amp's order, then
+//! the cabinet. Every control is a host parameter, so automation, undo and the host's generic
+//! view stay in step with it; the IR choice is saved with the project instead.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use nih_plug::prelude::*;
 use nih_plug_egui::egui::{self, Color32, RichText};
 use nih_plug_egui::{EguiState, create_egui_editor, widgets::ParamSlider};
 
-use crate::{AmpParams, Style};
+use crate::cab::{self, CabShared};
+use crate::{AmpParams, InputChannel, Style};
 
-pub const WIDTH: u32 = 460;
-pub const HEIGHT: u32 = 430;
+pub const WIDTH: u32 = 480;
+pub const HEIGHT: u32 = 560;
 
 const AMBER: Color32 = Color32::from_rgb(0xe8, 0xb0, 0x4a);
+const NO_IR: &str = "None";
 
 pub fn default_state() -> Arc<EguiState> {
     EguiState::from_size(WIDTH, HEIGHT)
 }
 
-pub fn create(params: Arc<AmpParams>) -> Option<Box<dyn Editor>> {
+/// The window's own state: the IR folder and the files found in it.
+struct Gui {
+    dir: PathBuf,
+    irs: Vec<String>,
+}
+
+impl Gui {
+    fn rescan(&mut self) {
+        self.irs = cab::list_irs(&self.dir);
+    }
+}
+
+/// A row of buttons for an enum parameter, one per choice.
+fn choices<T: Enum + PartialEq + Copy + Send + Sync + 'static>(
+    ui: &mut egui::Ui,
+    setter: &ParamSetter,
+    param: &EnumParam<T>,
+    options: &[(T, &str)],
+) {
+    for &(value, label) in options {
+        let selected = param.value() == value;
+        if ui.selectable_label(selected, label).clicked() && !selected {
+            setter.begin_set_parameter(param);
+            setter.set_parameter(param, value);
+            setter.end_set_parameter(param);
+        }
+    }
+}
+
+fn checkbox(ui: &mut egui::Ui, setter: &ParamSetter, param: &BoolParam, label: &str) {
+    let mut value = param.value();
+    if ui.checkbox(&mut value, label).changed() {
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, value);
+        setter.end_set_parameter(param);
+    }
+}
+
+/// Open `dir` in the Finder (or the desktop's file manager).
+fn reveal(dir: &std::path::Path) {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(opener).arg(dir).spawn();
+}
+
+pub fn create(params: Arc<AmpParams>, shared: Arc<CabShared>) -> Option<Box<dyn Editor>> {
+    let gui = Gui {
+        dir: cab::ir_dir(),
+        irs: Vec::new(),
+    };
     create_egui_editor(
         params.editor_state.clone(),
-        (),
-        |_, _| {},
-        move |ctx, setter, _| {
+        gui,
+        |_, gui| gui.rescan(),
+        move |ctx, setter, gui| {
+            shared.collect();
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.add_space(4.0);
                 ui.heading(RichText::new("Amp Sim").color(AMBER).strong());
                 ui.add_space(8.0);
 
-                // Style: three buttons, one per archetype.
                 ui.horizontal(|ui| {
-                    for (style, label) in [
-                        (Style::Chime, "British Chime"),
-                        (Style::Clean, "American Clean"),
-                        (Style::Crunch, "British Crunch"),
-                    ] {
-                        let selected = params.style.value() == style;
-                        if ui.selectable_label(selected, label).clicked() && !selected {
-                            setter.begin_set_parameter(&params.style);
-                            setter.set_parameter(&params.style, style);
-                            setter.end_set_parameter(&params.style);
-                        }
-                    }
+                    ui.label("Guitar on");
+                    choices(
+                        ui,
+                        setter,
+                        &params.input_channel,
+                        &[
+                            (InputChannel::One, "Input 1"),
+                            (InputChannel::Two, "Input 2"),
+                        ],
+                    );
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    choices(
+                        ui,
+                        setter,
+                        &params.style,
+                        &[
+                            (Style::Chime, "British Chime"),
+                            (Style::Clean, "American Clean"),
+                            (Style::Crunch, "British Crunch"),
+                        ],
+                    );
                 });
                 ui.add_space(10.0);
 
@@ -65,23 +132,63 @@ pub fn create(params: Arc<AmpParams>) -> Option<Box<dyn Editor>> {
                         row(ui, "Output", &params.output_db);
                     });
                 ui.add_space(10.0);
+                checkbox(
+                    ui,
+                    setter,
+                    &params.speaker_load,
+                    "Speaker load (off with a real cabinet)",
+                );
 
-                let mut speaker = params.speaker_load.value();
-                if ui
-                    .checkbox(&mut speaker, "Speaker load (off with a real cabinet)")
-                    .changed()
-                {
-                    setter.begin_set_parameter(&params.speaker_load);
-                    setter.set_parameter(&params.speaker_load, speaker);
-                    setter.end_set_parameter(&params.speaker_load);
-                }
+                ui.add_space(12.0);
+                ui.separator();
+                ui.horizontal(|ui| {
+                    checkbox(ui, setter, &params.cab, "Cabinet");
+                    let current = params.cab_ir();
+                    let shown = if current.is_empty() { NO_IR } else { &current };
+                    let mut chosen = None;
+                    egui::ComboBox::from_id_salt("cab-ir")
+                        .width(220.0)
+                        .selected_text(shown)
+                        .show_ui(ui, |ui| {
+                            if ui.selectable_label(current.is_empty(), NO_IR).clicked() {
+                                chosen = Some(String::new());
+                            }
+                            for name in &gui.irs {
+                                if ui.selectable_label(*name == current, name).clicked() {
+                                    chosen = Some(name.clone());
+                                }
+                            }
+                        });
+                    if ui
+                        .button("↻")
+                        .on_hover_text("Read the folder again")
+                        .clicked()
+                    {
+                        gui.rescan();
+                    }
+                    if ui
+                        .button("Folder")
+                        .on_hover_text("Open the IR folder")
+                        .clicked()
+                    {
+                        reveal(&gui.dir);
+                    }
+                    if let Some(name) = chosen.filter(|n| *n != current) {
+                        shared.select(&gui.dir, &name);
+                        *params.cab_ir.write().unwrap_or_else(|e| e.into_inner()) = name;
+                    }
+                });
+                let hint = if gui.irs.is_empty() {
+                    format!("No IR yet: put .wav files in {}", gui.dir.display())
+                } else {
+                    shared.status()
+                };
+                ui.label(RichText::new(hint).small().weak());
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new(
-                        "Double-click a slider to reset it. No cabinet: add an IR after.",
-                    )
-                    .small()
-                    .weak(),
+                    RichText::new("Double-click a slider to reset it.")
+                        .small()
+                        .weak(),
                 );
             });
         },

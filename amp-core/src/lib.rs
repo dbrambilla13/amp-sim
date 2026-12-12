@@ -8,6 +8,7 @@
 
 mod amp;
 mod archetype;
+mod cab;
 mod chain;
 mod controls;
 mod follower;
@@ -19,6 +20,7 @@ mod triode;
 
 pub use amp::Amp;
 pub use archetype::Archetype;
+pub use cab::{Cabinet, IrError, MAX_IR_SECONDS, prepare_ir};
 pub use chain::Chain;
 pub use controls::Controls;
 pub use follower::{CathodeFollower, FollowerValues};

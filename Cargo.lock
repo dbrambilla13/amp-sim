@@ -104,6 +104,9 @@ dependencies = [
 [[package]]
 name = "amp-core"
 version = "0.1.0"
+dependencies = [
+ "realfft",
+]
 
 [[package]]
 name = "amp-plugin"
@@ -111,6 +114,7 @@ version = "0.1.0"
 dependencies = [
  "amp-core",
  "cpal",
+ "hound",
  "nih_plug",
  "nih_plug_egui",
 ]

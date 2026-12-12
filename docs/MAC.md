@@ -31,17 +31,33 @@ Senza questo passo macOS lo blocca perché è scaricato da internet e non è fir
 2. Crea una traccia, scegli l'ingresso della chitarra nella scheda audio e arma il
    monitoraggio (l'icona dell'altoparlante sulla traccia).
 3. **FX** sulla traccia: aggiungi **VST3: Amp Sim (amp-sim)**. Si apre la sua finestra:
-   lo stile in alto, poi un cursore per controllo. Doppio clic su un cursore per
-   riportarlo al default. Il pulsante **UI** di Reaper passa alla vista generica.
-4. Subito dopo aggiungi **ReaVerb** con l'IR della cassa (vedi sotto), oppure manda
-   l'uscita a una cassa vera.
+   l'ingresso e lo stile in alto, poi un cursore per controllo, in fondo la cassa.
+   Doppio clic su un cursore per riportarlo al default. Il pulsante **UI** di Reaper
+   passa alla vista generica.
+4. La cassa è nel plugin: scegli l'IR nel menu in fondo (vedi sotto). Se dopo il
+   plugin usi una cassa vera, togli la spunta a **Cabinet**.
 5. **Settings › Device**: un buffer da 64 o 128 campioni tiene bassa la latenza. Se
    senti click, passa a 128 o 256.
 
 ## IR delle casse
 
-Senza cassa il suono è aspro. Tre IR gratuiti, uno per stile, si scaricano da GitHub
-(repository `fnpngn/IR`, cartella `Allure Pack`), oppure con `irs/fetch.sh` dal Terminale:
+Senza cassa il suono è aspro. Il plugin e l'app leggono gli IR (file `.wav`) dalla
+cartella **Musica › Amp Sim › IR** (`~/Music/Amp Sim/IR`), che creano da soli: il
+pulsante **Folder** nella finestra la apre nel Finder. Mettici gli IR che vuoi, poi
+premi **↻** e scegli il file nel menu. La scelta si salva col progetto; la prima volta
+il plugin prende il primo file della cartella. Gli IR più lunghi di 0,5 s vengono
+tagliati.
+
+Tre IR gratuiti, uno per stile (repository `fnpngn/IR`, cartella `Allure Pack`), si
+scaricano nella cartella giusta incollando questo nel Terminale:
+
+```sh
+d="$HOME/Music/Amp Sim/IR"; mkdir -p "$d"; cd "$d"
+base="https://media.githubusercontent.com/media/fnpngn/IR/master/Allure%20Pack"
+for f in Allure_64_A30_G12 Allure_64_USDeluxe_P12N Allure_67_Brit_Greenback; do
+  curl -fLO "$base/$f.wav"
+done
+```
 
 | Stile | IR |
 | --- | --- |
@@ -49,8 +65,8 @@ Senza cassa il suono è aspro. Tre IR gratuiti, uno per stile, si scaricano da G
 | American Clean | `Allure_64_USDeluxe_P12N.wav` |
 | British Crunch | `Allure_67_Brit_Greenback.wav` |
 
-In ReaVerb: **Add › File** e scegli il file `.wav`. Togli il segnale **Dry**
-(solo **Wet**) e attiva **ZL** (zero latency), per non aggiungere latenza.
+La cassa del plugin non aggiunge latenza. Volendo si può ancora usare **ReaVerb** dopo il
+plugin (con **Cabinet** spento): **Add › File**, solo **Wet**, **ZL** attivo.
 
 ## Livello d'ingresso
 
@@ -84,15 +100,17 @@ In ReaVerb: **Add › File** e scegli il file `.wav`. Togli il segnale **Dry**
 - Speaker load (attivo di default) carica il finale con un altoparlante simulato: più
   bassi sulla risonanza e più acuti, soprattutto sul Chime. Spegnilo se dopo il plugin
   usi una cassa vera.
-- L'interfaccia è semplice: i tre stili e un cursore per controllo.
+- L'interfaccia è semplice: l'ingresso, i tre stili, un cursore per controllo, la cassa.
+- **Guitar on: Input 1 / Input 2** sceglie su quale dei due canali di una traccia
+  stereo (o della scheda, nell'app) c'è la chitarra. L'ampli è mono: l'altro canale
+  non si usa.
 - Licenza: i binding VST3 sono GPLv3. Per uso personale non cambia nulla; per distribuire
   il plugin a terzi va rispettata la GPLv3.
 
 ## App standalone
 
 Per suonare senza Reaper: l'ampli tra l'ingresso e l'uscita della scheda audio, con la
-stessa finestra del plugin. Non ha la cassa: dopo serve una cassa vera, oppure usa
-Reaper con l'IR.
+stessa finestra del plugin e la stessa cassa (vedi «IR delle casse»).
 
 1. Su GitHub, scheda **Actions**, workflow **macOS VST3**, ultima esecuzione verde su
    `main`: scarica **Amp-Sim-App-macOS** e aprilo fino ad avere `Amp Sim.app`.
@@ -104,9 +122,9 @@ Reaper con l'IR.
 
 3. In **Impostazioni di Sistema › Suono** scegli la scheda audio come ingresso e come
    uscita. L'app usa questi due dispositivi, al loro sample rate, con un buffer da 128
-   campioni. La chitarra va nell'**ingresso 1**: l'ingresso 2 non viene usato, e il suono
-   esce uguale su entrambe le uscite. Funziona con schede da 1 o 2 ingressi e altrettante
-   uscite.
+   campioni. Collega la chitarra a uno dei due ingressi e sceglilo nella finestra con
+   **Guitar on: Input 1 / Input 2**; l'altro non si usa. Il suono esce uguale su
+   entrambe le uscite. Funziona con schede da 1 o 2 ingressi e altrettante uscite.
 4. Aprila. La prima volta macOS chiede l'accesso al microfono: consenti, altrimenti
    l'ingresso resta muto. Se l'hai negato: **Impostazioni di Sistema › Privacy e
    sicurezza › Microfono**.

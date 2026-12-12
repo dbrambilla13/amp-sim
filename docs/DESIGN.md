@@ -15,8 +15,10 @@ elabora l'audio in tempo reale. Scritto in Rust.
 
 ## Fuori dal progetto
 
-- **Cassa e altoparlante**: il plugin finisce all'uscita del finale. Il suono
-  della cassa lo fanno un IR esterno o una cassa reale.
+- **Modello della cassa**: la cassa non si modella. Il plugin ha un convolutore
+  per un IR registrato scelto dal musicista (vedi «Cassa»), che si spegne quando
+  dopo c'è una cassa vera. Nessun IR è incluso: quelli gratuiti trovati non si
+  possono ridistribuire.
 - **Riverbero e tremolo** (anche quelli del Twin Reverb).
 - Rumore, ronzio, microfonicità.
 
@@ -423,8 +425,30 @@ Regole del percorso audio (`Amp::process` e tutto ciò che chiama):
   `assert_process_allocs` interrompe chi alloca;
 - i buffer si dimensionano in `Amp::new` / `Amp::set_sample_rate`;
 - ogni controllo è smussato (`Smoothed`), così girare una manopola non fa click;
-- elaborazione mono: su una traccia stereo il plugin elabora il canale sinistro
-  e lo copia a destra.
+- elaborazione mono: su una traccia stereo (o nell'app con una scheda a due
+  ingressi) il plugin elabora il canale scelto con **Input channel** (Input 1 o
+  Input 2, id `inch`) e lo copia su tutte le uscite.
+
+## Cassa
+
+Dopo il finale, se è caricato un IR, `amp_core::Cabinet` lo convolve senza
+latenza: i primi 128 campioni dell'IR come FIR diretto, il resto in partizioni
+da 128 campioni convolte in frequenza (overlap-save uniforme, FFT da 256), ognuna
+un blocco più tardi, cioè proprio quando serve la sua uscita. Il costo è un paio
+di FFT e una moltiplicazione complessa per partizione ogni 128 campioni. L'IR
+viene ricampionato al sample rate del progetto, tagliato a 0,5 s e scalato a
+energia unitaria (`amp_core::prepare_ir`, lo stesso di `amp-cli`).
+
+- Gli IR sono i `.wav` della cartella `~/Music/Amp Sim/IR` (`AMP_SIM_IR_DIR` la
+  sostituisce, per i test). La finestra li elenca in un menu; il nome del file
+  scelto si salva col progetto (`cab-ir`). La prima volta, senza una scelta
+  salvata, il plugin prende il primo file della cartella.
+- **Cab** (id `cab`) inserisce o esclude la cassa con una dissolvenza di 10 ms;
+  esclusa, la convoluzione non gira.
+- Il file si legge e si prepara fuori dal thread audio: nella finestra, o in
+  `initialize` (apertura del progetto, cambio di sample rate). Il thread audio
+  prende la cassa nuova con `try_lock` e lascia la vecchia nello slot, che la
+  finestra libera: non si blocca e non libera memoria.
 
 ## IR per i test d'ascolto
 
@@ -507,3 +531,5 @@ quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
 9. ✅ Interfaccia grafica del plugin (egui): stili e un cursore per controllo.
 10. ✅ App standalone per Mac (`amp-sim-app`, `Amp Sim.app` dalla CI): l'ingresso e
     l'uscita predefiniti, la stessa finestra del plugin.
+11. ✅ Cassa nel plugin e nell'app: IR scelto da una cartella, convoluzione senza
+    latenza; scelta dell'ingresso della scheda (Input 1 o 2).

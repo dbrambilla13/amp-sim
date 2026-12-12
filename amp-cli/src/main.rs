@@ -225,7 +225,7 @@ fn render(args: Args) -> Result<()> {
             );
         }
         let (ir, ir_rate) = read_mono(path)?;
-        let ir = cab::prepare_ir(ir, ir_rate, sample_rate)?;
+        let ir = amp_core::prepare_ir(ir, ir_rate, sample_rate)?;
         out = cab::convolve(&out, &ir);
         eprintln!("cabinet: {} ({} samples)", path.display(), ir.len());
     }
