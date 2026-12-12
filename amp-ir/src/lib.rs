@@ -1,15 +1,17 @@
-//! The cabinet IR: which file, loading it off the audio thread, and handing it to `process`.
+//! Cabinet IR files, shared by the plugin and the app: which file, loading it off the audio
+//! thread, and handing it to the audio callback.
 //!
 //! IRs live in one folder ([`ir_dir`]); the plugin saves the chosen file's name with the
-//! project. Loading (reading, resampling, building the [`Cabinet`]) happens on the GUI thread or
-//! in `initialize`, never in `process`. The audio thread picks a new cabinet up from [`CabSlot`]
-//! with `try_lock` and leaves the old one there, so it never blocks and never frees memory.
+//! project, the app with its settings. Loading (reading, resampling, building the [`Cabinet`])
+//! happens on the GUI thread or at start-up, never on the audio thread. The audio thread picks
+//! a new cabinet up from [`Slot`] with `try_lock` and leaves the old one there, so it never
+//! blocks and never frees memory.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock};
 
-use amp_core::{Cabinet, MAX_IR_SECONDS, prepare_ir};
+use amp_core::{Cabinet, MAX_IR_SECONDS, Smoothed, prepare_ir};
 
 /// The folder the IR list is read from: `~/Music/Amp Sim/IR`, or `AMP_SIM_IR_DIR` if set.
 pub fn ir_dir() -> PathBuf {
@@ -38,8 +40,9 @@ pub fn list_irs(dir: &Path) -> Vec<String> {
     names
 }
 
-/// Read a WAV as mono (channels averaged) with its sample rate.
-fn read_mono(path: &Path) -> Result<(Vec<f32>, u32), String> {
+/// Read a WAV as mono (channels averaged) with its sample rate. Samples are volts at the amp
+/// input for DIs (1.0 = 1 V); for IRs only the shape matters.
+pub fn read_mono(path: &Path) -> Result<(Vec<f32>, u32), String> {
     let mut reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
     let spec = reader.spec();
     let channels = spec.channels.max(1) as usize;
@@ -60,10 +63,6 @@ fn read_mono(path: &Path) -> Result<(Vec<f32>, u32), String> {
                 .map_err(|e| e.to_string())?
         }
     };
-    // Cabinet IRs are short: refuse anything over a minute before averaging it.
-    if interleaved.len() / channels > 60 * spec.sample_rate as usize {
-        return Err("too long for a cabinet IR".into());
-    }
     let mono = interleaved
         .chunks_exact(channels)
         .map(|frame| frame.iter().sum::<f32>() / channels as f32)
@@ -74,6 +73,10 @@ fn read_mono(path: &Path) -> Result<(Vec<f32>, u32), String> {
 /// Load `name` from `dir` for a stream at `sample_rate`.
 pub fn load(dir: &Path, name: &str, sample_rate: u32) -> Result<Cabinet, String> {
     let (ir, rate) = read_mono(&dir.join(name))?;
+    // Cabinet IRs are short: a long file is something else (a song, a DI).
+    if ir.len() > 10 * rate.max(1) as usize {
+        return Err("too long for a cabinet IR (over 10 s)".into());
+    }
     let ir = prepare_ir(ir, rate, sample_rate).map_err(|e| e.to_string())?;
     Ok(Cabinet::new(&ir))
 }
@@ -86,11 +89,11 @@ pub struct Slot {
     pub fresh: bool,
 }
 
-/// What the plugin, its window and the audio thread share about the cabinet.
+/// What the GUI, the start-up code and the audio thread share about the cabinet.
 #[derive(Default)]
 pub struct CabShared {
     pub slot: Mutex<Slot>,
-    /// The stream's sample rate, set in `initialize`, for loads from the window.
+    /// The stream's sample rate, set when audio starts, for loads from the window.
     pub sample_rate: AtomicU32,
     /// One line for the window: what is loaded, or what went wrong.
     pub status: RwLock<String>,
@@ -145,6 +148,79 @@ impl CabShared {
     }
 }
 
+/// Crossfade time when the cabinet is switched in or out.
+const FADE_MS: f32 = 10.0;
+
+/// The cabinet as the audio thread runs it: the current [`Cabinet`] (if any), a crossfade to
+/// bypass, and the hand-over from [`CabShared`]. Real-time safe once built.
+pub struct CabStage {
+    cab: Option<Box<Cabinet>>,
+    /// 1 with the cabinet in, 0 bypassed, so the switch does not click.
+    mix: Smoothed,
+    /// The cabinet was skipped while bypassed: clear its history before it plays again.
+    stale: bool,
+    dry: Vec<f32>,
+}
+
+impl CabStage {
+    /// Blocks passed to [`CabStage::process`] must be at most `max_block` samples long.
+    pub fn new(sample_rate: f32, max_block: usize) -> Self {
+        Self {
+            cab: None,
+            mix: Smoothed::new(1.0, FADE_MS, sample_rate),
+            stale: false,
+            dry: vec![0.0; max_block],
+        }
+    }
+
+    /// Install a cabinet directly (off the audio thread: at start-up).
+    pub fn set(&mut self, cab: Option<Box<Cabinet>>) {
+        self.cab = cab;
+    }
+
+    pub fn reset(&mut self) {
+        if let Some(cab) = &mut self.cab {
+            cab.reset();
+        }
+    }
+
+    /// Swap in a cabinet the GUI loaded, leaving the old one in the slot for the GUI to free.
+    /// Never blocks: if the GUI holds the lock, try again next block.
+    pub fn take_new(&mut self, shared: &CabShared) {
+        if let Ok(mut slot) = shared.slot.try_lock() {
+            if slot.fresh {
+                slot.fresh = false;
+                std::mem::swap(&mut self.cab, &mut slot.cab);
+                self.reset();
+            }
+        }
+    }
+
+    /// Run the cabinet on `block`, crossfading towards bypass when `on` is false.
+    pub fn process(&mut self, block: &mut [f32], on: bool) {
+        let Some(cab) = &mut self.cab else {
+            return;
+        };
+        self.mix.set_target(if on { 1.0 } else { 0.0 });
+        if !on && self.mix.next_value() < 1e-4 {
+            self.mix.snap();
+            self.stale = true;
+            return;
+        }
+        if self.stale {
+            cab.reset();
+            self.stale = false;
+        }
+        let dry = &mut self.dry[..block.len()];
+        dry.copy_from_slice(block);
+        cab.process(block);
+        for (out, &d) in block.iter_mut().zip(dry.iter()) {
+            let mix = self.mix.next_value();
+            *out = d + mix * (*out - d);
+        }
+    }
+}
+
 pub fn describe(cab: &Cabinet, sample_rate: u32) -> String {
     let ms = 1000.0 * cab.len() as f32 / sample_rate as f32;
     let cut = if cab.len() as f32 >= MAX_IR_SECONDS * sample_rate as f32 {
@@ -158,6 +234,26 @@ pub fn describe(cab: &Cabinet, sample_rate: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bypass_crossfades_and_stays_aligned() {
+        let mut stage = CabStage::new(48_000.0, 64);
+        stage.set(Some(Box::new(Cabinet::new(&[0.0, 1.0]))));
+        // Cab on: a one-sample delay.
+        let mut block: Vec<f32> = (1..=64).map(|i| i as f32).collect();
+        stage.process(&mut block, true);
+        assert_eq!(block[0], 0.0);
+        assert_eq!(block[10], 10.0);
+        // Bypassed long enough, the dry signal comes through untouched.
+        for _ in 0..200 {
+            let mut b = vec![1.0; 64];
+            stage.process(&mut b, false);
+        }
+        let mut b: Vec<f32> = (0..64).map(|i| i as f32).collect();
+        let expect = b.clone();
+        stage.process(&mut b, false);
+        assert_eq!(b, expect);
+    }
 
     fn write_wav(path: &Path, samples: &[f32], rate: u32) {
         let spec = hound::WavSpec {

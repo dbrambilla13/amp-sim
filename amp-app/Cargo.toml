@@ -1,0 +1,21 @@
+[package]
+name = "amp-app"
+description = "Amp Sim as a standalone app: its own audio settings (devices, input channel, outputs, sample rate, buffer) and window."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "amp-sim-app"
+path = "src/main.rs"
+
+[dependencies]
+amp-core.workspace = true
+amp-ir.workspace = true
+cpal = "0.15"
+# The same egui as the plugin window (nih_plug_egui), so the workspace builds one copy.
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11"] }
+rtrb = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

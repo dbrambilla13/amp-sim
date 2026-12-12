@@ -259,28 +259,7 @@ fn render(args: Args) -> Result<()> {
 }
 
 fn read_mono(path: &Path) -> Result<(Vec<f32>, u32)> {
-    let mut reader =
-        hound::WavReader::open(path).with_context(|| format!("cannot open {}", path.display()))?;
-    let spec = reader.spec();
-    let channels = spec.channels as usize;
-    let interleaved: Vec<f32> = match spec.sample_format {
-        hound::SampleFormat::Float => reader.samples::<f32>().collect::<Result<_, _>>()?,
-        hound::SampleFormat::Int => {
-            if spec.bits_per_sample == 0 || spec.bits_per_sample > 32 {
-                bail!("unsupported bit depth {}", spec.bits_per_sample);
-            }
-            let scale = 1.0 / (1u64 << (spec.bits_per_sample - 1)) as f32;
-            reader
-                .samples::<i32>()
-                .map(|s| s.map(|v| v as f32 * scale))
-                .collect::<Result<_, _>>()?
-        }
-    };
-    let mono = interleaved
-        .chunks_exact(channels)
-        .map(|frame| frame.iter().sum::<f32>() / channels as f32)
-        .collect();
-    Ok((mono, spec.sample_rate))
+    amp_ir::read_mono(path).map_err(|e| anyhow::anyhow!("cannot read {}: {e}", path.display()))
 }
 
 fn write_mono(path: &Path, samples: &[f32], sample_rate: u32) -> Result<()> {

@@ -9,8 +9,8 @@ use nih_plug::prelude::*;
 use nih_plug_egui::egui::{self, Color32, RichText};
 use nih_plug_egui::{EguiState, create_egui_editor, widgets::ParamSlider};
 
-use crate::cab::{self, CabShared};
 use crate::{AmpParams, InputChannel, Style};
+use amp_ir::{self as cab, CabShared};
 
 pub const WIDTH: u32 = 480;
 pub const HEIGHT: u32 = 560;
