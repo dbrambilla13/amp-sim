@@ -107,7 +107,7 @@ fi
 # Line 6 Allure Pack: a free download that may not be redistributed, so it is fetched from its
 # public copy and checked against known hashes, never bundled.
 if [ "$want_irs" = 1 ]; then
-  say "Scarico gli IR delle casse in $IR_DIR…"
+  say "Scarico gli IR delle casse in ${IR_DIR}…"
   mkdir -p "$IR_DIR"
   base="https://media.githubusercontent.com/media/fnpngn/IR/master/Allure%20Pack"
   while read -r file sum; do
