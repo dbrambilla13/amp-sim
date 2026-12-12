@@ -1,5 +1,5 @@
 * 12AX7 common-cathode stage: the circuit of amp-core/src/triode.rs (StageValues::ECC83_PREAMP).
-* Koren plate current, Dempwolf grid current. Run: ngspice -b triode_stage.cir
+* Koren plate current, Dempwolf grid current, electrode capacitances. Run: ngspice -b triode_stage.cir
 .param mu=100 ex=1.4 kg1=1060 kp=600 kvb=300
 .param gg=6.06e-4 cg=13.9 xi=1.354
 .param amp=0.01 freq=1000
@@ -18,6 +18,10 @@ ck k 0 22u
 * plate current from P to K, grid current from G to K
 bp p k i = 2/kg1*pwr(max(e1(v(g,k),max(v(p,k),0)),0),ex)
 bg g k i = gg*pwr(sp(cg*v(g,k))/cg,xi)
+* electrode capacitances (Tube::ECC83)
+cgp g p 1.7p
+cgk g k 1.6p
+cpk p k 0.46p
 
 .control
 op

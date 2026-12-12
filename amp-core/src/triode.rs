@@ -15,6 +15,11 @@
 //! `Cin` charges through `Rs`, the bias moves colder and the stage compresses, then recovers as
 //! `Cin` discharges through `Rleak`. The cathode bypass `Ck` charges with the signal too.
 //!
+//! The tube's own capacitances sit between its electrodes (grid–plate, grid–cathode,
+//! plate–cathode). The grid–plate one is the Miller capacitance: seen from the grid it is
+//! multiplied by the stage's gain, and with the grid stopper it rolls the highs off before they
+//! are amplified and clipped.
+//!
 //! Capacitors use trapezoidal companion models; the three node voltages (G, P, K) come from
 //! Newton–Raphson on the node equations, starting from the previous sample.
 
@@ -30,6 +35,12 @@ pub struct Tube {
     pub gg: f64,
     pub cg: f64,
     pub xi: f64,
+    /// Capacitances between the electrodes, in farads: grid–plate, grid–cathode,
+    /// plate–cathode. The grid–plate one, multiplied by the stage's gain (Miller effect), loads
+    /// whatever drives the grid and rolls the highs off stage after stage.
+    pub c_gp: f64,
+    pub c_gk: f64,
+    pub c_pk: f64,
 }
 
 impl Tube {
@@ -42,6 +53,10 @@ impl Tube {
         gg: 6.06e-4,
         cg: 13.9,
         xi: 1.354,
+        // Datasheet values for one section (RCA 12AX7), with a little wiring.
+        c_gp: 1.7e-12,
+        c_gk: 1.6e-12,
+        c_pk: 0.46e-12,
     };
 
     /// Plate current and its derivatives with respect to Vgk and Vpk.
@@ -136,6 +151,11 @@ pub struct TriodeStage {
     // Capacitor history currents (trapezoidal).
     hist_c: f64,
     hist_k: f64,
+    /// Conductances and history currents of the electrode capacitances: grid–plate,
+    /// grid–cathode, plate–cathode. A capacitor's current from its first node to its second is
+    /// `g · v − h`.
+    ge: [f64; 3],
+    he: [f64; 3],
     // Node voltages of the last sample: grid, plate, cathode.
     g: f64,
     p: f64,
@@ -155,6 +175,8 @@ impl TriodeStage {
             gk: 0.0,
             hist_c: 0.0,
             hist_k: 0.0,
+            ge: [0.0; 3],
+            he: [0.0; 3],
             g: 0.0,
             p: values.b_plus * 0.6,
             k: 1.0,
@@ -185,6 +207,8 @@ impl TriodeStage {
         self.gk = 0.0;
         self.hist_c = 0.0;
         self.hist_k = 0.0;
+        self.ge = [0.0; 3];
+        self.he = [0.0; 3];
         self.g = 0.0;
         self.p = self.v.b_plus * 0.6;
         self.k = 1.0;
@@ -206,6 +230,18 @@ impl TriodeStage {
         let va = self.node_a(0.0);
         self.hist_c = self.gc * (0.0 - va);
         self.hist_k = self.gk * self.k;
+        let tube = &self.v.tube;
+        self.ge = [tube.c_gp, tube.c_gk, tube.c_pk].map(|c| 2.0 * c / self.t);
+        let across = self.across();
+        for ((h, g), v) in self.he.iter_mut().zip(self.ge).zip(across) {
+            *h = g * v;
+        }
+    }
+
+    /// Voltages across the electrode capacitances: grid–plate, grid–cathode, plate–cathode.
+    #[inline]
+    fn across(&self) -> [f64; 3] {
+        [self.g - self.p, self.g - self.k, self.p - self.k]
     }
 
     /// Voltage of node A (between `Cin`, `Rleak` and `Rs`) given the input and the grid.
@@ -228,21 +264,28 @@ impl TriodeStage {
         let (ip, dip_g, dip_p) = v.tube.plate(vgk, vpk);
         let (ig, dig) = v.tube.grid(vgk);
 
+        // Electrode capacitances: currents grid→plate, grid→cathode, plate→cathode.
+        let [g_gp, g_gk, g_pk] = self.ge;
+        let [c_gp, c_gk, c_pk] = {
+            let a = self.across();
+            [0, 1, 2].map(|i| self.ge[i] * a[i] - self.he[i])
+        };
+
         // Residuals: grid, plate and cathode node currents.
-        let f1 = (va - self.g) / rs - ig;
-        let f2 = (v.b_plus - self.p) / v.ra - ip;
-        let f3 = ip + ig - self.k / v.rk - (self.gk * self.k - self.hist_k);
+        let f1 = (va - self.g) / rs - ig - c_gp - c_gk;
+        let f2 = (v.b_plus - self.p) / v.ra - ip + c_gp - c_pk;
+        let f3 = ip + ig - self.k / v.rk - (self.gk * self.k - self.hist_k) + c_gk + c_pk;
 
         // Jacobian rows over (g, p, k).
-        let j11 = (1.0 / (rs * d) - 1.0) / rs - dig;
-        let j12 = 0.0;
-        let j13 = dig;
-        let j21 = -dip_g;
-        let j22 = -1.0 / v.ra - dip_p;
-        let j23 = dip_g + dip_p;
-        let j31 = dip_g + dig;
-        let j32 = dip_p;
-        let j33 = -dip_g - dip_p - dig - 1.0 / v.rk - self.gk;
+        let j11 = (1.0 / (rs * d) - 1.0) / rs - dig - g_gp - g_gk;
+        let j12 = g_gp;
+        let j13 = dig + g_gk;
+        let j21 = -dip_g + g_gp;
+        let j22 = -1.0 / v.ra - dip_p - g_gp - g_pk;
+        let j23 = dip_g + dip_p + g_pk;
+        let j31 = dip_g + dig + g_gk;
+        let j32 = dip_p + g_pk;
+        let j33 = -dip_g - dip_p - dig - 1.0 / v.rk - self.gk - g_gk - g_pk;
 
         // Solve J · delta = -f by Cramer's rule.
         let det = j11 * (j22 * j33 - j23 * j32) - j12 * (j21 * j33 - j23 * j31)
@@ -287,6 +330,11 @@ impl TriodeStage {
         self.hist_c = self.gc * vc + ic;
         let ik = self.gk * self.k - self.hist_k;
         self.hist_k = self.gk * self.k + ik;
+        let across = self.across();
+        for ((h, g), v) in self.he.iter_mut().zip(self.ge).zip(across) {
+            let i = g * v - *h;
+            *h = g * v + i;
+        }
         self.p - self.dc.plate
     }
 
@@ -414,9 +462,9 @@ mod tests {
 
         // (input amplitude, frequency, plate max, plate min) between 150 and 200 ms.
         let cases = [
-            (0.01f64, 1_000.0f64, 170.7075f64, 169.4949f64),
-            (2.0, 200.0, 249.1426, 93.59111),
-            (8.0, 200.0, 250.0, 83.20188),
+            (0.01f64, 1_000.0f64, 170.7040f64, 169.4983f64),
+            (2.0, 200.0, 249.1174, 93.61662),
+            (8.0, 200.0, 250.0017, 83.20815),
         ];
         for (amp, freq, max, min) in cases {
             let mut s = stage();

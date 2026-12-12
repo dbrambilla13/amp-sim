@@ -138,6 +138,14 @@ grid stopper, valvola, resistenza di placca, catodo con Rk e Ck.
   kvb 300).
 - **Corrente di griglia**: modello di Dempwolf. Carica il condensatore
   d'ingresso sulle pennate forti e sposta il bias (bias shift), poi torna a riposo.
+- **Capacità degli elettrodi**: griglia-placca 1,7 pF, griglia-catodo 1,6 pF,
+  placca-catodo 0,46 pF (datasheet RCA 12AX7, più un po' di cablaggio), come
+  condensatori trapezoidali tra i nodi. La griglia-placca, moltiplicata dal
+  guadagno (effetto Miller, circa 100 pF), con il grid stopper fa un passa-basso
+  verso i 20 kHz che toglie le armoniche più alte prima dello stadio dopo. Con il
+  4× l'aliasing peggiore del Lead passa da −35 a −44 dB a 1,2 kHz, quello del
+  Chime da −42 a −51 dB a 2,5 kHz. All'ascolto la differenza è piccola. Il
+  follower e l'invertitore non le hanno.
 - **Soluzione**: condensatori trapezoidali, Newton-Raphson 3×3 sui nodi griglia,
   catodo e placca, con passo limitato. Il punto di lavoro si calcola all'avvio a
   condensatori aperti.
@@ -151,11 +159,16 @@ Dempwolf come sorgenti B). Placca massima / minima:
 
 | Ingresso | ngspice | Rust |
 | --- | --- | --- |
-| 0,01 V, 1 kHz | 170,71 / 169,49 V | entro lo 0,2% |
-| 2 V, 200 Hz | 249,14 / 93,59 V | entro lo 0,2% |
-| 8 V, 200 Hz | 250,00 / 83,20 V | entro lo 0,2% |
+| 0,01 V, 1 kHz | 170,70 / 169,50 V | entro lo 0,2% |
+| 2 V, 200 Hz | 249,12 / 93,62 V | entro lo 0,2% |
+| 8 V, 200 Hz | 250,00 / 83,21 V | entro lo 0,2% |
 
 Il test `matches_ngspice` confronta questi valori.
+
+Il preamplificatore completo del Crunch, simulato in ngspice con i carichi reciproci
+tra gli stadi e le capacità, sui palm mute della DI di prova: il livello di Rust è
+1 dB sopra, l'attacco è uguale o più marcato, e le bande da 1 a 20 kHz coincidono
+entro 1 dB. Il calo d'attacco che si sente non nasce nel preamplificatore.
 
 **Preamplificatore**: la catena di ogni archetipo è nella sezione "Catena del
 preamplificatore"; finale, sag e altoparlante nelle sezioni che seguono.
