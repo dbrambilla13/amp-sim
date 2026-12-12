@@ -427,7 +427,10 @@ Regole del percorso audio (`Amp::process` e tutto ciò che chiama):
 - ogni controllo è smussato (`Smoothed`), così girare una manopola non fa click;
 - elaborazione mono: su una traccia stereo (o nell'app con una scheda a due
   ingressi) il plugin elabora il canale scelto con **Input channel** (Input 1 o
-  Input 2, id `inch`) e lo copia su tutte le uscite.
+  Input 2, id `inch`) e lo copia su tutte le uscite. Layout: 1→1, 2→2 e 1→2.
+  L'ultimo serve all'app: il backend audio di nih-plug apre un dispositivo solo
+  con esattamente i canali del layout, e le schede che si presentano con un
+  ingresso e due uscite altrimenti restano mute.
 
 ## Cassa
 

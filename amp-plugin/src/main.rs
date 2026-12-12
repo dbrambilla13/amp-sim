@@ -21,32 +21,43 @@ fn main() {
     if double_clicked {
         args.truncate(1);
         let host = cpal::default_host();
-        let mut channels = (0, 0);
+        let mut found = [
+            (String::from("none"), 0u32, 0u32),
+            (String::from("none"), 0, 0),
+        ];
         if let Some(input) = host.default_input_device() {
             if let Ok(name) = input.name() {
-                args.extend(["--input-device".into(), name]);
+                args.extend(["--input-device".into(), name.clone()]);
+                found[0].0 = name;
             }
             if let Ok(config) = input.default_input_config() {
                 args.extend(["--sample-rate".into(), config.sample_rate().0.to_string()]);
-                channels.0 = config.channels() as u32;
+                found[0].1 = config.channels() as u32;
+                found[0].2 = config.sample_rate().0;
             }
         }
         if let Some(output) = host.default_output_device() {
             if let Ok(name) = output.name() {
-                args.extend(["--output-device".into(), name]);
+                args.extend(["--output-device".into(), name.clone()]);
+                found[1].0 = name;
             }
             if let Ok(config) = output.default_output_config() {
-                channels.1 = config.channels() as u32;
+                found[1].1 = config.channels() as u32;
+                found[1].2 = config.sample_rate().0;
             }
         }
-        match layout_for(channels) {
+        // nih-plug's logger starts later: print straight to stderr.
+        let [(in_name, ins, in_rate), (out_name, outs, out_rate)] = &found;
+        eprintln!(
+            "Amp Sim: input '{in_name}' ({ins} channels, {in_rate} Hz), \
+             output '{out_name}' ({outs} channels, {out_rate} Hz)"
+        );
+        match layout_for((*ins, *outs)) {
             Some(layout) => args.extend(["--audio-layout".into(), layout.to_string()]),
-            None => nih_error!(
-                "Amp Sim works with interfaces that have 1 or 2 inputs and as many outputs; this \
-                 one has {} inputs and {} outputs. Pick a layout with --audio-layout \
-                 (an empty value lists them).",
-                channels.0,
-                channels.1
+            None => eprintln!(
+                "Amp Sim works with 1 or 2 inputs and 1 or 2 outputs (not 2 inputs and 1 \
+                 output); this interface has {ins} inputs and {outs} outputs. Pick a layout \
+                 with --audio-layout (an empty value lists them)."
             ),
         }
         args.extend(["--period-size".into(), PERIOD.into()]);
@@ -73,6 +84,7 @@ mod tests {
     fn picks_the_layout_matching_the_interface() {
         assert_eq!(layout_for((1, 1)), Some(1));
         assert_eq!(layout_for((2, 2)), Some(2));
+        assert_eq!(layout_for((1, 2)), Some(3));
         assert_eq!(layout_for((4, 4)), None);
     }
 }
