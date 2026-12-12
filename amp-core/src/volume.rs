@@ -1,0 +1,229 @@
+//! The Gain pot of the British Crunch as a circuit: the 1959's coupling capacitor, volume pot
+//! with its bright capacitor, and the 470k ∥ 470 pF mixer into the second triode.
+//!
+//! ```text
+//!  plate ─Rs─ S ─Cc─ P ─┬─ pot (top part) ─┬─ W ── Rmix ∥ Cmix ── G ── to V2
+//!                       └──── Cbright ─────┘   │                 │
+//!                                          pot (bottom)   Rother ∥ Cother
+//!                                              │                 │
+//!                                             gnd               gnd
+//! ```
+//!
+//! The bright capacitor goes round the top of the pot, so with the knob below full the highs
+//! skip the attenuation; the mixer's 470 pF does the same for the 470k. Together they keep the
+//! low end out of the second stage and feed it the upper mids and highs: the Plexi's bite. The
+//! other channel's mixer resistor (its volume at zero) is the load. Like the tone stack, it is
+//! solved as a linear nodal circuit with trapezoidal capacitors; the inverse is rebuilt when the
+//! knob moves.
+
+use crate::Taper;
+use crate::tonestack::{solve, stamp};
+
+const NODES: usize = 4;
+const S: usize = 0;
+const P: usize = 1;
+const W: usize = 2;
+const G: usize = 3;
+const CAPS: usize = 4;
+const POT_END_OHMS: f64 = 10.0;
+
+/// Component values of the volume network.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VolumeValues {
+    /// Output impedance of the plate that drives it.
+    pub source: f64,
+    pub c_couple: f64,
+    pub pot: (f64, Taper),
+    pub c_bright: f64,
+    pub r_mix: f64,
+    pub c_mix: f64,
+    /// The other channel's mixer resistor and capacitor, to ground through its volume at zero.
+    pub r_other: f64,
+    pub c_other: f64,
+}
+
+impl VolumeValues {
+    /// Marshall 1959 Super Lead, high-treble channel, with the normal channel's volume at zero.
+    pub const SUPER_LEAD: Self = Self {
+        source: 38e3,
+        c_couple: 22e-9,
+        pot: (1e6, Taper::Log),
+        c_bright: 5e-9,
+        r_mix: 470e3,
+        c_mix: 470e-12,
+        r_other: 470e3,
+        c_other: 470e-12,
+    };
+
+    fn resistors(&self, knob: f64) -> [(usize, Option<usize>, f64); 5] {
+        let bottom = self.pot.0 * self.pot.1.fraction(knob);
+        [
+            (S, None, self.source),
+            (P, Some(W), self.pot.0 - bottom + POT_END_OHMS),
+            (W, None, bottom + POT_END_OHMS),
+            (W, Some(G), self.r_mix),
+            (G, None, self.r_other),
+        ]
+    }
+
+    fn capacitors(&self) -> [(usize, Option<usize>, f64); CAPS] {
+        [
+            (S, Some(P), self.c_couple),
+            (P, Some(W), self.c_bright),
+            (W, Some(G), self.c_mix),
+            (G, None, self.c_other),
+        ]
+    }
+
+    /// Analog gain from the plate's voltage to the second grid at `hz`, knob in `0..=1`.
+    /// For tests and calibration, not for the audio thread.
+    pub fn analog_gain(&self, knob: f64, hz: f64) -> f64 {
+        let w = std::f64::consts::TAU * hz;
+        let mut g = [[0.0; NODES]; NODES];
+        let mut b = [[0.0; NODES]; NODES];
+        for (p, q, ohms) in self.resistors(knob) {
+            stamp(&mut g, p, q, 1.0 / ohms);
+        }
+        for (p, q, farads) in self.capacitors() {
+            stamp(&mut b, p, q, w * farads);
+        }
+        let mut m = [[0.0; 2 * NODES]; 2 * NODES];
+        for r in 0..NODES {
+            for c in 0..NODES {
+                m[r][c] = g[r][c];
+                m[r][c + NODES] = -b[r][c];
+                m[r + NODES][c] = b[r][c];
+                m[r + NODES][c + NODES] = g[r][c];
+            }
+        }
+        let mut i = [0.0; 2 * NODES];
+        i[S] = 1.0 / self.source;
+        let v = solve(m, i);
+        v[G].hypot(v[G + NODES])
+    }
+}
+
+/// The network running sample by sample. Real-time safe.
+pub struct Volume {
+    values: VolumeValues,
+    knob: f64,
+    inverse: [[f64; NODES]; NODES],
+    gc: [f64; CAPS],
+    history: [f64; CAPS],
+}
+
+impl Volume {
+    pub fn new(values: VolumeValues, knob: f64, sample_rate: f64) -> Self {
+        let mut volume = Self {
+            values,
+            knob,
+            inverse: [[0.0; NODES]; NODES],
+            gc: [0.0; CAPS],
+            history: [0.0; CAPS],
+        };
+        volume.set_sample_rate(sample_rate);
+        volume
+    }
+
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        for (gc, (_, _, farads)) in self.gc.iter_mut().zip(self.values.capacitors()) {
+            *gc = 2.0 * farads * sample_rate;
+        }
+        self.rebuild();
+        self.reset();
+    }
+
+    /// Knob in `0..=1`. The capacitor state carries over, so turning it does not click.
+    pub fn set_knob(&mut self, knob: f64) {
+        if knob != self.knob {
+            self.knob = knob;
+            self.rebuild();
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.history = [0.0; CAPS];
+    }
+
+    fn rebuild(&mut self) {
+        let mut g = [[0.0; NODES]; NODES];
+        for (p, q, ohms) in self.values.resistors(self.knob) {
+            stamp(&mut g, p, q, 1.0 / ohms);
+        }
+        for (&gc, (p, q, _)) in self.gc.iter().zip(self.values.capacitors()) {
+            stamp(&mut g, p, q, gc);
+        }
+        for col in 0..NODES {
+            let mut unit = [0.0; NODES];
+            unit[col] = 1.0;
+            let x = solve(g, unit);
+            for (row, value) in self.inverse.iter_mut().zip(x) {
+                row[col] = value;
+            }
+        }
+    }
+
+    /// One sample: plate volts in, second-grid volts out.
+    #[inline]
+    pub fn process(&mut self, vin: f64) -> f64 {
+        let caps = self.values.capacitors();
+        let mut i = [0.0; NODES];
+        i[S] = vin / self.values.source;
+        for (&j, &(p, q, _)) in self.history.iter().zip(&caps) {
+            i[p] += j;
+            if let Some(q) = q {
+                i[q] -= j;
+            }
+        }
+        let mut v = [0.0; NODES];
+        for (vr, row) in v.iter_mut().zip(&self.inverse) {
+            *vr = row.iter().zip(&i).map(|(a, b)| a * b).sum();
+        }
+        for ((j, &gc), &(p, q, _)) in self.history.iter_mut().zip(&self.gc).zip(&caps) {
+            let across = v[p] - q.map_or(0.0, |q| v[q]);
+            *j = 2.0 * gc * across - *j;
+        }
+        v[G]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db(x: f64) -> f64 {
+        20.0 * x.log10()
+    }
+
+    #[test]
+    fn digital_matches_analog() {
+        let sr = 192_000.0;
+        let values = VolumeValues::SUPER_LEAD;
+        for knob in [0.2, 0.5, 0.8] {
+            for hz in [100.0, 1_000.0, 5_000.0] {
+                let mut v = Volume::new(values, knob, sr);
+                let w = std::f64::consts::TAU * hz / sr;
+                let n = (sr * 0.2) as usize;
+                let out: Vec<f64> = (0..n).map(|i| v.process((w * i as f64).sin())).collect();
+                let peak = out[n / 2..].iter().fold(0.0f64, |m, x| m.max(x.abs()));
+                let want = values.analog_gain(knob, hz);
+                assert!(
+                    (db(peak) - db(want)).abs() < 0.1,
+                    "knob {knob} at {hz} Hz: {} dB, want {} dB",
+                    db(peak),
+                    db(want)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bright_cap_lifts_the_highs_below_full_volume() {
+        let v = VolumeValues::SUPER_LEAD;
+        let tilt = |knob| db(v.analog_gain(knob, 3_000.0) / v.analog_gain(knob, 100.0));
+        // At noon the highs come through far louder than the lows; at full volume the pot no
+        // longer attenuates, so the bright cap has nothing to bypass.
+        assert!(tilt(0.5) > 10.0, "noon {}", tilt(0.5));
+        assert!(tilt(1.0) < tilt(0.5) - 6.0, "full {}", tilt(1.0));
+    }
+}

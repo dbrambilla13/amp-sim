@@ -18,6 +18,7 @@ mod power;
 mod smooth;
 mod tonestack;
 mod triode;
+mod volume;
 
 pub use amp::Amp;
 pub use archetype::Archetype;
@@ -34,3 +35,4 @@ pub use power::{Bias, Pentode, PowerAmp, PowerValues, Presence};
 pub use smooth::Smoothed;
 pub use tonestack::{Taper, ToneStack, ToneStackValues};
 pub use triode::{OperatingPoint, StageValues, TriodeStage, Tube};
+pub use volume::{Volume, VolumeValues};

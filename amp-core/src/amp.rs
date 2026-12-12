@@ -1,6 +1,6 @@
 use crate::{
     Archetype, CathodeFollower, Chain, Controls, Factor, FollowerValues, Oversampler, PowerAmp,
-    Smoothed, ToneStack, TriodeStage,
+    Smoothed, ToneStack, TriodeStage, Volume, VolumeValues,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -34,6 +34,11 @@ pub struct Amp {
     follower: CathodeFollower,
     has_follower: bool,
     gain: Smoothed,
+    /// The Gain pot as a circuit, on archetypes that have one ([`Chain::volume`]).
+    volume: Volume,
+    has_volume: bool,
+    /// The Gain knob itself (`0..=1`), smoothed, for `volume`.
+    gain_knob: Smoothed,
     stack: ToneStack,
     /// Stack between the two stages (true) or after them.
     stack_first: bool,
@@ -64,6 +69,13 @@ impl Amp {
             follower: CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, 0.0),
             has_follower: false,
             gain: Smoothed::new(gain_taper(controls.gain), SMOOTHING_MS, sample_rate * 4.0),
+            volume: Volume::new(
+                VolumeValues::SUPER_LEAD,
+                controls.gain as f64,
+                sample_rate as f64 * 4.0,
+            ),
+            has_volume: false,
+            gain_knob: Smoothed::new(controls.gain, SMOOTHING_MS, sample_rate * 4.0),
             stack: ToneStack::new(chain.stack, sample_rate as f64 * 4.0),
             stack_first: false,
             stack_trim: 1.0,
@@ -127,6 +139,8 @@ impl Amp {
         self.v1.set_sample_rate(rate as f64);
         self.v2.set_sample_rate(rate as f64);
         self.gain.set_time(SMOOTHING_MS, rate);
+        self.gain_knob.set_time(SMOOTHING_MS, rate);
+        self.volume.set_sample_rate(rate as f64);
         self.stack.set_sample_rate(rate as f64);
         for knob in &mut self.knobs {
             knob.set_time(SMOOTHING_MS, rate);
@@ -144,6 +158,10 @@ impl Amp {
         self.v1 = TriodeStage::new(chain.v1, rate);
         self.v2 = TriodeStage::new(chain.v2, rate);
         self.has_follower = chain.follower.is_some();
+        self.has_volume = chain.volume.is_some();
+        if let Some(values) = chain.volume {
+            self.volume = Volume::new(values, self.gain_knob.target() as f64, rate);
+        }
         if let Some(values) = chain.follower {
             self.follower = CathodeFollower::new(values, self.v2.operating_point().plate);
         }
@@ -182,6 +200,7 @@ impl Amp {
         self.master.set_target(master_taper(controls.master));
         self.presence.set_target(controls.presence);
         self.gain.set_target(gain_taper(controls.gain));
+        self.gain_knob.set_target(controls.gain);
         self.input_gain.set_target(db_to_gain(controls.input_db));
         self.output_gain.set_target(db_to_gain(controls.output_db));
     }
@@ -193,6 +212,9 @@ impl Amp {
         self.v2.reset();
         self.follower.reset();
         self.gain.snap();
+        self.gain_knob.snap();
+        self.volume.set_knob(self.gain_knob.target() as f64);
+        self.volume.reset();
         for knob in &mut self.knobs {
             knob.snap();
         }
@@ -219,6 +241,9 @@ impl Amp {
             follower,
             has_follower,
             gain,
+            volume,
+            has_volume,
+            gain_knob,
             stack,
             stack_first,
             stack_trim,
@@ -234,20 +259,30 @@ impl Amp {
         // The plates swing up to about the supply either way: that maps to -6 dBFS.
         let output_scale = 0.5 / power.values().b_plus * *level_trim;
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
+        let has_volume = *has_volume;
         let drive_trim = *drive_trim;
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
                 let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
+                let gain_knob = gain_knob.next_value() as f64;
                 *knob_clock += 1;
                 if *knob_clock >= KNOB_UPDATE_EVERY {
                     *knob_clock = 0;
                     stack.set_knobs(bass, mid, treble);
+                    if has_volume {
+                        volume.set_knob(gain_knob);
+                    }
                 }
                 let mut x = v1.process(*sample as f64 * FULL_SCALE_VOLTS);
                 if stack_first {
                     x = stack.process(x);
                 }
-                x = v2.process(x * gain.next_value() as f64);
+                let gain = gain.next_value() as f64;
+                x = v2.process(if has_volume {
+                    volume.process(x)
+                } else {
+                    x * gain
+                });
                 if has_follower {
                     x = follower.process(x);
                 }
@@ -427,6 +462,45 @@ mod tests {
         let mut block = vec![0.0f32; 4_410];
         amp.process(&mut block);
         assert!(block.iter().all(|&s| s.abs() < 1e-6), "{:?}", &block[..8]);
+    }
+
+    #[test]
+    fn recovers_quickly_after_a_hard_note() {
+        // A hard note shifts the bias; the sound after it must not drop out while it recovers.
+        let sr = 48_000.0;
+        for archetype in Archetype::ALL {
+            let controls = Controls {
+                archetype,
+                gain: 0.6,
+                master: 0.8,
+                ..Controls::default()
+            };
+            let soft = |amp: &mut Amp| {
+                let mut x = sine(220.0, 0.2, 0.6, sr);
+                for c in x.chunks_mut(256) {
+                    amp.process(c);
+                }
+                // From 100 ms after the hard note on.
+                rms(&x[(0.1 * sr) as usize..])
+            };
+            let mut fresh = Amp::new(sr);
+            fresh.set_controls(controls);
+            fresh.reset();
+            let steady = soft(&mut fresh);
+            let mut hit = Amp::new(sr);
+            hit.set_controls(controls);
+            hit.reset();
+            let mut hard = sine(110.0, 2.5, 0.3, sr);
+            for c in hard.chunks_mut(256) {
+                hit.process(c);
+            }
+            let after = soft(&mut hit);
+            let drop = 20.0 * (after / steady).log10();
+            assert!(
+                drop > -3.0,
+                "{archetype:?}: {drop:.1} dB after the hard note"
+            );
+        }
     }
 
     fn render(controls: Controls, input: f32) -> Vec<f32> {
