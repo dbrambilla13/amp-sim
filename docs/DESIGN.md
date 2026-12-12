@@ -211,8 +211,18 @@ Il primo stadio prende la chitarra senza condensatore di accoppiamento.
 - **Crunch**: i 0,68 µF sul primo catodo alzano il guadagno solo sopra i bassi,
   quindi i bassi restano asciutti prima della saturazione. Il secondo stadio senza
   bypass ha meno guadagno ma più margine.
-- **Chime**: i valori sono tipici, non la copia di uno schema. Mancano ancora i
-  condensatori "bright" sui volumi.
+- **Crunch, il Gain**: non è un partitore ideale ma la rete del 1959 sul canale high
+  treble (`amp-core/src/volume.rs`): accoppiamento da 22 nF, pot da 1M logaritmico con il
+  condensatore bright da 5 nF sulla parte alta, mixer 470k ∥ 470 pF verso il secondo
+  triodo, caricato dal mixer dell'altro canale (volume a zero). Sotto il massimo il bright
+  scavalca il pot sopra i bassi: a ore 12 passano medi e acuti a −9,5 dB e i 120 Hz a
+  −18 dB, dove il partitore ideale dava −20 dB a tutte le frequenze. Al massimo è piatta a
+  −7 dB. È la "croccantezza" del Plexi: i bassi restano fuori dalla saturazione del
+  secondo stadio. Introdotta perché all'ascolto il Crunch risultava gommoso.
+  Il secondo stadio ha accoppiamento trasparente (1 µF) e fuga da 10M, perché accoppiamento
+  e carico sono già nella rete.
+- **Chime**: i valori sono tipici, non la copia di uno schema. Manca ancora il
+  condensatore "bright" sul volume.
 
 CPU: 23 s di audio sul Crunch in 3,7 s, circa 6 volte più veloce del tempo reale.
 

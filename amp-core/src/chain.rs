@@ -1,6 +1,6 @@
 //! Which stages each archetype puts in its preamp, in which order, with which values.
 
-use crate::{Archetype, FollowerValues, PowerValues, StageValues, ToneStackValues};
+use crate::{Archetype, FollowerValues, PowerValues, StageValues, ToneStackValues, VolumeValues};
 
 /// An archetype's chain: first triode, Gain pot, second triode, then either the tone stack
 /// alone (between the triodes when `stack_first`) or a cathode follower driving it; then the
@@ -10,6 +10,9 @@ pub struct Chain {
     pub v1: StageValues,
     pub v2: StageValues,
     pub follower: Option<FollowerValues>,
+    /// The Gain pot as a circuit (coupling, bright capacitor, mixer). `None`: an ideal divider
+    /// into the second stage's own coupling capacitor.
+    pub volume: Option<VolumeValues>,
     pub stack: ToneStackValues,
     /// Tone stack between the two triodes (before the Gain pot) instead of after the chain.
     pub stack_first: bool,
@@ -38,6 +41,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         follower: None,
+        volume: None,
         stack: ToneStackValues::AMERICAN_CLEAN,
         stack_first: true,
         power: PowerValues::AMERICAN_CLEAN,
@@ -55,12 +59,17 @@ impl Chain {
             cin: INPUT_CIN,
             ..StageValues::ECC83_PREAMP
         },
+        // The volume network couples and loads the grid: the stage's own coupling is
+        // transparent and its leak barely loads the mixer.
         v2: StageValues {
             rk: 820.0,
             ck: 0.0,
+            cin: INPUT_CIN,
+            r_leak: 10e6,
             ..StageValues::ECC83_PREAMP
         },
         follower: Some(FollowerValues::ECC83_FOLLOWER),
+        volume: Some(VolumeValues::SUPER_LEAD),
         stack: ToneStackValues::BRITISH_CRUNCH,
         stack_first: false,
         power: PowerValues::BRITISH_CRUNCH,
@@ -87,6 +96,7 @@ impl Chain {
             r_series: 150e3,
             ..FollowerValues::ECC83_FOLLOWER
         }),
+        volume: None,
         stack: ToneStackValues::BRITISH_CHIME,
         stack_first: false,
         power: PowerValues::BRITISH_CHIME,

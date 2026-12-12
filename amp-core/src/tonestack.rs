@@ -165,7 +165,7 @@ impl ToneStackValues {
 }
 
 /// Add a conductance between `p` and `q` (or ground) to a nodal matrix.
-fn stamp<const N: usize>(m: &mut [[f64; N]; N], p: usize, q: Option<usize>, g: f64) {
+pub(crate) fn stamp<const N: usize>(m: &mut [[f64; N]; N], p: usize, q: Option<usize>, g: f64) {
     m[p][p] += g;
     if let Some(q) = q {
         m[q][q] += g;
@@ -175,7 +175,7 @@ fn stamp<const N: usize>(m: &mut [[f64; N]; N], p: usize, q: Option<usize>, g: f
 }
 
 /// Gaussian elimination with partial pivoting. The nodal matrices here are never singular.
-fn solve<const N: usize>(mut m: [[f64; N]; N], mut b: [f64; N]) -> [f64; N] {
+pub(crate) fn solve<const N: usize>(mut m: [[f64; N]; N], mut b: [f64; N]) -> [f64; N] {
     for col in 0..N {
         let pivot = (col..N)
             .max_by(|&i, &j| m[i][col].abs().total_cmp(&m[j][col].abs()))
