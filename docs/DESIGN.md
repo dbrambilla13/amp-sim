@@ -214,6 +214,60 @@ Il primo stadio prende la chitarra senza condensatore di accoppiamento.
 
 CPU: 23 s di audio sul Crunch in 3,7 s, circa 6 volte più veloce del tempo reale.
 
+## Finale
+
+`amp-core/src/power.rs`: inverter di fase, pentodi push-pull nel trasformatore
+d'uscita, controreazione e presence. Gira alla frequenza sovracampionata, dopo
+il Master (pot audio più ripido del Gain: circa −30 dB a ore 12).
+
+- **Inverter di fase**: clipping morbido (tanh) con il guadagno (27) e
+  l'escursione (±70 V) di una coppia a coda lunga 12AX7. È la parte più
+  semplificata.
+- **Accoppiamento e corrente di griglia**: ogni lato ha il suo condensatore di
+  accoppiamento e la resistenza di polarizzazione. Quando le griglie finali
+  superano il catodo assorbono corrente, il condensatore si carica e la
+  polarizzazione si sposta (blocking), poi recupera.
+- **Pentodi**: modello di Koren, con i parametri entro il 10–13% dai datasheet.
+  Le placche si muovono contro il carico riflesso da un trasformatore ideale a
+  presa centrale, `Raa/4` per metà avvolgimento. Al ginocchio la corrente smette
+  di crescere e l'uscita si appiattisce. Per ora il carico è resistivo: il carico
+  di altoparlante arriva al passo 7.
+- **Polarizzazione**: fissa (griglia regolata per la corrente a riposo) su Clean
+  e Crunch, di catodo sul Chime. Lì la tensione del catodo sale con la corrente
+  media e lo stadio comprime sulle note lunghe.
+- **Controreazione**: l'uscita torna all'ingresso dell'inverter **nello stesso
+  campione**, risolta con il metodo della secante. Un campione di ritardo rende
+  instabile l'anello: ci ho provato. β si calcola dal guadagno ad anello aperto a
+  riposo, così la riduzione di guadagno è quella di progetto. La partenza dalla
+  previsione lineare e la pendenza del campione prima chiudono quasi sempre in
+  due valutazioni.
+- **Presence**: con la controreazione riduce la controreazione sopra 2 kHz (fino
+  al 90%). Sul Chime, che non ha controreazione, apre un filtro taglia-alti
+  sull'uscita dell'inverter: è il Cut al contrario.
+
+| | American Clean | British Crunch | British Chime |
+| --- | --- | --- | --- |
+| Valvole | 4× 6L6GC | 4× EL34 | 4× EL84 |
+| B+ / griglia schermo | 460 / 450 V | 470 / 460 V | 330 / 320 V |
+| Raa | 2k | 1,7k | 4k |
+| Polarizzazione | fissa, 35 mA a valvola | fissa, 35 mA a valvola | catodo, 50 Ω e 500 µF |
+| Accoppiamento | 100 nF, 220k | 22 nF, 220k | 100 nF, 220k |
+| Controreazione | 12 dB | 8 dB | nessuna |
+| Presence | sulla controreazione | sulla controreazione | apre il Cut |
+
+Il condensatore di catodo del Chime (500 µF) è scelto per un recupero di circa
+25 ms, non copiato.
+
+Validazione con ngspice (`spice/push_pull.cir`): lo stadio d'uscita del Crunch
+in statica, con le griglie al bias ± a. Uscita a 1, 10, 30 e 60 V di pilotaggio:
+7,93, 86,56, 333,44 e 449,26 V, uguali entro 0,01 V.
+
+Uscita: mezzo primario all'alimentazione = 0,5 (−6 dBFS).
+
+CPU: 23 s di audio sul Crunch in 6,4 s, circa 3,6 volte più veloce del tempo
+reale su un core di questa macchina. Il finale costa circa quanto il
+preamplificatore.
+
 ## Tone stack
 
 `amp-core/src/tonestack.rs`: i tre archetipi usano la topologia FMV (treble,
@@ -334,7 +388,7 @@ quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
 4. ✅ Tone stack FMV (valori Fender e Marshall) e Top Boost, con la mappatura dei
    controlli comuni.
 5. ✅ Cathode follower e catena del preamplificatore per i tre archetipi.
-6. Inverter di fase, finale push-pull, controreazione e presence.
+6. ✅ Inverter di fase, finale push-pull, controreazione e presence.
 7. Alimentazione con sag e carico di altoparlante.
 8. Calibrazione dei tre archetipi all'ascolto (tutto a ore 12 = tipico) e
    misura del costo di CPU.

@@ -1,9 +1,10 @@
 //! Which stages each archetype puts in its preamp, in which order, with which values.
 
-use crate::{Archetype, FollowerValues, StageValues, ToneStackValues};
+use crate::{Archetype, FollowerValues, PowerValues, StageValues, ToneStackValues};
 
-/// An archetype's preamp: first triode, Gain pot, second triode, then either the tone stack
-/// alone (between the triodes when `stack_first`) or a cathode follower driving it.
+/// An archetype's chain: first triode, Gain pot, second triode, then either the tone stack
+/// alone (between the triodes when `stack_first`) or a cathode follower driving it; then the
+/// Master pot and the power amp.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Chain {
     pub v1: StageValues,
@@ -12,6 +13,7 @@ pub struct Chain {
     pub stack: ToneStackValues,
     /// Tone stack between the two triodes (before the Gain pot) instead of after the chain.
     pub stack_first: bool,
+    pub power: PowerValues,
 }
 
 /// The input stage takes the guitar directly: no coupling capacitor, so a large one.
@@ -33,6 +35,7 @@ impl Chain {
         follower: None,
         stack: ToneStackValues::AMERICAN_CLEAN,
         stack_first: true,
+        power: PowerValues::AMERICAN_CLEAN,
     };
 
     /// Reference: 1959 Super Lead, high-treble input. The first cathode is bypassed by only
@@ -53,6 +56,7 @@ impl Chain {
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         stack: ToneStackValues::BRITISH_CRUNCH,
         stack_first: false,
+        power: PowerValues::BRITISH_CRUNCH,
     };
 
     /// Reference: AC30 with the Top Boost: a gain stage and a cathode follower before the tone
@@ -76,6 +80,7 @@ impl Chain {
         }),
         stack: ToneStackValues::BRITISH_CHIME,
         stack_first: false,
+        power: PowerValues::BRITISH_CHIME,
     };
 
     pub fn for_archetype(archetype: Archetype) -> Self {

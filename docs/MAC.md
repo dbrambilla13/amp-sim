@@ -58,8 +58,8 @@ vero. Se satura poco anche con la pennata forte, metti prima di Amp Sim il plugi
 
 ## Cosa c'è e cosa manca
 
-- Style, Gain, Bass, Mid, Treble e Output funzionano. Presence e Master non fanno ancora
-  niente: arrivano con il finale.
+- Style, Gain, Bass, Mid, Treble, Presence, Master e Output funzionano. Il Master
+  spinge il finale: a 7–10 satura anche quello.
 - Speaker load non fa ancora niente: arriva con il carico di altoparlante.
 - Non c'è un'interfaccia grafica: Reaper mostra i controlli come cursori.
 - Licenza: i binding VST3 sono GPLv3. Per uso personale non cambia nulla; per distribuire
