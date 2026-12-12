@@ -47,9 +47,11 @@ pub struct VolumeValues {
 
 impl VolumeValues {
     /// Marshall 1959 Super Lead, high-treble channel, with the normal channel's volume at zero.
+    /// Its plate couples through 2.2 nF (22 nF is the normal channel's), as on the July 1970
+    /// drawing.
     pub const SUPER_LEAD: Self = Self {
         source: 38e3,
-        c_couple: 22e-9,
+        c_couple: 2.2e-9,
         pot: (1e6, Taper::Log),
         c_bright: 5e-9,
         r_mix: 470e3,
@@ -273,5 +275,14 @@ mod tests {
         // longer attenuates, so the bright cap has nothing to bypass.
         assert!(tilt(0.5) > 10.0, "noon {}", tilt(0.5));
         assert!(tilt(1.0) < tilt(0.5) - 6.0, "full {}", tilt(1.0));
+    }
+
+    #[test]
+    fn bright_coupling_thins_the_lows_even_at_full_volume() {
+        // The high-treble input couples through 2.2 nF into the 1M pot and the mixer: the low
+        // E is about 5 dB down on 1 kHz with the volume all the way up.
+        let v = VolumeValues::SUPER_LEAD;
+        let tilt = db(v.analog_gain(1.0, 1_000.0) / v.analog_gain(1.0, 82.0));
+        assert!((4.0..7.0).contains(&tilt), "full {tilt}");
     }
 }
