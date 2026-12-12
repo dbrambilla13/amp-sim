@@ -158,7 +158,10 @@ impl Default for AmpParams {
 
 impl AmpParams {
     fn cab_ir(&self) -> String {
-        self.cab_ir.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.cab_ir
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     fn controls(&self) -> Controls {
@@ -277,13 +280,19 @@ impl AmpPlugin {
     /// Load the saved IR (or, the first time, the first one in the folder) for `sample_rate`.
     /// Runs in `initialize`, off the audio thread.
     fn load_cab(&mut self, sample_rate: u32) {
-        self.shared.sample_rate.store(sample_rate, Ordering::Relaxed);
+        self.shared
+            .sample_rate
+            .store(sample_rate, Ordering::Relaxed);
         let dir = cab::ir_dir();
         let mut name = self.params.cab_ir();
         if name.is_empty() {
             if let Some(first) = cab::list_irs(&dir).into_iter().next() {
                 name = first;
-                *self.params.cab_ir.write().unwrap_or_else(|e| e.into_inner()) = name.clone();
+                *self
+                    .params
+                    .cab_ir
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner()) = name.clone();
             }
         }
         // A load from the window that the audio thread has not taken yet is superseded.
@@ -394,9 +403,11 @@ mod tests {
 
     #[test]
     fn cab_bypass_crossfades_and_stays_aligned() {
-        let mut plugin = AmpPlugin::default();
-        plugin.dry = vec![0.0; 64];
-        plugin.cab = Some(Box::new(Cabinet::new(&[0.0, 1.0])));
+        let mut plugin = AmpPlugin {
+            dry: vec![0.0; 64],
+            cab: Some(Box::new(Cabinet::new(&[0.0, 1.0]))),
+            ..Default::default()
+        };
         // Cab on (default): a one-sample delay.
         let mut block: Vec<f32> = (1..=64).map(|i| i as f32).collect();
         plugin.process_cab(&mut block, true);

@@ -50,7 +50,7 @@ pub fn prepare_ir(ir: Vec<f32>, ir_rate: u32, sample_rate: u32) -> Result<Vec<f3
     };
     ir.truncate(((MAX_IR_SECONDS * sample_rate as f32) as usize).max(1));
     let energy: f64 = ir.iter().map(|&v| (v as f64) * (v as f64)).sum();
-    if !(energy > 0.0) || !energy.is_finite() {
+    if !energy.is_finite() || energy <= 0.0 {
         return Err(IrError::Silent);
     }
     let scale = (1.0 / energy.sqrt()) as f32;
@@ -188,11 +188,7 @@ impl Cabinet {
             let i = PART + self.pos;
             self.input[i] = *sample;
             let window = &self.input[i + 1 - taps..=i];
-            let direct: f32 = window
-                .iter()
-                .zip(&self.head_rev)
-                .map(|(x, h)| x * h)
-                .sum();
+            let direct: f32 = window.iter().zip(&self.head_rev).map(|(x, h)| x * h).sum();
             *sample = direct + self.tail[self.pos];
             self.pos += 1;
             if self.pos == PART {
@@ -340,7 +336,10 @@ mod tests {
 
     #[test]
     fn rejects_silent_or_empty_ir() {
-        assert_eq!(prepare_ir(vec![0.0; 10], 48_000, 48_000), Err(IrError::Silent));
+        assert_eq!(
+            prepare_ir(vec![0.0; 10], 48_000, 48_000),
+            Err(IrError::Silent)
+        );
         assert_eq!(prepare_ir(vec![], 48_000, 48_000), Err(IrError::Empty));
         assert_eq!(
             prepare_ir(vec![f32::NAN; 10], 48_000, 48_000),

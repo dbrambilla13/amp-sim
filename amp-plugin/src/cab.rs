@@ -16,7 +16,9 @@ pub fn ir_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("AMP_SIM_IR_DIR") {
         return PathBuf::from(dir);
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
     home.join("Music").join("Amp Sim").join("IR")
 }
 
@@ -136,7 +138,10 @@ impl CabShared {
     }
 
     pub fn status(&self) -> String {
-        self.status.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.status
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 
@@ -173,7 +178,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("amp-sim-ir-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(list_irs(&dir).is_empty());
-        let ir: Vec<f32> = (0..2000).map(|i| (-(i as f32) / 200.0).exp() * 0.5).collect();
+        let ir: Vec<f32> = (0..2000)
+            .map(|i| (-(i as f32) / 200.0).exp() * 0.5)
+            .collect();
         write_wav(&dir.join("b.wav"), &ir, 44_100);
         write_wav(&dir.join("A.WAV"), &ir, 48_000);
         std::fs::write(dir.join("notes.txt"), "x").unwrap();
@@ -182,7 +189,11 @@ mod tests {
         let shared = CabShared::default();
         shared.sample_rate.store(48_000, Ordering::Relaxed);
         shared.select(&dir, "b.wav");
-        assert!(shared.status().contains("ms at 48.0 kHz"), "{}", shared.status());
+        assert!(
+            shared.status().contains("ms at 48.0 kHz"),
+            "{}",
+            shared.status()
+        );
         {
             let slot = shared.slot.lock().unwrap();
             assert!(slot.fresh);

@@ -122,9 +122,9 @@ stessa finestra del plugin e la stessa cassa (vedi «IR delle casse»).
 
 3. In **Impostazioni di Sistema › Suono** scegli la scheda audio come ingresso e come
    uscita. L'app usa questi due dispositivi, al loro sample rate, con un buffer da 128
-   campioni. La chitarra va nell'**ingresso 1**: l'ingresso 2 non viene usato, e il suono
-   esce uguale su entrambe le uscite. Funziona con schede da 1 o 2 ingressi e altrettante
-   uscite.
+   campioni. Collega la chitarra a uno dei due ingressi e sceglilo nella finestra con
+   **Guitar on: Input 1 / Input 2**; l'altro non si usa. Il suono esce uguale su
+   entrambe le uscite. Funziona con schede da 1 o 2 ingressi e altrettante uscite.
 4. Aprila. La prima volta macOS chiede l'accesso al microfono: consenti, altrimenti
    l'ingresso resta muto. Se l'hai negato: **Impostazioni di Sistema › Privacy e
    sicurezza › Microfono**.

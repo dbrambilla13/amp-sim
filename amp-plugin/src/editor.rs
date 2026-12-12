@@ -159,10 +159,18 @@ pub fn create(params: Arc<AmpParams>, shared: Arc<CabShared>) -> Option<Box<dyn 
                                 }
                             }
                         });
-                    if ui.button("↻").on_hover_text("Read the folder again").clicked() {
+                    if ui
+                        .button("↻")
+                        .on_hover_text("Read the folder again")
+                        .clicked()
+                    {
                         gui.rescan();
                     }
-                    if ui.button("Folder").on_hover_text("Open the IR folder").clicked() {
+                    if ui
+                        .button("Folder")
+                        .on_hover_text("Open the IR folder")
+                        .clicked()
+                    {
                         reveal(&gui.dir);
                     }
                     if let Some(name) = chosen.filter(|n| *n != current) {
