@@ -33,6 +33,7 @@ sono marchi registrati e restano solo come riferimento tecnico.
 | American Clean | Fender Twin Reverb (blackface) | 12AX7, canale Vibrato | FMV con valori Fender: medi bassi | 4× 6L6 con controreazione | quasi solo a volume alto; resta pulito a lungo |
 | British Crunch | Marshall Plexi (1959 Super Lead) | due triodi 12AX7 in cascata (canali uniti), cathode follower | FMV con valori Marshall dopo il cathode follower: medi alti | 4× EL34 con controreazione e presence | nel preamplificatore e, a master alto, nel finale |
 | British Lead | Marshall JCM800 2203 | tre triodi 12AX7 in cascata, il secondo è un cold clipper; cathode follower | come il Crunch | come il Crunch; il Master è il master volume | nel preamplificatore; il finale entra sopra Master 5 |
+| Boutique Crunch | Trainwreck Express | tre triodi 12AX7 in cascata, tone stack subito dopo il primo, nessun cathode follower | FMV con valori Marshall pilotato dalla placca: Treble e Mid decidono quanto spingono gli stadi dopo | 2× EL34 con controreazione, presence e master | nel preamplificatore; dal country rock pulito-crunch al lead |
 
 Un archetipo è una **configurazione** di moduli comuni (quali, in che ordine, con
 quali valori), non un motore a parte. Il British Lead è stato aggiunto così: una
@@ -215,13 +216,13 @@ A ±80 V la cima sale di 61 V e il fondo scende di 79 V.
 
 `amp-core/src/chain.rs`: un archetipo sceglie gli stadi, l'ordine e i valori.
 
-| | American Clean | British Crunch | British Chime | British Lead |
-| --- | --- | --- | --- | --- |
-| Primo triodo | 100k, 1,5k ∥ 25 µF | 100k, 2,7k ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 220k, 2,7k ∥ 0,68 µF |
-| Poi | tone stack, Gain | Gain | Gain | Gain (mixer prima del pot) |
-| Secondo triodo | 100k, 1,5k ∥ 25 µF | 100k, 820 Ω ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 100k, 10k senza bypass (cold clipper) |
-| Terzo triodo | — | — | — | 100k, 820 Ω senza bypass, fuga 470k |
-| Poi | — | cathode follower, tone stack | cathode follower (150k in serie), tone stack | cathode follower, tone stack |
+| | American Clean | British Crunch | British Chime | British Lead | Boutique Crunch |
+| --- | --- | --- | --- | --- | --- |
+| Primo triodo | 100k, 1,5k ∥ 25 µF | 100k, 2,7k ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 220k, 2,7k ∥ 0,68 µF | 100k, 1,5k ∥ 0,68 µF |
+| Poi | tone stack, Gain | Gain | Gain | Gain (mixer prima del pot) | tone stack (dalla placca), Gain |
+| Secondo triodo | 100k, 1,5k ∥ 25 µF | 100k, 820 Ω ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 100k, 10k senza bypass (cold clipper) | 100k, 1,5k ∥ 0,68 µF |
+| Terzo triodo | — | — | — | 100k, 820 Ω senza bypass, fuga 470k | 100k, 820 Ω senza bypass, fuga 470k |
+| Poi | — | cathode follower, tone stack | cathode follower (150k in serie), tone stack | cathode follower, tone stack | — |
 
 Il primo stadio prende la chitarra senza condensatore di accoppiamento.
 
@@ -269,6 +270,7 @@ Il primo stadio prende la chitarra senza condensatore di accoppiamento.
   la parte bassa dell'onda: è il cold clipper che dà al 2203 la sua compressione. Dove gli
   schemi differiscono (fuga del terzo stadio) ci sono valori tipici. Il terzo stadio c'è solo
   in questa catena (`Chain::v3`).
+- **Boutique Crunch**: ispirato al Trainwreck Express, l'ampli da country rock e classic rock. Il tone stack con valori Marshall (pot dei Treble da 250k) sta subito dopo il primo triodo e lo pilota la placca da 100k, come su un Fender: la sua perdita viene prima del guadagno, quindi Treble e Mid fanno anche da Gain per i due stadi dopo. Niente cathode follower; il finale è quello del Crunch con il Master. Valori tipici, tarati sulle catture NAM di un TW Express (TONE3000, fuori dal repo).
 - **Chime**: i valori sono tipici, non la copia di uno schema. Manca ancora il
   condensatore "bright" sul volume.
 
@@ -548,13 +550,13 @@ Ogni stile ha le sue manopole (Gain, Bass, Mid, Treble, Presence, Master) e il s
 cambiando stile tornano le sue. Input, canale d'ingresso, Speaker load e cassa restano
 comuni, perché dipendono dalla chitarra, dalla scheda audio e dalla cassa, non dall'ampli.
 Nel plugin c'è un gruppo di parametri per stile: American Clean tiene gli id di prima
-(`gain`, `output`…), British Crunch, British Chime e British Lead li hanno con il prefisso
-`crunch_`, `chime_` e `lead_`.
+(`gain`, `output`…), British Crunch, British Chime, British Lead e Boutique Crunch li hanno con il prefisso
+`crunch_`, `chime_`, `lead_` e `boutique_`.
 Un progetto salvato prima ritrova le sue manopole sull'American Clean.
 
 Output parte da 0 dB, tranne il British Crunch che parte da −12 dB: a ore 12 è il più
-forte, e −12 dB è il valore scelto ascoltando. Il British Lead, tarato allo stesso volume del
-Crunch, parte anche lui da −12 dB.
+forte, e −12 dB è il valore scelto ascoltando. Il British Lead e il Boutique Crunch, tarati allo stesso volume del
+Crunch, partono anche loro da −12 dB.
 
 ## Livelli automatici
 

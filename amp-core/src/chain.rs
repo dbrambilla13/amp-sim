@@ -187,6 +187,37 @@ impl Chain {
         level_db: -1.5,
     };
 
+    /// Reference: Trainwreck Express. The first triode drives the tone stack straight from its
+    /// plate, as on a Fender, then the Gain pot and two more stages with no cathode follower,
+    /// then the master and a pair of EL34s with feedback and presence. The stack's loss comes
+    /// before the gain, so Treble and Mid change how hard the later stages clip. Typical values,
+    /// not a copy of one schematic.
+    pub const BOUTIQUE_CRUNCH: Self = Self {
+        v1: StageValues {
+            ck: 0.68e-6,
+            cin: INPUT_CIN,
+            ..StageValues::ECC83_PREAMP
+        },
+        jumped: None,
+        v2: StageValues {
+            ck: 0.68e-6,
+            ..StageValues::ECC83_PREAMP
+        },
+        v3: Some(StageValues {
+            rk: 820.0,
+            ck: 0.0,
+            r_leak: 470e3,
+            ..StageValues::ECC83_PREAMP
+        }),
+        follower: None,
+        volume: None,
+        stack: ToneStackValues::BOUTIQUE_CRUNCH,
+        stack_first: true,
+        power: PowerValues::BRITISH_CRUNCH,
+        drive_db: 0.0,
+        level_db: 0.0,
+    };
+
     /// The stage whose plate drives the follower or the stack: the last one.
     pub fn last_stage(&self) -> StageValues {
         self.v3.unwrap_or(self.v2)
@@ -198,6 +229,7 @@ impl Chain {
             Archetype::BritishCrunch => Self::BRITISH_CRUNCH,
             Archetype::BritishChime => Self::BRITISH_CHIME,
             Archetype::BritishLead => Self::BRITISH_LEAD,
+            Archetype::BoutiqueCrunch => Self::BOUTIQUE_CRUNCH,
         }
     }
 }

@@ -59,7 +59,7 @@ pub struct Amp {
     power: PowerAmp,
     /// Each archetype's phase inverter, built once in [`Amp::new`]: building one is too slow
     /// for the audio thread, where a style change happens.
-    inverters: Box<[PhaseInverter; 4]>,
+    inverters: Box<[PhaseInverter; Archetype::ALL.len()]>,
     knob_clock: u32,
     /// Values that replace an archetype's [`Chain`], for calibration ([`Amp::set_tuning`]).
     tuning: Option<(Archetype, Chain)>,

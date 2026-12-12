@@ -39,6 +39,9 @@ enum Style {
     #[id = "lead"]
     #[name = "British Lead"]
     Lead,
+    #[id = "boutique"]
+    #[name = "Boutique Crunch"]
+    Boutique,
 }
 
 /// Which of a stereo input's two channels carries the guitar. The amp is mono: the other one is
@@ -60,6 +63,7 @@ impl From<Style> for Archetype {
             Style::Clean => Archetype::AmericanClean,
             Style::Crunch => Archetype::BritishCrunch,
             Style::Lead => Archetype::BritishLead,
+            Style::Boutique => Archetype::BoutiqueCrunch,
         }
     }
 }
@@ -112,7 +116,7 @@ impl AmpKnobs {
 /// noon.
 fn default_output_db(style: Style) -> f32 {
     match style {
-        Style::Crunch | Style::Lead => -12.0,
+        Style::Crunch | Style::Lead | Style::Boutique => -12.0,
         Style::Chime | Style::Clean => 0.0,
     }
 }
@@ -134,6 +138,8 @@ struct AmpParams {
     chime: AmpKnobs,
     #[nested(id_prefix = "lead", group = "British Lead")]
     lead: AmpKnobs,
+    #[nested(id_prefix = "boutique", group = "Boutique Crunch")]
+    boutique: AmpKnobs,
     #[id = "inch"]
     input_channel: EnumParam<InputChannel>,
     #[id = "input"]
@@ -182,6 +188,7 @@ impl Default for AmpParams {
             crunch: AmpKnobs::new(default_output_db(Style::Crunch)),
             chime: AmpKnobs::new(default_output_db(Style::Chime)),
             lead: AmpKnobs::new(default_output_db(Style::Lead)),
+            boutique: AmpKnobs::new(default_output_db(Style::Boutique)),
             input_channel: EnumParam::new("Input channel", InputChannel::One),
             // An interface's instrument input reaches 0 dBFS at about 3-5 V: with the strongest
             // strums peaking near -12 dBFS, +12 dB puts about 1 V into the amp, like a guitar.
@@ -223,6 +230,7 @@ impl AmpParams {
             Style::Clean => &self.clean,
             Style::Crunch => &self.crunch,
             Style::Lead => &self.lead,
+            Style::Boutique => &self.boutique,
         }
     }
 

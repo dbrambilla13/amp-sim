@@ -153,6 +153,7 @@ pub fn create(
                             (Style::Clean, "American Clean"),
                             (Style::Crunch, "British Crunch"),
                             (Style::Lead, "British Lead"),
+                            (Style::Boutique, "Boutique Crunch"),
                         ],
                     );
                 });

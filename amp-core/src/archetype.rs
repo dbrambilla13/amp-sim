@@ -13,14 +13,19 @@ pub enum Archetype {
     /// Reference: Marshall JCM800 2203. The Plexi's preamp plus a cold-clipper stage, master
     /// volume, EL34s: tighter and more compressed.
     BritishLead,
+    /// Reference: Trainwreck Express (country rock to classic rock). The tone stack right after
+    /// the first triode, so Treble also sets how hard the next two stages are driven; EL34s
+    /// with a master.
+    BoutiqueCrunch,
 }
 
 impl Archetype {
-    pub const ALL: [Archetype; 4] = [
+    pub const ALL: [Archetype; 5] = [
         Archetype::BritishChime,
         Archetype::AmericanClean,
         Archetype::BritishCrunch,
         Archetype::BritishLead,
+        Archetype::BoutiqueCrunch,
     ];
 
     /// Name shown to the musician.
@@ -30,6 +35,7 @@ impl Archetype {
             Archetype::AmericanClean => "American Clean",
             Archetype::BritishCrunch => "British Crunch",
             Archetype::BritishLead => "British Lead",
+            Archetype::BoutiqueCrunch => "Boutique Crunch",
         }
     }
 }
