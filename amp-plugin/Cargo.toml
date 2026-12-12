@@ -26,5 +26,7 @@ amp-core.workspace = true
 # `assert_process_allocs` aborts debug builds that allocate on the audio thread.
 nih_plug = { workspace = true, features = ["assert_process_allocs"] }
 nih_plug_egui.workspace = true
+# Reads the cabinet IR files.
+hound = "3.5"
 # The same version nih-plug's standalone uses: only to find the default input device.
 cpal = { version = "0.15", optional = true }
