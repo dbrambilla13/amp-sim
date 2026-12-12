@@ -379,10 +379,23 @@ preamplificatore restano su un'alimentazione fissa.
 Sul Chime il sag si somma alla polarizzazione di catodo: è l'archetipo più
 cedevole al tocco.
 
-**Altoparlante**: un altoparlante generico da 8 Ω, la bobina (6,5 Ω e
-0,6 mH ∥ 30 Ω) in serie con la risonanza del cono (35 Ω ∥ L ∥ C, 100 Hz, Q 3),
-visto attraverso il trasformatore e scalato perché 8 Ω valgano `Raa/4`.
-Impedenza: circa 41 Ω a 100 Hz, 7 Ω a 400 Hz, 20 Ω a 5 kHz, 29 Ω a 10 kHz. I
+**Altoparlante**: un altoparlante da 8 Ω nella sua cassa, la bobina (6,5 Ω e
+0,6 mH ∥ 30 Ω) in serie con la risonanza del cono (R ∥ L ∥ C), visto attraverso
+il trasformatore e scalato perché 8 Ω valgano `Raa/4`. Due casse:
+
+| Cassa | Stili | Risonanza | Picco |
+| --- | --- | --- | --- |
+| `OPEN_BACK` (combo aperto) | Clean, Chime | 100 Hz, Q 3 | circa 41 Ω |
+| `CLOSED_4X12` | Crunch, Lead | 118 Hz, Q 2 | circa 21 Ω |
+
+Il 4x12 chiuso: l'aria intrappolata irrigidisce i coni e porta la risonanza dai 75 Hz
+del Greenback in aria libera (datasheet Celestion) ai 118 Hz misurati su un Marshall
+1960B; le perdite della cassa tengono il picco più basso e largo (altezza stimata).
+Prima il Crunch usava il picco da 41 Ω: sui palm mute gonfiava la fondamentale per
+circa 10 ms dopo il colpo e ammorbidiva l'attacco. Spegnendo solo la risonanza
+l'attacco tornava uguale a quello su una resistenza; spegnendo solo la bobina, no.
+Impedenza del combo aperto: circa 41 Ω a 100 Hz, 7 Ω a 400 Hz, 20 Ω a 5 kHz, 29 Ω
+a 10 kHz. I
 30 Ω in parallelo alla bobina sono le perdite per correnti parassite: senza,
 l'impedenza cresce senza limite in alto, e quando i pentodi commutano forte la
 tensione d'uscita salta oltre ciò che il solutore riesce a seguire (è successo:

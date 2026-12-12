@@ -173,33 +173,48 @@ impl Transformer {
     }
 }
 
-/// Equivalent circuit of a generic 8 Ω guitar loudspeaker: voice coil `re` + (`le` ∥ `r2`) in
-/// series with the cone's resonance, `rm` ∥ `lm` ∥ `cm`. Resonance at 100 Hz with a peak of
-/// about 40 Ω, then the impedance rises with the voice coil's inductance. `r2` stands for the
-/// coil's eddy-current losses: the impedance levels off in the top octaves instead of growing
-/// without bound, which also keeps the output solvable when the pentodes switch hard.
+/// Equivalent circuit of an 8 Ω guitar loudspeaker in its cabinet: voice coil `re` + (`le` ∥
+/// `r2`) in series with the cone's resonance, `rm` ∥ `lm` ∥ `cm`. Above the resonance the
+/// impedance rises with the voice coil's inductance. `r2` stands for the coil's eddy-current
+/// losses: the impedance levels off in the top octaves instead of growing without bound, which
+/// also keeps the output solvable when the pentodes switch hard.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Speaker {
-    re: f64,
-    le: f64,
-    r2: f64,
-    rm: f64,
-    lm: f64,
-    cm: f64,
+pub struct Speaker {
+    pub re: f64,
+    pub le: f64,
+    pub r2: f64,
+    pub rm: f64,
+    pub lm: f64,
+    pub cm: f64,
 }
 
 const SPEAKER_NOMINAL: f64 = 8.0;
-const SPEAKER: Speaker = Speaker {
-    re: 6.5,
-    le: 0.6e-3,
-    r2: 30.0,
-    rm: 35.0,
-    // Q = 3 at 100 Hz: lm = rm / (Q ω0), cm = 1 / (ω0² lm).
-    lm: 35.0 / (3.0 * TAU * 100.0),
-    cm: 3.0 / (35.0 * TAU * 100.0),
-};
 
 impl Speaker {
+    /// Open-back combo: the cone resonates near its free-air value, 100 Hz with Q 3, with a
+    /// peak of about 40 Ω.
+    pub const OPEN_BACK: Speaker = Speaker::new(100.0, 35.0, 3.0);
+
+    /// Closed 4x12. The trapped air stiffens the cones and raises the resonance to 118 Hz, the
+    /// peak measured on a Marshall 1960B (Greenbacks resonate at 75 Hz in free air); cabinet
+    /// losses keep the peak lower and broader: about 21 Ω with Q 2 (an estimate). The taller
+    /// open-back peak swelled the fundamental of palm mutes for about 10 ms after the pick and
+    /// softened the attack.
+    pub const CLOSED_4X12: Speaker = Speaker::new(118.0, 15.0, 2.0);
+
+    /// Voice coil of a 12-inch guitar speaker and a resonance at `f0` with peak `rm` above the
+    /// coil and quality factor `q`: lm = rm / (q ω0), cm = 1 / (ω0² lm).
+    const fn new(f0: f64, rm: f64, q: f64) -> Speaker {
+        Speaker {
+            re: 6.5,
+            le: 0.6e-3,
+            r2: 30.0,
+            rm,
+            lm: rm / (q * TAU * f0),
+            cm: q / (rm * TAU * f0),
+        }
+    }
+
     /// Impedance magnitude at `hz`, in ohms.
     #[cfg(test)]
     fn impedance(&self, hz: f64) -> f64 {
@@ -237,8 +252,7 @@ struct SpeakerLoad {
 }
 
 impl SpeakerLoad {
-    fn new(scale: f64, dt: f64) -> Self {
-        let s = SPEAKER;
+    fn new(s: Speaker, scale: f64, dt: f64) -> Self {
         let g_le = dt / (2.0 * s.le * scale);
         let g_lm = dt / (2.0 * s.lm * scale);
         let g_cm = 2.0 * s.cm / scale / dt;
@@ -329,6 +343,8 @@ pub struct PowerValues {
     pub presence: Presence,
     pub supply: Supply,
     pub transformer: Transformer,
+    /// The loudspeaker and cabinet the output transformer drives, when the load is on.
+    pub speaker: Speaker,
 }
 
 impl PowerValues {
@@ -358,6 +374,7 @@ impl PowerValues {
             primary_h: 35.0,
             saturation: 300.0 / (TAU * 45.0),
         },
+        speaker: Speaker::CLOSED_4X12,
     };
 
     /// Reference: Twin Reverb AB763. Four 6L6GCs in fixed bias, more feedback: lots of clean
@@ -385,6 +402,7 @@ impl PowerValues {
             primary_h: 25.0,
             saturation: 320.0 / (TAU * 30.0),
         },
+        speaker: Speaker::OPEN_BACK,
     };
 
     /// Reference: AC30. Four EL84s with a shared cathode resistor and no global feedback.
@@ -415,6 +433,7 @@ impl PowerValues {
             primary_h: 40.0,
             saturation: 280.0 / (TAU * 55.0),
         },
+        speaker: Speaker::OPEN_BACK,
     };
 
     /// Idle grid supply (fixed bias) and cathode voltage (cathode bias).
@@ -527,7 +546,8 @@ impl PowerAmp {
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.dt = 1.0 / sample_rate;
         self.band_coeff = 1.0 - (-TAU * PRESENCE_HZ / sample_rate).exp();
-        self.speaker = SpeakerLoad::new(self.v.raa / 4.0 / SPEAKER_NOMINAL, self.dt);
+        self.speaker =
+            SpeakerLoad::new(self.v.speaker, self.v.raa / 4.0 / SPEAKER_NOMINAL, self.dt);
         self.reset();
         let idle = self.current([self.grid_supply; 2], self.cathode_idle, 0.0);
         self.supply_open = self.v.b_plus + self.v.supply.source_r * idle;
@@ -914,17 +934,24 @@ mod tests {
 
     #[test]
     fn speaker_impedance_has_a_bass_peak_and_a_rising_top() {
-        let z = |hz| SPEAKER.impedance(hz);
+        let z = |hz| Speaker::OPEN_BACK.impedance(hz);
         assert!((z(100.0) - 41.5).abs() < 0.5, "{}", z(100.0));
         assert!((6.0..10.0).contains(&z(400.0)), "{}", z(400.0));
         assert!((15.0..30.0).contains(&z(5_000.0)), "{}", z(5_000.0));
+        // The closed 4x12: a lower, higher peak at 118 Hz.
+        let closed = |hz| Speaker::CLOSED_4X12.impedance(hz);
+        assert!((closed(118.0) - 21.5).abs() < 0.5, "{}", closed(118.0));
+        assert!(closed(118.0) > closed(90.0) && closed(118.0) > closed(150.0));
     }
 
     #[test]
     fn discrete_speaker_follows_the_analog_impedance() {
         // Drive the companion model with a sine voltage and read the current back.
-        for hz in [50.0, 100.0, 400.0, 2_000.0, 8_000.0] {
-            let mut load = SpeakerLoad::new(1.0, 1.0 / SR);
+        for (spk, hz) in [Speaker::OPEN_BACK, Speaker::CLOSED_4X12]
+            .into_iter()
+            .flat_map(|spk| [50.0, 100.0, 400.0, 2_000.0, 8_000.0].map(|hz| (spk, hz)))
+        {
+            let mut load = SpeakerLoad::new(spk, 1.0, 1.0 / SR);
             let w = TAU * hz / SR;
             let n = (0.2 * SR) as usize;
             let mut peak_i = 0.0f64;
@@ -937,7 +964,7 @@ mod tests {
                 load.update(x);
             }
             let z = 1.0 / peak_i;
-            let want = SPEAKER.impedance(hz);
+            let want = spk.impedance(hz);
             assert!((z / want - 1.0).abs() < 0.01, "{hz} Hz: {z} vs {want}");
         }
     }
