@@ -625,17 +625,22 @@ quello del Chime 17 ms (un'eco di stanza).
 
 ## Plugin per Mac
 
-`packaging/macos/install.sh` installa plugin, app e IR dall'ultima build verde di `main`.
-Il repository è privato, quindi scarica con la GitHub CLI (`gh`) autenticata; gli IR
-arrivano dalla copia pubblica e se ne verifica l'hash. La CI lo controlla con
-`shellcheck`.
+`packaging/macos/install.sh` compila plugin e app sul Mac stesso dal codice di `main` (o di
+un branch con `--branch`, per provare una PR prima del merge) e scarica gli IR. La prima
+volta installa Rust con rustup; il codice resta in `~/Library/Caches/amp-sim/src`, così le
+volte dopo si ricompila solo quello che è cambiato. Il repository è privato, quindi git
+passa dalla GitHub CLI (`gh`) autenticata, senza toccare la configurazione globale di git;
+gli IR arrivano dalla copia pubblica e se ne verifica l'hash. Con `--ci` scarica invece
+l'ultima build verde del workflow macOS. La CI lo controlla con `shellcheck`.
 
-`.github/workflows/macos.yml` gira dopo ogni merge su `main` che tocca il codice, il
-packaging o il workflow stesso. Sulle PR no: su un repository privato i minuti macOS
-contano dieci volte, e a dicembre 2026 le build macOS avevano consumato più dell'80% dei
-minuti del mese. Le PR hanno la CI Linux (che compila anche il VST3), e una PR che tocca
-qualcosa di specifico del Mac si prova a mano con **Run workflow** sul suo branch. Un
-merge più nuovo annulla una build ancora in corso. Un solo job:
+Compila sul Mac perché a dicembre 2026 le build macOS su GitHub Actions avevano esaurito i
+minuti gratuiti del mese: su un repository privato i minuti macOS contano dieci volte, e
+pagare non è un'opzione. Il VST3 compilato così è solo per l'architettura del Mac che lo
+compila (non universale) e non passa dal validatore Steinberg.
+
+`.github/workflows/macos.yml` quindi gira solo a mano (**Run workflow**), per esempio prima di
+dare il plugin a qualcuno con un altro Mac. Le PR hanno la CI Linux, che compila anche il
+VST3 e consuma i minuti a tariffa normale. Un solo job:
 
 1. compila il VST3 universale (Intel e Apple Silicon) con
    `cargo xtask bundle-universal amp-plugin --release --features vst3`;

@@ -6,8 +6,10 @@ serve a farlo accettare dal Mac. C'è anche un'app standalone: vedi in fondo.
 ## Installazione con lo script (consigliata)
 
 `packaging/macos/install.sh` installa o aggiorna in un colpo il plugin, l'app e i quattro IR
-gratuiti, prendendo l'ultima build verde di `main`, toglie la quarantena da solo e, se
-macOS non accetta la firma della build, la rifà su questo Mac.
+gratuiti. Compila plugin e app sul tuo Mac dal codice di `main`: la prima volta installa
+Rust e gli strumenti di Xcode e ci mette qualche minuto, le volte dopo molto meno. Le
+build su GitHub non si usano più di default, perché i minuti macOS di GitHub Actions
+sono finiti e costano.
 
 Se `gh` è già installato e hai già fatto l'accesso (dopo il primo giro), basta una riga
 nel Terminale, senza scaricare niente:
@@ -34,11 +36,20 @@ La prima volta, o senza `gh`:
 
 Il repository è privato, quindi lo script scarica tramite la GitHub CLI (`gh`): se manca
 la installa con Homebrew (o ti dice dove scaricarla), e la prima volta ti fa accedere a
-GitHub dal browser. Per aggiornare basta rilanciarlo. `--no-app`, `--no-vst3` e
-`--no-irs` saltano una parte. Le build restano scaricabili 30 giorni: se l'ultima è più
-vecchia, su GitHub rilancia il workflow **macOS VST3** (**Run workflow**) e riprova.
+GitHub dal browser. Per aggiornare basta rilanciarlo. Altre opzioni:
 
-Senza script, i passi a mano sono questi.
+- `--branch NOME` compila un branch, per esempio quello di una PR, così la senti prima
+  del merge: `ampsim-update --branch claude/plexi-v2-bypass`. Per tornare a `main`
+  rilancia senza opzioni.
+- `--ci` scarica l'ultima build verde da GitHub Actions invece di compilare: serve che
+  qualcuno abbia lanciato a mano il workflow **macOS VST3** (**Run workflow**) negli
+  ultimi 30 giorni.
+- `--no-app`, `--no-vst3` e `--no-irs` saltano una parte.
+
+Se la prima volta si apre una finestra per gli strumenti da riga di comando di Xcode,
+installali e rilancia lo script.
+
+Senza script, i passi a mano sono questi (servono una build sulla pagina Actions).
 
 ## 1. Scarica il plugin
 

@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
-# Install (or update) Amp Sim on a Mac: the VST3 plugin, the standalone app and three free
-# cabinet IRs, from the latest green build of `main`.
+# Install (or update) Amp Sim on a Mac: the VST3 plugin, the standalone app and four free
+# cabinet IRs. By default it builds them here from the source of `main` (macOS minutes on
+# GitHub Actions count ten times on a private repository, so we do not spend them); `--ci`
+# takes the latest green build of the "macOS VST3" workflow instead.
 #
-# The repository is private, so downloads go through the GitHub CLI (`gh`), signed in to an
+# The repository is private, so it goes through the GitHub CLI (`gh`), signed in to an
 # account that can read it. Usage:
 #
-#   bash install.sh             # plugin, app and IRs
-#   bash install.sh --no-app    # also --no-vst3, --no-irs
+#   bash install.sh                    # build main here: plugin, app and IRs
+#   bash install.sh --branch NAME      # build a branch (a pull request) to try it first
+#   bash install.sh --ci               # download main's build from GitHub Actions
+#   bash install.sh --no-app           # also --no-vst3, --no-irs
 #
 # Or straight from GitHub, without downloading this file first (once gh is signed in):
 #
 #   bash <(gh api -H 'Accept: application/vnd.github.raw' repos/dbrambilla13/amp-sim/contents/packaging/macos/install.sh)
 #
-# Build artifacts are kept 30 days: if the last push to main is older, re-run the
-# "macOS VST3" workflow on GitHub (Actions › macOS VST3 › Run workflow) first.
+# The first build installs Rust (rustup) and takes a few minutes; later ones only rebuild what
+# changed. The source is kept in ~/Library/Caches/amp-sim/src. With --ci: build artifacts are
+# kept 30 days; if the last run is older, run the "macOS VST3" workflow on GitHub first.
 set -euo pipefail
 
 REPO="dbrambilla13/amp-sim"
@@ -21,16 +26,26 @@ WORKFLOW="macos.yml"
 VST3_DIR="$HOME/Library/Audio/Plug-Ins/VST3"
 IR_DIR="$HOME/Music/Amp Sim/IR"
 
-want_vst3=1 want_app=1 want_irs=1
-for arg in "$@"; do
-  case "$arg" in
+SRC="$HOME/Library/Caches/amp-sim/src"
+
+want_vst3=1 want_app=1 want_irs=1 from_ci=0 branch=main
+while [ $# -gt 0 ]; do
+  case "$1" in
     --no-vst3) want_vst3=0 ;;
     --no-app) want_app=0 ;;
     --no-irs) want_irs=0 ;;
-    -h | --help) echo "Opzioni: --no-vst3, --no-app, --no-irs"; exit 0 ;;
-    *) echo "Opzione sconosciuta: $arg (vedi --help)" >&2; exit 2 ;;
+    --ci) from_ci=1 ;;
+    --branch)
+      [ $# -ge 2 ] || { echo "--branch vuole il nome del branch" >&2; exit 2; }
+      branch="$2"
+      shift
+      ;;
+    -h | --help) echo "Opzioni: --branch NOME, --ci, --no-vst3, --no-app, --no-irs"; exit 0 ;;
+    *) echo "Opzione sconosciuta: $1 (vedi --help)" >&2; exit 2 ;;
   esac
+  shift
 done
+[ "$from_ci" = 0 ] || [ "$branch" = main ] || { echo "--ci prende solo le build di main" >&2; exit 2; }
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 fail() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
@@ -51,17 +66,8 @@ if ! gh auth status >/dev/null 2>&1; then
   gh auth login --hostname github.com --git-protocol https --web
 fi
 
-# --- Download -----------------------------------------------------------------------------
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-
-if [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; then
-  say "Cerco l'ultima build verde di main…"
-  run_id="$(gh run list -R "$REPO" --workflow "$WORKFLOW" --branch main --status success \
-    --limit 1 --json databaseId --jq '.[0].databaseId')"
-  [ -n "$run_id" ] && [ "$run_id" != null ] || fail "Nessuna build verde di main trovata."
-  echo "Build $run_id: https://github.com/$REPO/actions/runs/$run_id"
-fi
 
 # Let macOS run a bundle: drop the quarantine flag and, if the build's ad-hoc signature does
 # not verify here, sign it again on this Mac (Apple Silicon refuses unsigned code).
@@ -72,33 +78,83 @@ authorize() {
   fi
 }
 
-# Download one artifact of the run and unpack the zip inside it into $work/<name>.
-fetch() {
-  local name="$1"
-  gh run download "$run_id" -R "$REPO" -n "$name" -D "$work/$name.dl" \
-    || fail "Non riesco a scaricare $name: forse è scaduto (30 giorni). Rilancia il workflow «macOS VST3» su GitHub e riprova."
-  mkdir -p "$work/$name"
-  ditto -x -k "$work/$name.dl/$name.zip" "$work/$name"
-}
+# Each source puts the bundles in $work/vst3/Amp Sim.vst3 and $work/app/Amp Sim.app.
+if [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; then
+  if [ "$from_ci" = 1 ]; then
+    # --- Download from GitHub Actions --------------------------------------------------------
+    say "Cerco l'ultima build verde di main…"
+    run_id="$(gh run list -R "$REPO" --workflow "$WORKFLOW" --branch main --status success \
+      --limit 1 --json databaseId --jq '.[0].databaseId')"
+    [ -n "$run_id" ] && [ "$run_id" != null ] || fail "Nessuna build verde di main trovata."
+    echo "Build $run_id: https://github.com/$REPO/actions/runs/$run_id"
+    # Download one artifact of the run and unpack the zip inside it into $work/<dir>.
+    fetch() {
+      gh run download "$run_id" -R "$REPO" -n "$1" -D "$work/$1.dl" \
+        || fail "Non riesco a scaricare $1: forse è scaduto (30 giorni). Rilancia il workflow «macOS VST3» su GitHub e riprova."
+      mkdir -p "$work/$2"
+      ditto -x -k "$work/$1.dl/$1.zip" "$work/$2"
+    }
+    [ "$want_vst3" = 0 ] || fetch Amp-Sim-VST3-macOS vst3
+    [ "$want_app" = 0 ] || fetch Amp-Sim-App-macOS app
+  else
+    # --- Build on this Mac -------------------------------------------------------------------
+    if ! xcode-select -p >/dev/null 2>&1; then
+      xcode-select --install || true
+      fail "Servono gli strumenti da riga di comando di Xcode: installali dalla finestra che si è aperta, poi rilancia questo script."
+    fi
+    if ! command -v cargo >/dev/null && [ -x "$HOME/.cargo/bin/cargo" ]; then
+      export PATH="$HOME/.cargo/bin:$PATH"
+    fi
+    if ! command -v cargo >/dev/null; then
+      say "Installo Rust (rustup, una volta sola)…"
+      curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+      export PATH="$HOME/.cargo/bin:$PATH"
+    fi
+    # git signs in through gh, without touching the global git configuration.
+    git_gh() { git -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"; }
+    if [ ! -d "$SRC/.git" ]; then
+      say "Scarico il codice…"
+      mkdir -p "$(dirname "$SRC")"
+      git_gh clone -q "https://github.com/$REPO.git" "$SRC"
+    fi
+    say "Aggiorno il codice al branch $branch…"
+    git_gh -C "$SRC" fetch -q origin "$branch" || fail "Branch $branch non trovato su GitHub."
+    git -C "$SRC" checkout -q --force --detach FETCH_HEAD
+    git -C "$SRC" log -1 --format='Commit %h: %s'
+    if [ "$want_vst3" = 1 ]; then
+      say "Compilo il plugin VST3 (la prima volta qualche minuto)…"
+      (cd "$SRC" && cargo xtask bundle amp-plugin --release --features vst3)
+      mkdir -p "$work/vst3"
+      ditto "$SRC/target/bundled/Amp Sim.vst3" "$work/vst3/Amp Sim.vst3"
+      codesign --force --deep --sign - "$work/vst3/Amp Sim.vst3"
+    fi
+    if [ "$want_app" = 1 ]; then
+      say "Compilo l'app…"
+      (cd "$SRC" && cargo build --release -p amp-app)
+      mkdir -p "$work/app/Amp Sim.app/Contents/MacOS"
+      cp "$SRC/packaging/macos/Info.plist" "$work/app/Amp Sim.app/Contents/Info.plist"
+      cp "$SRC/target/release/amp-sim-app" "$work/app/Amp Sim.app/Contents/MacOS/amp-sim-app"
+      codesign --force --deep --sign - "$work/app/Amp Sim.app"
+    fi
+  fi
+fi
 
 if [ "$want_vst3" = 1 ]; then
   say "Installo il plugin VST3…"
-  fetch Amp-Sim-VST3-macOS
   mkdir -p "$VST3_DIR"
   rm -rf "$VST3_DIR/Amp Sim.vst3"
-  ditto "$work/Amp-Sim-VST3-macOS/Amp Sim.vst3" "$VST3_DIR/Amp Sim.vst3"
+  ditto "$work/vst3/Amp Sim.vst3" "$VST3_DIR/Amp Sim.vst3"
   authorize "$VST3_DIR/Amp Sim.vst3"
   echo "→ $VST3_DIR/Amp Sim.vst3 (in Reaper: Settings › Plug-ins › VST › Re-scan)"
 fi
 
 if [ "$want_app" = 1 ]; then
   say "Installo l'app…"
-  fetch Amp-Sim-App-macOS
   apps="/Applications"
   [ -w "$apps" ] || { apps="$HOME/Applications"; mkdir -p "$apps"; }
   pkill -x amp-sim-app 2>/dev/null || true
   rm -rf "$apps/Amp Sim.app"
-  ditto "$work/Amp-Sim-App-macOS/Amp Sim.app" "$apps/Amp Sim.app"
+  ditto "$work/app/Amp Sim.app" "$apps/Amp Sim.app"
   authorize "$apps/Amp Sim.app"
   echo "→ $apps/Amp Sim.app"
 fi
