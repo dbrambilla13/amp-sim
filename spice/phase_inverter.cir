@@ -1,0 +1,29 @@
+* 12AX7 long-tailed pair: the circuit of amp-core/src/inverter.rs (InverterValues::SUPER_LEAD).
+* First the rest point with both grids at the top of the tail; then the second grid is held
+* there (AC ground) and the first is swept through Rs. Koren plate current, Dempwolf grid current.
+* Run: ngspice -b spice/phase_inverter.cir
+.param mu=100 ex=1.4 kg1=1060 kp=600 kvb=300
+.param gg=6.06e-4 cg=13.9 xi=1.354
+
+.func sp(x) {ln(1+exp(x))}
+.func e1(vgk,vpk) {vpk/kp*sp(kp*(1/mu+vgk/sqrt(kvb+vpk*vpk)))}
+
+vbp bp 0 340
+rinv bp ainv 82k
+rnon bp anon 100k
+rb k t 470
+rt t 0 10k
+* plate currents from each plate to K, grid currents from each grid to K
+b1 ainv k i = 2/kg1*pwr(max(e1(v(g1,k),max(v(ainv,k),0)),0),ex)
+b2 anon k i = 2/kg1*pwr(max(e1(v(g2,k),max(v(anon,k),0)),0),ex)
+bg1 g1 k i = gg*pwr(sp(cg*v(g1,k))/cg,xi)
+bg2 g2 k i = gg*pwr(sp(cg*v(g2,k))/cg,xi)
+* Rest: both grids follow the top of the tail (ideal 1M returns that carry no current).
+egr g2 0 t 0 1
+egi in 0 t 0 1
+rs in g1 47k
+.control
+op
+print v(k) v(ainv) v(anon)
+.endc
+.end

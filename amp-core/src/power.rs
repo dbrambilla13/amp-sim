@@ -27,8 +27,15 @@
 
 use std::f64::consts::TAU;
 
+use crate::{InverterValues, PhaseInverter};
+
 const NEWTON_ITER: usize = 12;
 const TOL: f64 = 1e-6;
+/// The feedback loop is solved to `LOOP_TOL_ABS + LOOP_TOL_REL · |output|` volts: tight near
+/// rest, where a fixed error would hum as a faint noise floor, and loose on big swings, where a
+/// millivolt on hundreds of volts is nothing.
+const LOOP_TOL_ABS: f64 = 1e-5;
+const LOOP_TOL_REL: f64 = 1e-4;
 /// Split between low and high band for presence and cut.
 const PRESENCE_HZ: f64 = 2_000.0;
 /// Grid–cathode conductance of a power tube once its grid passes the cathode.
@@ -285,10 +292,8 @@ pub struct PowerValues {
     /// Plate-to-plate load reflected by the output transformer.
     pub raa: f64,
     pub bias: Bias,
-    /// Small-signal gain of the phase inverter to each output.
-    pub pi_gain: f64,
-    /// Peak swing of each phase inverter output.
-    pub pi_swing: f64,
+    /// The phase inverter (long-tailed pair) that drives the two sides.
+    pub inverter: InverterValues,
     pub coupling_c: f64,
     pub bias_r: f64,
     /// Phase inverter output impedance plus the grid stopper.
@@ -308,8 +313,7 @@ impl PowerValues {
         screen: 460.0,
         raa: 1_700.0,
         bias: Bias::Fixed { idle: 0.035 },
-        pi_gain: 27.0,
-        pi_swing: 70.0,
+        inverter: InverterValues::SUPER_LEAD,
         coupling_c: 22e-9,
         bias_r: 220e3,
         source_r: 35e3,
@@ -331,8 +335,7 @@ impl PowerValues {
         screen: 450.0,
         raa: 2_000.0,
         bias: Bias::Fixed { idle: 0.035 },
-        pi_gain: 27.0,
-        pi_swing: 70.0,
+        inverter: InverterValues::AB763,
         coupling_c: 100e-9,
         bias_r: 220e3,
         source_r: 35e3,
@@ -357,8 +360,7 @@ impl PowerValues {
             rk: 50.0,
             ck: 500e-6,
         },
-        pi_gain: 27.0,
-        pi_swing: 70.0,
+        inverter: InverterValues::AC30,
         coupling_c: 100e-9,
         bias_r: 220e3,
         source_r: 35e3,
@@ -408,6 +410,7 @@ fn bisect(f: impl Fn(f64) -> f64, mut lo: f64, mut hi: f64) -> f64 {
 /// One power amp running sample by sample. Real-time safe.
 pub struct PowerAmp {
     v: PowerValues,
+    pi: PhaseInverter,
     dt: f64,
     grid_supply: f64,
     cathode_idle: f64,
@@ -437,10 +440,18 @@ pub struct PowerAmp {
 }
 
 impl PowerAmp {
+    /// Builds the phase inverter's table: not for the audio thread (see [`PowerAmp::with`]).
     pub fn new(values: PowerValues, sample_rate: f64) -> Self {
+        Self::with(values, PhaseInverter::new(values.inverter), sample_rate)
+    }
+
+    /// With a phase inverter built beforehand for `values.inverter`. Real-time safe.
+    pub fn with(values: PowerValues, pi: PhaseInverter, sample_rate: f64) -> Self {
+        debug_assert_eq!(pi.values(), values.inverter);
         let (grid_supply, cathode_idle) = values.idle();
         let mut amp = Self {
             v: values,
+            pi,
             dt: 1.0 / sample_rate,
             grid_supply,
             cathode_idle,
@@ -524,8 +535,8 @@ impl PowerAmp {
 
     /// Half-primary voltage for a phase inverter input held at `u`, without memory.
     fn static_output(&self, u: f64) -> f64 {
-        let a = self.v.pi_swing * (self.v.pi_gain * u / self.v.pi_swing).tanh();
-        let g = [self.grid_supply + a, self.grid_supply - a];
+        let (non, inv) = self.pi.process(u);
+        let g = [self.grid_supply + non, self.grid_supply + inv];
         self.solve_output(g, self.cathode_idle, 0.0, (4.0 / self.v.raa, 0.0))
     }
 
@@ -570,32 +581,34 @@ impl PowerAmp {
         x
     }
 
-    /// Phase inverter (and the Cut filter) for input `u`: its output and the Cut filter's next
-    /// state. Pure.
+    /// Phase inverter (and the Cut filter) for input `u`: the swing of each side and the Cut
+    /// filter's next state. Pure.
     #[inline]
-    fn phase_inverter(&self, u: f64, presence: f64) -> (f64, f64) {
-        let v = &self.v;
-        let a = v.pi_swing * (v.pi_gain * u / v.pi_swing).tanh();
-        match v.presence {
+    fn phase_inverter(&self, u: f64, presence: f64) -> ([f64; 2], f64) {
+        let (non, inv) = self.pi.process(u);
+        match self.v.presence {
             Presence::Cut => {
-                let low = self.cut_low + self.band_coeff * (a - self.cut_low);
-                (low + (0.25 + 0.75 * presence) * (a - low), low)
+                // The Cut network sits between the two plates: it filters what they do apart.
+                let (common, diff) = (0.5 * (non + inv), 0.5 * (non - inv));
+                let low = self.cut_low + self.band_coeff * (diff - self.cut_low);
+                let diff = low + (0.25 + 0.75 * presence) * (diff - low);
+                ([common + diff, common - diff], low)
             }
-            Presence::Feedback => (a, self.cut_low),
+            Presence::Feedback => ([non, inv], self.cut_low),
         }
     }
 
-    /// Grids, coupling capacitors and output for a phase inverter output `a`, from the current
-    /// state. Pure: returns (grids, capacitor voltages, half-primary voltage).
+    /// Grids, coupling capacitors and output for the phase inverter's swings `a`, from the
+    /// current state. Pure: returns (grids, capacitor voltages, half-primary voltage).
     #[inline]
-    fn forward(&self, a: f64, guess: f64) -> ([f64; 2], [f64; 2], f64) {
+    fn forward(&self, a: [f64; 2], guess: f64) -> ([f64; 2], [f64; 2], f64) {
         let v = &self.v;
         let r = v.source_r + self.dt / v.coupling_c;
         let k = self.cathode;
         let supply = self.grid_supply;
         let mut grid = self.grid;
         let mut cap = self.cap;
-        for (side, drive) in [a, -a].into_iter().enumerate() {
+        for (side, drive) in a.into_iter().enumerate() {
             // Unknown: the grid voltage. The capacitor integrates the current it passes. Well
             // below the cathode no grid current flows and the circuit is linear: solve it
             // directly and skip Newton.
@@ -654,12 +667,13 @@ impl PowerAmp {
         // with the loop's slope from the last sample: two evaluations usually settle it.
         let guess = 2.0 * self.half - self.half_prev;
         let mut best = eval(guess);
+        let tol = LOOP_TOL_ABS + LOOP_TOL_REL * guess.abs();
         if self.beta != 0.0 {
             let (mut h0, mut r0) = (guess, best.0.2 - guess);
             let mut slope = self.slope;
             let mut h1 = h0 - r0 / (slope - 1.0);
             for _ in 0..6 {
-                if r0.abs() < 1e-3 {
+                if r0.abs() < tol {
                     break;
                 }
                 best = eval(h1);
@@ -668,7 +682,7 @@ impl PowerAmp {
                     // dH/dh, kept negative: the loop is negative feedback.
                     slope = (1.0 + (r1 - r0) / (h1 - h0)).min(-1e-3);
                 }
-                if r1.abs() < 1e-3 || r1 == r0 {
+                if r1.abs() < tol || r1 == r0 {
                     break;
                 }
                 let h2 = h1 - r1 * (h1 - h0) / (r1 - r0);
