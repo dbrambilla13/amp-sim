@@ -9,7 +9,7 @@
 //!          └──── β · presence filter ◄─────────────── output
 //! ```
 //!
-//! - The phase inverter is a soft clipper with the gain and swing of a 12AX7 long-tailed pair.
+//! - The phase inverter is a 12AX7 long-tailed pair, solved beforehand into a table.
 //! - Each side's coupling capacitor charges when its power grids draw current, which shifts the
 //!   bias after a loud passage (blocking) and recovers through the bias resistor.
 //! - The pentodes follow Koren's model. Their plates swing against the load reflected through an
@@ -22,6 +22,9 @@
 //!   Chime), presence opens the Cut filter on the phase inverter's output instead.
 //! - The supply sags: the rectifier charges the reservoir capacitor through its source
 //!   resistance while the power tubes draw from it, so B+ and the screens fall on loud chords.
+//! - The output transformer's primary inductance sits across the load. It rolls off the lowest
+//!   bass and, past its flux limit, its core saturates: on loud low notes the magnetising current
+//!   takes the plates' current and the output flattens.
 //! - The load is a resistor or a loudspeaker: a voice coil (resistance and inductance) in series
 //!   with the cone's resonance (a parallel RLC), seen through the output transformer.
 
@@ -145,6 +148,29 @@ pub struct Supply {
     pub source_r: f64,
     /// Reservoir capacitor, in farads.
     pub reservoir_c: f64,
+}
+
+/// Output transformer core: primary inductance that saturates. Typical values for each amp's
+/// transformer, not measured ones.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Transformer {
+    /// Plate-to-plate primary inductance at low level, in henries.
+    pub primary_h: f64,
+    /// Half-primary flux, in volt-seconds, at which the magnetising current has doubled.
+    pub saturation: f64,
+}
+
+impl Transformer {
+    /// Magnetising current through half the primary for flux `flux` (V·s), with its slope.
+    /// Linear at low level, then the current rises as the fifth power of the flux: the core's
+    /// knee, with no hysteresis.
+    #[inline]
+    fn magnetising(&self, flux: f64) -> (f64, f64) {
+        let l = self.primary_h / 4.0;
+        let r = flux / self.saturation;
+        let r4 = (r * r) * (r * r);
+        (flux / l * (1.0 + r4), (1.0 + 5.0 * r4) / l)
+    }
 }
 
 /// Equivalent circuit of a generic 8 Ω guitar loudspeaker: voice coil `re` + (`le` ∥ `r2`) in
@@ -302,6 +328,7 @@ pub struct PowerValues {
     pub feedback_db: f64,
     pub presence: Presence,
     pub supply: Supply,
+    pub transformer: Transformer,
 }
 
 impl PowerValues {
@@ -324,6 +351,11 @@ impl PowerValues {
             source_r: 45.0,
             reservoir_c: 50e-6,
         },
+        // A small transformer for 100 W: a full swing saturates it below about 45 Hz.
+        transformer: Transformer {
+            primary_h: 20.0,
+            saturation: 300.0 / (TAU * 45.0),
+        },
     };
 
     /// Reference: Twin Reverb AB763. Four 6L6GCs in fixed bias, more feedback: lots of clean
@@ -345,6 +377,11 @@ impl PowerValues {
         supply: Supply {
             source_r: 40.0,
             reservoir_c: 70e-6,
+        },
+        // The heaviest transformer: a full swing saturates it only below about 30 Hz.
+        transformer: Transformer {
+            primary_h: 25.0,
+            saturation: 320.0 / (TAU * 30.0),
         },
     };
 
@@ -370,6 +407,11 @@ impl PowerValues {
         supply: Supply {
             source_r: 250.0,
             reservoir_c: 32e-6,
+        },
+        // Small for 30 W: a full swing saturates it below about 55 Hz.
+        transformer: Transformer {
+            primary_h: 40.0,
+            saturation: 280.0 / (TAU * 55.0),
         },
     };
 
@@ -429,6 +471,8 @@ pub struct PowerAmp {
     grid: [f64; 2],
     half: f64,
     half_prev: f64,
+    /// Flux in half the output transformer's primary, in volt-seconds.
+    flux: f64,
     /// Slope of the output against the feedback loop's guess, from the last sample.
     slope: f64,
     cathode: f64,
@@ -466,6 +510,7 @@ impl PowerAmp {
             grid: [0.0; 2],
             half: 0.0,
             half_prev: 0.0,
+            flux: 0.0,
             slope: -1.0,
             cathode: 0.0,
             fb_low: 0.0,
@@ -524,6 +569,7 @@ impl PowerAmp {
         self.grid = [self.grid_supply; 2];
         self.half = 0.0;
         self.half_prev = 0.0;
+        self.flux = 0.0;
         self.slope = -1.0;
         self.cathode = self.cathode_idle;
         self.fb_low = 0.0;
@@ -642,11 +688,18 @@ impl PowerAmp {
     /// the knob in `0..=1`. Returns the half-primary voltage (the output transformer's swing).
     #[inline]
     pub fn process(&mut self, drive: f64, presence: f64) -> f64 {
-        (self.load_g, self.load_j) = if self.speaker_on {
+        let (g, j) = if self.speaker_on {
             self.speaker.linear()
         } else {
             (4.0 / self.v.raa, 0.0)
         };
+        // The primary inductance in parallel with the load, trapezoidal, with its slope taken
+        // at the flux of the last sample: i = i(flux) + g_m · (h + h_last). Linear in this
+        // sample's output, so the output solve stays as it is. At this sample rate the step
+        // changes the flux by a tiny fraction and the error is negligible.
+        let (i_m, di_m) = self.v.transformer.magnetising(self.flux);
+        let g_m = di_m * 0.5 * self.dt;
+        (self.load_g, self.load_j) = (g + g_m, j - i_m - g_m * self.half);
         // The feedback signal is linear in this sample's output h: fb = alpha·h + gamma (the
         // presence band split is a one-pole filter).
         let c = self.band_coeff;
@@ -691,6 +744,7 @@ impl PowerAmp {
             self.slope = slope;
         }
         let ((grid, cap, half), cut_low) = best;
+        self.flux += 0.5 * self.dt * (half + self.half);
         self.half_prev = self.half;
         self.grid = grid;
         self.cap = cap;
@@ -710,7 +764,11 @@ impl PowerAmp {
             self.speaker.update(half);
         }
         self.fb_low += c * (half - self.fb_low);
-        if !(half.is_finite() && self.b_plus.is_finite() && self.cathode.is_finite()) {
+        if !(half.is_finite()
+            && self.b_plus.is_finite()
+            && self.cathode.is_finite()
+            && self.flux.is_finite())
+        {
             // Never expected, but a stuck NaN would silence the plugin until reloaded.
             self.reset();
             return 0.0;
@@ -963,5 +1021,91 @@ mod tests {
         };
         let (sagging, firm) = (late(values), late(stiff));
         assert!(sagging < 0.97 * firm, "sag {sagging}, stiff {firm}");
+    }
+
+    /// The same power amp with an ideal transformer (`ideal`) or a core that never saturates.
+    fn without_core(values: PowerValues, ideal: bool) -> PowerValues {
+        PowerValues {
+            transformer: if ideal {
+                Transformer {
+                    primary_h: 1e9,
+                    saturation: 1e9,
+                }
+            } else {
+                Transformer {
+                    saturation: 1e9,
+                    ..values.transformer
+                }
+            },
+            ..values
+        }
+    }
+
+    /// Amplitude of the `hz` component of the last half of `x`.
+    fn fundamental(x: &[f64], hz: f64) -> f64 {
+        let w = TAU * hz / SR;
+        let start = x.len() / 2;
+        let (mut c, mut s) = (0.0, 0.0);
+        for (i, v) in x.iter().enumerate().skip(start) {
+            c += v * (w * i as f64).cos();
+            s += v * (w * i as f64).sin();
+        }
+        2.0 * (c * c + s * s).sqrt() / (x.len() - start) as f64
+    }
+
+    #[test]
+    fn transformer_rolls_off_the_deepest_bass() {
+        // No feedback (British Chime): the primary inductance against the reflected load sets
+        // a corner near 20 Hz.
+        let v = PowerValues::BRITISH_CHIME;
+        let db = |hz: f64| {
+            let level = |values| {
+                let mut amp = PowerAmp::new(values, SR);
+                fundamental(&sine(&mut amp, 0.01, hz, 0.6, 0.5), hz)
+            };
+            20.0 * (level(v) / level(without_core(v, true))).log10()
+        };
+        let (deep, low, mid) = (db(20.0), db(40.0), db(200.0));
+        assert!((-4.5..-1.5).contains(&deep), "20 Hz: {deep} dB");
+        assert!(low > deep && low < -0.2, "40 Hz: {low} dB");
+        assert!(mid.abs() < 0.1, "200 Hz: {mid} dB");
+    }
+
+    #[test]
+    fn core_saturates_on_loud_low_notes() {
+        let v = PowerValues::BRITISH_CRUNCH;
+        let ratio = |hz: f64| {
+            let level = |values| {
+                let mut amp = PowerAmp::new(values, SR);
+                amp.set_speaker_load(true);
+                fundamental(&sine(&mut amp, 3.0, hz, 0.6, 0.5), hz)
+            };
+            level(v) / level(without_core(v, false))
+        };
+        let (deep, high) = (ratio(41.0), ratio(400.0));
+        assert!(deep < 0.93, "41 Hz: {deep}");
+        assert!((high - 1.0).abs() < 0.005, "400 Hz: {high}");
+        // Quietly, the core stays linear.
+        let mut sat = PowerAmp::new(v, SR);
+        let mut lin = PowerAmp::new(without_core(v, false), SR);
+        let quiet = fundamental(&sine(&mut sat, 0.3, 41.0, 0.6, 0.5), 41.0)
+            / fundamental(&sine(&mut lin, 0.3, 41.0, 0.6, 0.5), 41.0);
+        assert!((quiet - 1.0).abs() < 0.005, "quiet 41 Hz: {quiet}");
+    }
+
+    #[test]
+    fn transformer_passes_no_dc() {
+        // The two sides clip unevenly, so the plates' difference carries a DC part. The
+        // primary inductance shorts it: what reaches the loudspeaker averages to zero.
+        let mean = |values| {
+            let mut amp = PowerAmp::new(values, SR);
+            let out = sine(&mut amp, 3.0, 200.0, 1.0, 0.5);
+            let tail = &out[(0.5 * SR) as usize..];
+            tail.iter().sum::<f64>() / tail.len() as f64
+        };
+        let v = PowerValues::BRITISH_CRUNCH;
+        let (with, ideal) = (mean(v), mean(without_core(v, true)));
+        assert!(ideal.abs() > 1.0, "ideal transformer: {ideal} V");
+        assert!(with.abs() < 0.1 * ideal.abs(), "with the core: {with} V");
     }
 }
