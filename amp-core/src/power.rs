@@ -244,7 +244,10 @@ pub struct PowerValues {
     pub tube: Pentode,
     pub tubes_per_side: f64,
     pub b_plus: f64,
+    /// Screen supply at idle, in volts: B+ less its idle drop when there is no screen resistor.
     pub screen: f64,
+    /// Resistor from the screen supply to each side's screens, in ohms (0: none).
+    pub screen_r: f64,
     /// Plate-to-plate load reflected by the output transformer.
     pub raa: f64,
     pub bias: Bias,
@@ -269,7 +272,9 @@ impl PowerValues {
         tube: Pentode::EL34,
         tubes_per_side: 2.0,
         b_plus: 470.0,
-        screen: 460.0,
+        // 500 Ω to each pair's screens from the plate supply, as on the 1970 drawing.
+        screen: 470.0,
+        screen_r: 500.0,
         raa: 1_700.0,
         bias: Bias::Fixed { idle: 0.035 },
         inverter: InverterValues::SUPER_LEAD,
@@ -300,6 +305,7 @@ impl PowerValues {
         tubes_per_side: 2.0,
         b_plus: 460.0,
         screen: 450.0,
+        screen_r: 0.0,
         raa: 2_000.0,
         bias: Bias::Fixed { idle: 0.035 },
         inverter: InverterValues::AB763,
@@ -328,6 +334,7 @@ impl PowerValues {
         tubes_per_side: 2.0,
         b_plus: 330.0,
         screen: 320.0,
+        screen_r: 0.0,
         raa: 4_000.0,
         bias: Bias::Cathode {
             rk: 50.0,
@@ -358,17 +365,78 @@ impl PowerValues {
         match self.bias {
             Bias::Fixed { idle } => {
                 // Bisection: the plate current rises with the grid voltage.
-                let f = |vg: f64| self.tube.plate(vg, self.b_plus, self.screen).0 - idle;
+                let f = |vg: f64| self.tube_at(vg, self.b_plus, self.screen, self.screen).ip - idle;
                 (bisect(f, -200.0, 0.0), 0.0)
             }
             Bias::Cathode { rk, .. } => {
                 let f = |vk: f64| {
                     let (vp, vs) = (self.b_plus - vk, self.screen - vk);
-                    let ik = self.tube.plate(-vk, vp, vs).0 + self.tube.screen(-vk, vp, vs);
+                    let t = self.tube_at(-vk, vp, vs, vs);
+                    let ik = t.ip + t.is;
                     vk - rk * tubes * ik
                 };
                 (0.0, bisect(f, 0.0, 100.0))
             }
+        }
+    }
+}
+
+/// One tube's currents at a solved screen voltage.
+#[derive(Debug, Clone, Copy)]
+struct TubeState {
+    ip: f64,
+    /// dIp/dVak, the screen following.
+    dip: f64,
+    is: f64,
+    /// Screen–cathode voltage.
+    vs: f64,
+}
+
+impl PowerValues {
+    /// One tube's currents for grid `vgk` and plate `vak`, its screens fed from `vsup` through
+    /// the side's screen resistor (shared by `tubes_per_side` tubes), solved by Newton from
+    /// screen voltage `guess`.
+    #[inline]
+    fn tube_at(&self, vgk: f64, vak: f64, vsup: f64, guess: f64) -> TubeState {
+        let mut state = self.tube_linear(vgk, vak, vsup, guess);
+        for _ in 0..NEWTON_ITER {
+            let previous = state.vs;
+            state = self.tube_linear(vgk, vak, vsup, previous);
+            if (state.vs - previous).abs() < 1e-6 {
+                break;
+            }
+        }
+        state
+    }
+
+    /// One Newton step on the screen voltage from `guess`, with the currents carried to the
+    /// new screen voltage along their slope instead of evaluated again: inside the output
+    /// solve, whose own iterations bring the screen along, that halves the tube evaluations.
+    #[inline]
+    fn tube_linear(&self, vgk: f64, vak: f64, vsup: f64, guess: f64) -> TubeState {
+        if self.screen_r == 0.0 {
+            let (ip, _, dip) = self.tube.plate(vgk, vak, vsup);
+            let is = self.tube.screen(vgk, vak, vsup);
+            return TubeState {
+                ip,
+                dip,
+                is,
+                vs: vsup,
+            };
+        }
+        let r = self.screen_r * self.tubes_per_side;
+        let vs0 = guess.clamp(1.0, vsup.max(1.0));
+        let (ip, is) = self.tube.currents(vgk, vak, vs0);
+        let f = vs0 + r * is.v - vsup;
+        let vs = (vs0 - f / (1.0 + r * is.s)).clamp(1.0, vsup.max(1.0));
+        let moved = vs - vs0;
+        // The screen falls as the plate takes less of the cathode current: dVs/dVa.
+        let dvs = -r * is.p / (1.0 + r * is.s);
+        TubeState {
+            ip: ip.v + ip.s * moved,
+            dip: ip.p + ip.s * dvs,
+            is: is.v + is.s * moved,
+            vs,
         }
     }
 }
@@ -415,6 +483,8 @@ pub struct PowerAmp {
     cathode: f64,
     fb_low: f64,
     cut_low: f64,
+    /// Each side's screen–cathode voltage, from the last sample: where the screen solve starts.
+    screen_v: [f64; 2],
     /// Plate and screen supplies, after the sag.
     b_plus: f64,
     screen: f64,
@@ -454,6 +524,7 @@ impl PowerAmp {
             cut_low: 0.0,
             b_plus: values.b_plus,
             screen: values.screen,
+            screen_v: [values.screen; 2],
         };
         amp.set_sample_rate(sample_rate);
         amp
@@ -495,9 +566,11 @@ impl PowerAmp {
     #[inline]
     fn current(&self, g: [f64; 2], k: f64, half: f64) -> f64 {
         let (v, s) = (&self.v, self.screen - k);
-        let side =
-            |g: f64, plate: f64| v.tube.plate(g - k, plate, s).0 + v.tube.screen(g - k, plate, s);
-        v.tubes_per_side * (side(g[0], self.b_plus - half - k) + side(g[1], self.b_plus + half - k))
+        let side = |i: usize, plate: f64| {
+            let t = v.tube_at(g[i] - k, plate, s, self.screen_v[i]);
+            t.ip + t.is
+        };
+        v.tubes_per_side * (side(0, self.b_plus - half - k) + side(1, self.b_plus + half - k))
     }
 
     pub fn reset(&mut self) {
@@ -514,6 +587,7 @@ impl PowerAmp {
         self.cut_low = 0.0;
         self.b_plus = self.v.b_plus;
         self.screen = self.v.screen;
+        self.screen_v = [self.v.screen; 2];
         self.speaker.reset();
     }
 
@@ -537,28 +611,54 @@ impl PowerAmp {
         let rh = v.tubes_per_side / load.0;
         let offset = load.1 / load.0;
         let screen = self.screen - k;
-        // Largest plate current of each side: its plate far above the knee.
-        let max_a = v.tube.plate(g[0] - k, 1e6, screen).0;
-        let max_b = v.tube.plate(g[1] - k, 1e6, screen).0;
-        let (mut lo, mut hi) = (offset - rh * max_b - 1e-9, offset + rh * max_a + 1e-9);
-        let mut x = guess.clamp(lo, hi);
+        // The bracket (each side's largest plate current, its plate far above the knee) costs
+        // two tube evaluations, and Newton from the last sample's answer seldom needs it:
+        // built only when a step is long or leaves the interval known so far.
+        let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+        let mut bracketed = false;
+        let mut x = guess;
+        let mut vs = self.screen_v;
         for _ in 0..NEWTON_ITER + 40 {
-            let (ia, _, dia) = v.tube.plate(g[0] - k, self.b_plus - x - k, screen);
-            let (ib, _, dib) = v.tube.plate(g[1] - k, self.b_plus + x - k, screen);
+            // Once Newton has needed the bracket the case is a hard one: each step then solves
+            // the screens fully, so every residual is a true one and narrows the bracket.
+            let tube = |i: usize, plate: f64| {
+                if bracketed {
+                    v.tube_at(g[i] - k, plate, screen, vs[i])
+                } else {
+                    v.tube_linear(g[i] - k, plate, screen, vs[i])
+                }
+            };
+            let (a, b) = (tube(0, self.b_plus - x - k), tube(1, self.b_plus + x - k));
+            let screen_moved = (a.vs - vs[0]).abs().max((b.vs - vs[1]).abs()) > 1e-3;
+            vs = [a.vs, b.vs];
+            let (ia, dia, ib, dib) = (a.ip, a.dip, b.ip, b.dip);
             let f = x - offset - rh * (ia - ib);
-            if f > 0.0 {
+            // While the screens still move, f is not yet the true residual: it cannot narrow
+            // the bracket.
+            if screen_moved && !bracketed {
+            } else if f > 0.0 {
                 hi = x;
             } else {
                 lo = x;
             }
             let df = 1.0 + rh * (dia + dib);
             let mut next = x - f / df;
-            if !(next > lo && next < hi) {
-                next = 0.5 * (lo + hi);
+            // A long step may leave the range the plates can reach at all.
+            if !(next > lo && next < hi) || (!bracketed && (next - x).abs() > 10.0) {
+                if !bracketed {
+                    bracketed = true;
+                    let max_a = v.tube.plate(g[0] - k, 1e6, screen).0;
+                    let max_b = v.tube.plate(g[1] - k, 1e6, screen).0;
+                    lo = lo.max(offset - rh * max_b - 1e-9);
+                    hi = hi.min(offset + rh * max_a + 1e-9);
+                }
+                if !(next > lo && next < hi) {
+                    next = 0.5 * (lo + hi);
+                }
             }
             let step = next - x;
             x = next;
-            if step.abs() < TOL || hi - lo < TOL {
+            if (step.abs() < TOL && !screen_moved) || hi - lo < TOL {
                 break;
             }
         }
@@ -690,7 +790,18 @@ impl PowerAmp {
         self.cut_low = cut_low;
 
         let v = self.v;
-        let current = self.current(grid, self.cathode, half);
+        // Each side's currents, its screen voltage carried one Newton step (the output solve
+        // already brought it close).
+        let (k, sup) = (self.cathode, self.screen - self.cathode);
+        let mut current = 0.0;
+        for (i, plate) in [self.b_plus - half - k, self.b_plus + half - k]
+            .into_iter()
+            .enumerate()
+        {
+            let t = v.tube_linear(grid[i] - k, plate, sup, self.screen_v[i]);
+            self.screen_v[i] = t.vs;
+            current += v.tubes_per_side * (t.ip + t.is);
+        }
         if let Bias::Cathode { rk, ck } = v.bias {
             self.cathode += self.dt * (current - self.cathode / rk) / ck;
         }
@@ -740,7 +851,9 @@ mod tests {
         ] {
             let (vg, _) = values.idle();
             assert!((lo..hi).contains(&vg), "{vg} V");
-            let ip = values.tube.plate(vg, values.b_plus, values.screen).0;
+            let ip = values
+                .tube_at(vg, values.b_plus, values.screen, values.screen)
+                .ip;
             assert!((ip - 0.035).abs() < 1e-6, "{ip} A");
         }
         // AC30-style cathode bias: around 10 V on the cathode, a hot idle current.
@@ -754,15 +867,15 @@ mod tests {
     #[test]
     fn matches_ngspice_static_transfer() {
         // `ngspice -b spice/push_pull.cir`: two EL34s per side, grids at the idle bias ± a.
-        assert!((PowerValues::BRITISH_CRUNCH.idle().0 + 41.4880105692143).abs() < 1e-6);
+        assert!((PowerValues::BRITISH_CRUNCH.idle().0 + 42.0168110740219).abs() < 1e-6);
         let values = PowerValues::BRITISH_CRUNCH;
         let amp = PowerAmp::new(values, SR);
         let (vg, _) = values.idle();
         for (a, want) in [
-            (1.0, 8.596363),
-            (10.0, 85.82636),
-            (30.0, 281.8651),
-            (60.0, 431.0780),
+            (1.0, 7.913355),
+            (10.0, 78.01002),
+            (30.0, 241.7550),
+            (60.0, 431.0775),
         ] {
             let got = amp.solve_output([vg + a, vg - a], 0.0, 0.0, (4.0 / values.raa, 0.0));
             assert!(

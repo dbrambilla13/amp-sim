@@ -83,8 +83,43 @@ impl Pentode {
         match self {
             Pentode::Koren(t) => t.plate(vgk, vpk, vg2k),
             Pentode::Ayumi(t) => {
-                let ip = t.currents(D::grid(vgk), D::plate(vpk), vg2k).0;
+                let ip = t.currents(D::grid(vgk), D::plate(vpk), D::constant(vg2k)).0;
                 (ip.v, ip.g, ip.p)
+            }
+        }
+    }
+
+    /// Plate and screen currents with their derivatives with respect to Vg1k (`g`), Vpk (`p`)
+    /// and Vg2k (`s`): what a screen resistor's solve needs.
+    #[inline]
+    pub fn currents(&self, vgk: f64, vpk: f64, vg2k: f64) -> (D, D) {
+        match self {
+            Pentode::Ayumi(t) => t.currents(D::grid(vgk), D::plate(vpk), D::screen(vg2k)),
+            Pentode::Koren(t) => {
+                // Finite differences: Koren's tubes have no screen resistor in any archetype.
+                let h = 1e-4;
+                let f = |g: f64, p: f64, s: f64| (t.plate(g, p, s).0, t.screen(g, p, s));
+                let at = f(vgk, vpk, vg2k);
+                let d = |a: (f64, f64), b: (f64, f64)| {
+                    ((a.0 - b.0) / (2.0 * h), (a.1 - b.1) / (2.0 * h))
+                };
+                let dg = d(f(vgk + h, vpk, vg2k), f(vgk - h, vpk, vg2k));
+                let dp = d(f(vgk, vpk + h, vg2k), f(vgk, vpk - h, vg2k));
+                let ds = d(f(vgk, vpk, vg2k + h), f(vgk, vpk, vg2k - h));
+                (
+                    D {
+                        v: at.0,
+                        g: dg.0,
+                        p: dp.0,
+                        s: ds.0,
+                    },
+                    D {
+                        v: at.1,
+                        g: dg.1,
+                        p: dp.1,
+                        s: ds.1,
+                    },
+                )
             }
         }
     }
@@ -94,7 +129,11 @@ impl Pentode {
     pub fn screen(&self, vgk: f64, vpk: f64, vg2k: f64) -> f64 {
         match self {
             Pentode::Koren(t) => t.screen(vgk, vpk, vg2k),
-            Pentode::Ayumi(t) => t.currents(D::grid(vgk), D::plate(vpk), vg2k).1.v,
+            Pentode::Ayumi(t) => {
+                t.currents(D::grid(vgk), D::plate(vpk), D::constant(vg2k))
+                    .1
+                    .v
+            }
         }
     }
 }
@@ -142,33 +181,47 @@ impl Ayumi {
     /// Plate and screen currents. The model's grid current is left out: the power amp has its
     /// own (`grid_current` in `power.rs`), and the cathode current it takes is small.
     #[inline]
-    fn currents(&self, vgk: D, vpk: D, vg2k: f64) -> (D, D) {
-        let vs = vg2k.max(1.0);
+    fn currents(&self, vgk: D, vpk: D, vg2k: D) -> (D, D) {
+        let vs = if vg2k.v > 1.0 { vg2k } else { D::constant(1.0) };
         let va = vpk.max0();
-        let gg = vgk + self.grid_offset;
+        let gg = vgk.add(self.grid_offset);
         // Cathode current: a 3/2 power law above zero grid, a steeper fit below it that meets
         // it at zero. Both vanish at cutoff, where `gg + vs/mu` reaches zero.
         let ik = if gg.v > 0.0 {
-            (gg + vs / self.mu).max0().powf(1.5) * self.k
+            (gg + vs.scale(1.0 / self.mu)).pow15().scale(self.k)
         } else {
-            (gg + vs / self.mu2).max0().scale(self.m2).powf(self.m2_ex)
-                * (self.ik * (self.m1 * vs).powf(self.m1_ex))
+            D::power_product(
+                (gg + vs.scale(1.0 / self.mu2)).scale(self.m2),
+                self.m2_ex,
+                vs.scale(self.m1),
+                self.m1_ex,
+            )
+            .scale(self.ik)
         };
-        // Low plates send some of it back to the cathode.
-        let ik2 = ik
-            * (va / vs * -15.0)
+        if ik.v <= 0.0 {
+            // Cut off.
+            return (D::constant(0.0), D::constant(0.0));
+        }
+        // Low plates send some of it back to the cathode. Above the screen voltage the term is
+        // below 3e-7 of the current: skip its exponential.
+        let ik2 = if va.v > vs.v {
+            ik
+        } else {
+            ik * (va / vs)
+                .scale(-15.0)
                 .exp()
                 .add(-(-15f64).exp())
                 .scale(-0.4)
-                .add(1.0);
+                .add(1.0)
+        };
         // The screen's share grows as the plate falls below about 10 V.
-        let share = va.recip_plus(10.0).scale(10.0).powf(1.5);
+        let share = va.recip_plus(10.0).scale(10.0).pow15();
         let ig2t = ik2 * share.scale(1.0 - self.screen_share).add(self.screen_share);
         // The plate's pull on the space charge, then the space-charge limits.
-        let ik3 = ik2 * va.add(1250.0).scale(1.0 / (vs + 1250.0));
-        let reach = if va.v < vs { D::constant(vs) } else { va };
-        let ik4 = smooth_min(ik3, reach.powf(1.5).scale(self.child));
-        let ip = smooth_min(ik4 - ig2t, va.powf(1.5).scale(self.child)).max0();
+        let ik3 = ik2 * (va.add(1250.0) / vs.add(1250.0));
+        let reach = if va.v < vs.v { vs } else { va };
+        let ik4 = smooth_min(ik3, reach.pow15().scale(self.child));
+        let ip = smooth_min(ik4 - ig2t, va.pow15().scale(self.child)).max0();
         (ip, (ik4 - ip).max0())
     }
 }
@@ -181,30 +234,55 @@ fn smooth_min(a: D, b: D) -> D {
     (a + b - r).scale(0.5)
 }
 
-/// A value with its derivatives with respect to the grid voltage (`g`) and the plate voltage
-/// (`p`): forward-mode differentiation, so the model's slopes are exact.
+/// A value with its derivatives with respect to the grid (`g`), plate (`p`) and screen (`s`)
+/// voltages: forward-mode differentiation, so the model's slopes are exact.
 #[derive(Debug, Clone, Copy)]
-struct D {
-    v: f64,
-    g: f64,
-    p: f64,
+pub struct D {
+    pub v: f64,
+    pub g: f64,
+    pub p: f64,
+    pub s: f64,
 }
 
 impl D {
     fn constant(v: f64) -> D {
-        D { v, g: 0.0, p: 0.0 }
+        D {
+            v,
+            g: 0.0,
+            p: 0.0,
+            s: 0.0,
+        }
     }
     fn grid(v: f64) -> D {
-        D { v, g: 1.0, p: 0.0 }
+        D {
+            v,
+            g: 1.0,
+            p: 0.0,
+            s: 0.0,
+        }
     }
     fn plate(v: f64) -> D {
-        D { v, g: 0.0, p: 1.0 }
+        D {
+            v,
+            g: 0.0,
+            p: 1.0,
+            s: 0.0,
+        }
+    }
+    fn screen(v: f64) -> D {
+        D {
+            v,
+            g: 0.0,
+            p: 0.0,
+            s: 1.0,
+        }
     }
     fn chain(self, v: f64, dv: f64) -> D {
         D {
             v,
             g: dv * self.g,
             p: dv * self.p,
+            s: dv * self.s,
         }
     }
     fn scale(self, k: f64) -> D {
@@ -212,6 +290,7 @@ impl D {
             v: self.v * k,
             g: self.g * k,
             p: self.p * k,
+            s: self.s * k,
         }
     }
     fn add(self, k: f64) -> D {
@@ -223,13 +302,27 @@ impl D {
     fn max0(self) -> D {
         if self.v > 0.0 { self } else { D::constant(0.0) }
     }
-    /// `self^e` for `self ≥ 0`.
-    fn powf(self, e: f64) -> D {
+    /// `self^1.5`, 0 below 0.
+    fn pow15(self) -> D {
         if self.v <= 0.0 {
             return D::constant(0.0);
         }
-        let y = self.v.powf(e);
-        self.chain(y, e * y / self.v)
+        let r = self.v.sqrt();
+        self.chain(self.v * r, 1.5 * r)
+    }
+    /// `a^ea · b^eb` for `b > 0`, 0 where `a ≤ 0`: one exponential for both powers.
+    fn power_product(a: D, ea: f64, b: D, eb: f64) -> D {
+        if a.v <= 0.0 {
+            return D::constant(0.0);
+        }
+        let y = (ea * a.v.ln() + eb * b.v.ln()).exp();
+        let (ka, kb) = (y * ea / a.v, y * eb / b.v);
+        D {
+            v: y,
+            g: ka * a.g + kb * b.g,
+            p: ka * a.p + kb * b.p,
+            s: ka * a.s + kb * b.s,
+        }
     }
     fn exp(self) -> D {
         let y = self.v.exp();
@@ -253,14 +346,8 @@ impl std::ops::Add for D {
             v: self.v + o.v,
             g: self.g + o.g,
             p: self.p + o.p,
+            s: self.s + o.s,
         }
-    }
-}
-
-impl std::ops::Add<f64> for D {
-    type Output = D;
-    fn add(self, k: f64) -> D {
-        D::add(self, k)
     }
 }
 
@@ -271,6 +358,20 @@ impl std::ops::Sub for D {
             v: self.v - o.v,
             g: self.g - o.g,
             p: self.p - o.p,
+            s: self.s - o.s,
+        }
+    }
+}
+
+impl std::ops::Div for D {
+    type Output = D;
+    fn div(self, o: D) -> D {
+        let q = self.v / o.v;
+        D {
+            v: q,
+            g: (self.g - q * o.g) / o.v,
+            p: (self.p - q * o.p) / o.v,
+            s: (self.s - q * o.s) / o.v,
         }
     }
 }
@@ -282,21 +383,8 @@ impl std::ops::Mul for D {
             v: self.v * o.v,
             g: self.g * o.v + self.v * o.g,
             p: self.p * o.v + self.v * o.p,
+            s: self.s * o.v + self.v * o.s,
         }
-    }
-}
-
-impl std::ops::Mul<f64> for D {
-    type Output = D;
-    fn mul(self, k: f64) -> D {
-        self.scale(k)
-    }
-}
-
-impl std::ops::Div<f64> for D {
-    type Output = D;
-    fn div(self, k: f64) -> D {
-        self.scale(1.0 / k)
     }
 }
 
@@ -394,6 +482,36 @@ mod tests {
                     (dp - np).abs() < 1e-6 + 1e-3 * np.abs(),
                     "dIa/dVa at {vg}, {va}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn screen_derivatives_match_finite_differences() {
+        let t = Pentode::EL34;
+        let h = 1e-4;
+        for vg in [-45.0, -20.0, 0.0] {
+            for va in [5.0, 60.0, 400.0] {
+                for vs in [250.0, 400.0, 470.0] {
+                    let (ip, is) = t.currents(vg, va, vs);
+                    let (hi, lo) = (t.currents(vg, va, vs + h), t.currents(vg, va, vs - h));
+                    let nip = (hi.0.v - lo.0.v) / (2.0 * h);
+                    let nis = (hi.1.v - lo.1.v) / (2.0 * h);
+                    assert!(
+                        (ip.s - nip).abs() < 1e-6 + 1e-3 * nip.abs(),
+                        "dIa/dVs {vg} {va} {vs}"
+                    );
+                    assert!(
+                        (is.s - nis).abs() < 1e-6 + 1e-3 * nis.abs(),
+                        "dIs/dVs {vg} {va} {vs}"
+                    );
+                    let nisp = (t.currents(vg, va + h, vs).1.v - t.currents(vg, va - h, vs).1.v)
+                        / (2.0 * h);
+                    assert!(
+                        (is.p - nisp).abs() < 1e-6 + 1e-3 * nisp.abs(),
+                        "dIs/dVa {vg} {va} {vs}"
+                    );
+                }
             }
         }
     }

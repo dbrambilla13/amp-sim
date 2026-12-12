@@ -388,6 +388,18 @@ con la costante R·C. La tensione a vuoto è scelta perché a riposo B+ sia quel
 nominale; lo schermo segue B+ con la sua caduta a riposo. Inverter di fase e
 preamplificatore restano su un'alimentazione fissa.
 
+**Resistenze di schermo** (British Crunch): come nel disegno del 1970, gli schermi
+di ogni coppia di EL34 prendono la B+ attraverso 500 Ω. La tensione di schermo è
+quindi un'incognita: si risolve con il metodo di Newton insieme all'uscita (un
+passo per iterazione dell'uscita, poi fino in fondo a fine campione), con le
+derivate rispetto allo schermo del modello di Ayumi. Quando le valvole saturano,
+la corrente di schermo sale e la tensione cala: in statico, con ±60 V sulle
+griglie, lo schermo del lato che conduce scende da 470 a 276 V (ngspice,
+`spice/push_pull.cir`). Il finale comprime così in modo graduale invece di
+fermarsi a un tetto fisso. A riposo la polarizzazione per 35 mA esce −42,0 V,
+come nello schema. Gli altri archetipi non hanno resistenza di schermo
+(`screen_r: 0`).
+
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
 | Raddrizzatore | diodi | diodi | GZ34 |
