@@ -98,7 +98,7 @@ trasformatore d'uscita. Con una cassa reale dopo un finale neutro va spento
 | Tone stack (FMV, Top Boost) | lineari: filtri IIR di terzo ordine ricavati dalle funzioni di trasferimento, coefficienti ricalcolati quando cambia un controllo |
 | Inverter di fase | coppia a coda lunga risolta come circuito all'avvio, curva statica in tabella |
 | Finale push-pull | modello semplificato: pentodo/tetrodo push-pull con crossover, controreazione e presence come filtro nel loop |
-| Trasformatore d'uscita | banda passante e saturazione leggera, senza isteresi completa |
+| Trasformatore d'uscita | induttanza primaria che satura, in parallelo al carico; senza isteresi né induttanza di dispersione |
 | Alimentazione | sag con raddrizzatore (valvola o diodi), resistenza e condensatore di filtro, pilotato dalla corrente media del finale |
 | Carico di altoparlante | RLC equivalente |
 
@@ -276,6 +276,27 @@ il Master (pot audio più ripido del Gain: circa −30 dB a ore 12).
   di crescere e l'uscita si appiattisce. Lo schermo prende la parte di corrente
   di catodo che il termine del ginocchio di Koren toglie alla placca: poca a
   riposo, quanta la placca vicino al ginocchio. Il carico è descritto sotto.
+- **Trasformatore d'uscita**: l'induttanza del primario sta in parallelo al
+  carico. Prima il trasformatore era ideale, e lasciava passare anche la
+  continua: con l'inverter asimmetrico l'uscita portava circa 7 V di DC verso
+  l'altoparlante (in un ampli vero non ci arrivano). Ora la corrente
+  magnetizzante cresce con il flusso (l'integrale della tensione): lineare a
+  basso livello, poi con la quinta potenza del flusso oltre il ginocchio del
+  nucleo. Sulle note basse e forti questa corrente si somma a quella del carico,
+  le placche arrivano prima al ginocchio e l'uscita si schiaccia. Le note sopra
+  80 Hz non cambiano. L'induttore è un compagno trapezoidale con la pendenza presa
+  al flusso del campione prima: resta lineare nel campione, quindi la soluzione
+  dell'uscita non cambia e il costo è nullo. Senza isteresi: alle frequenze in
+  gioco conta poco, e costerebbe uno stato in più per ogni campione.
+
+  | | American Clean | British Crunch | British Chime |
+  | --- | --- | --- | --- |
+  | Induttanza primaria (placca–placca) | 25 H | 20 H | 40 H |
+  | Saturazione a piena escursione sotto | 30 Hz | 45 Hz | 55 Hz |
+
+  I valori sono tipici, non misurati. Sul Chime, senza controreazione, l'angolo
+  è a circa 20 Hz (−3 dB); sul Crunch a Master 10, a 41 Hz l'armonica
+  fondamentale cala di 1,2 dB e la distorsione sale dall'11% al 26%.
 - **Polarizzazione**: fissa (griglia regolata per la corrente a riposo) su Clean
   e Crunch, di catodo sul Chime. Lì la tensione del catodo sale con la corrente
   media e lo stadio comprime sulle note lunghe.
