@@ -60,6 +60,8 @@ pub struct Amp {
     /// for the audio thread, where a style change happens.
     inverters: Box<[PhaseInverter; 4]>,
     knob_clock: u32,
+    /// Values that replace an archetype's [`Chain`], for calibration ([`Amp::set_tuning`]).
+    tuning: Option<(Archetype, Chain)>,
     dc_block: DcBlock,
     input_gain: Smoothed,
     output_gain: Smoothed,
@@ -97,6 +99,7 @@ impl Amp {
             knobs: [controls.bass, controls.mid, controls.treble]
                 .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
             knob_clock: 0,
+            tuning: None,
             master: Smoothed::new(
                 master_taper(controls.master),
                 SMOOTHING_MS,
@@ -171,7 +174,10 @@ impl Amp {
 
     /// Real-time safe (no allocation). Resets the preamp: a style change is not glitch-free.
     fn configure_archetype(&mut self, archetype: Archetype, jumped: bool) {
-        let chain = Chain::for_archetype(archetype);
+        let chain = match self.tuning {
+            Some((tuned, chain)) if tuned == archetype => chain,
+            _ => Chain::for_archetype(archetype),
+        };
         let rate = self.internal_rate() as f64;
         self.v1 = TriodeStage::new(chain.v1, rate);
         let normal = chain.jumped.filter(|_| jumped);
@@ -197,6 +203,10 @@ impl Amp {
             .iter()
             .position(|&a| a == archetype)
             .unwrap_or(0);
+        if self.inverters[index].values() != chain.power.inverter {
+            // Only a tuning changes the phase inverter: building it allocates.
+            self.inverters[index] = PhaseInverter::new(chain.power.inverter);
+        }
         self.power = PowerAmp::with(chain.power, self.inverters[index].clone(), rate);
         self.power.set_speaker_load(self.controls.speaker_load);
         self.stack_first = chain.stack_first;
@@ -207,6 +217,15 @@ impl Amp {
         } else {
             1.0 / chain.stack.analog_response(0.5, 0.5, 0.5, TRIM_HZ).0
         };
+    }
+
+    /// Replace `archetype`'s circuit values with `chain` (or go back to its own with `None`),
+    /// for fitting the model to a reference: [`Chain::drive_db`], the power amp's feedback and
+    /// the like are not knobs. Not real-time safe when the phase inverter's values change.
+    pub fn set_tuning(&mut self, archetype: Archetype, chain: Option<Chain>) {
+        self.tuning = chain.map(|c| (archetype, c));
+        self.configure_archetype(self.controls.archetype, self.controls.jumped);
+        self.reset();
     }
 
     pub fn controls(&self) -> Controls {
@@ -852,4 +871,44 @@ mod tests {
             low_e(Archetype::BritishLead, false)
         );
     }
+
+    /// A loud steady note into the Crunch, set like the NAM Plexi capture: the second triode's
+    /// grid current must not hold it in cutoff, which turns the wave into a half-wave and the
+    /// second harmonic up to the fundamental (the capture keeps it near −22 dB).
+    #[test]
+    fn loud_notes_do_not_block_the_crunch_second_triode() {
+        let sr = 48_000.0;
+        let mut amp = Amp::new(sr);
+        amp.set_controls(Controls {
+            archetype: Archetype::BritishCrunch,
+            gain: 0.8,
+            bass: 0.0,
+            mid: 0.8,
+            treble: 0.8,
+            presence: 0.0,
+            master: 0.9,
+            input_db: -1.6,
+            ..Controls::default()
+        });
+        amp.reset();
+        let mut warm = vec![0f32; 48_000];
+        amp.process(&mut warm);
+        let f = 880.0f32;
+        let mut x = sine(f, 0.126, 0.5, sr);
+        amp.process(&mut x);
+        let tail = &x[x.len() / 2..];
+        let level = |h: f32| {
+            let w = TAU * f * h / sr;
+            let n = tail.len() as f32;
+            let (c, s) = tail.iter().enumerate().fold((0.0, 0.0), |(c, s), (i, &v)| {
+                let hann = 0.5 - 0.5 * (TAU * i as f32 / (n - 1.0)).cos();
+                let p = w * i as f32;
+                (c + v * hann * p.cos(), s + v * hann * p.sin())
+            });
+            c.hypot(s)
+        };
+        let h2 = 20.0 * (level(2.0) / level(1.0)).log10();
+        assert!(h2 < -14.0, "second harmonic {h2:.1} dB");
+    }
+
 }

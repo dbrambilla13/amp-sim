@@ -79,10 +79,6 @@ impl Chain {
             b_plus: 282.0,
             ..StageValues::ECC83_PREAMP
         },
-        // The stage keeps its own 22 nF and 1M: grid current charges that capacitor and it
-        // recovers in tens of milliseconds, as the 1959's coupling capacitor does through the
-        // pot and mixer. (A transparent coupling with a large leak held the bias shift for
-        // seconds and cut the sound out after hard notes.)
         // Inputs jumped, as Plexis are mostly played: the normal channel's triode has a
         // fully bypassed 820 Ω cathode (250 µF), so it passes the lows the bright channel
         // thins out.
@@ -96,10 +92,20 @@ impl Chain {
             },
             channel: NormalChannel::SUPER_LEAD,
         }),
+        // The second triode's grid hangs straight off the mixer, as on the 1959: no coupling
+        // capacitor of its own. The volume network gives its open-circuit voltage; the grid
+        // sees the network's impedance, about 270k (the 470k mixer plus the wiper, against
+        // the other channel's 470k) bypassed by the two 470 pF. That impedance is what limits
+        // grid current on loud notes; a capacitor of the stage's own, charged through a 68k
+        // stopper, held the grid in cutoff for half the cycle and filled the sound with
+        // second harmonic that the NAM capture does not have.
         v2: StageValues {
             rk: 820.0,
             ck: 0.68e-6,
             b_plus: 282.0,
+            cin: 0.0,
+            r_stopper: 270e3,
+            c_stopper: 940e-12,
             ..StageValues::ECC83_PREAMP
         },
         v3: None,

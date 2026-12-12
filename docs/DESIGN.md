@@ -243,10 +243,15 @@ Il primo stadio prende la chitarra senza condensatore di accoppiamento.
   bassi anche a volume pieno. Rispetto al profilo NAM il 22 nF lasciava 3–4 dB di troppo
   tra 160 e 400 Hz. È la "croccantezza" del Plexi: i bassi restano fuori dalla saturazione del
   secondo stadio. Introdotta perché all'ascolto il Crunch risultava gommoso.
-  Il secondo stadio tiene il suo 22 nF con fuga da 1M: la corrente di griglia carica quel
-  condensatore e il bias torna a posto in qualche decina di millisecondi, come nel 1959
-  attraverso pot e mixer. Con un accoppiamento trasparente (1 µF) e una fuga da 10M il bias
-  shift durava secondi e il suono si interrompeva dopo le note forti.
+  La griglia del secondo stadio è attaccata al mixer senza condensatore proprio, come sul
+  1959 (`cin: 0` in `StageValues`: stadio accoppiato in continua). La rete del Volume dà la
+  sua tensione a vuoto; la griglia vede l'impedenza della rete, circa 270k (il 470k del mixer
+  più il cursore, in parallelo al 470k dell'altro canale) bypassata dai due 470 pF
+  (`c_stopper`). È quell'impedenza a limitare la corrente di griglia sulle note forti. Prima
+  lo stadio aveva un suo 22 nF caricato attraverso uno stopper da 68k: con le note forti la
+  griglia restava interdetta per mezzo ciclo e la seconda armonica saliva fino a −3 dB dalla
+  fondamentale, contro i −22…−33 dB del profilo NAM (misurato con `amp-cli probe`, vedi
+  [CALIBRATION.md](CALIBRATION.md)). Ora a 880 Hz e −18 dBFS è a −17 dB.
 - **Crunch, ingressi uniti** (opzione "Jumped inputs", spenta di default): la chitarra va
   anche al canale normal, come col ponticello tra gli ingressi del 1959. Il suo triodo ha il
   catodo da 820 Ω tutto bypassato (250 µF), si accoppia con 22 nF al suo volume da 1M e il

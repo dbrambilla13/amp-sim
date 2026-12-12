@@ -114,9 +114,14 @@ pub struct StageValues {
     pub ra: f64,
     pub rk: f64,
     pub ck: f64,
+    /// Coupling capacitor into the grid; zero when the stage is DC-coupled to a network that
+    /// already holds its grid at its DC level (`r_leak` then plays no part).
     pub cin: f64,
     pub r_leak: f64,
     pub r_stopper: f64,
+    /// Capacitor across the grid stopper, zero for none: a mixer resistor's bypass (the 1959's
+    /// 470 pF across 470k) lets the highs past while the resistor still limits grid current.
+    pub c_stopper: f64,
 }
 
 impl StageValues {
@@ -131,6 +136,7 @@ impl StageValues {
         cin: 22e-9,
         r_leak: 1e6,
         r_stopper: 68e3,
+        c_stopper: 0.0,
     };
 }
 
@@ -156,6 +162,9 @@ pub struct TriodeStage {
     /// `g · v − h`.
     ge: [f64; 3],
     he: [f64; 3],
+    /// The same for the capacitor across the grid stopper (node A to grid).
+    gs: f64,
+    hs: f64,
     // Node voltages of the last sample: grid, plate, cathode.
     g: f64,
     p: f64,
@@ -180,6 +189,8 @@ impl TriodeStage {
             hist_k: 0.0,
             ge: [0.0; 3],
             he: [0.0; 3],
+            gs: 0.0,
+            hs: 0.0,
             g: 0.0,
             p: values.b_plus * 0.6,
             k: 1.0,
@@ -220,6 +231,8 @@ impl TriodeStage {
         self.hist_k = 0.0;
         self.ge = [0.0; 3];
         self.he = [0.0; 3];
+        self.gs = 0.0;
+        self.hs = 0.0;
         self.g = 0.0;
         self.p = self.v.b_plus * 0.6;
         self.k = 1.0;
@@ -247,6 +260,8 @@ impl TriodeStage {
         for ((h, g), v) in self.he.iter_mut().zip(self.ge).zip(across) {
             *h = g * v;
         }
+        self.gs = 2.0 * self.v.c_stopper / self.t;
+        self.hs = self.gs * (self.node_a(0.0) - self.g);
     }
 
     /// Voltages across the electrode capacitances: grid–plate, grid–cathode, plate–cathode.
@@ -255,21 +270,34 @@ impl TriodeStage {
         [self.g - self.p, self.g - self.k, self.p - self.k]
     }
 
-    /// Voltage of node A (between `Cin`, `Rleak` and `Rs`) given the input and the grid.
+    /// Voltage of node A (between `Cin`, `Rleak` and `Rs`) given the input and the grid, and
+    /// its slope against the grid voltage. With `cin` zero the stage is DC-coupled: node A is
+    /// the input itself (a network before it already holds the grid at its DC level).
+    #[inline]
+    fn node_a_slope(&self, vin: f64) -> (f64, f64) {
+        let v = &self.v;
+        if v.cin == 0.0 {
+            return (vin, 0.0);
+        }
+        let ys = 1.0 / v.r_stopper + self.gs;
+        let d = 1.0 / v.r_leak + ys + self.gc;
+        (
+            (self.gc * vin - self.hist_c + self.g * ys + self.hs) / d,
+            ys / d,
+        )
+    }
+
     #[inline]
     fn node_a(&self, vin: f64) -> f64 {
-        let v = &self.v;
-        let d = 1.0 / v.r_leak + 1.0 / v.r_stopper + self.gc;
-        (self.gc * vin - self.hist_c + self.g / v.r_stopper) / d
+        self.node_a_slope(vin).0
     }
 
     /// One Newton step from the current node voltages; returns the size of the step.
     #[inline]
     fn solve(&mut self, vin: f64) -> f64 {
         let v = &self.v;
-        let rs = v.r_stopper;
-        let d = 1.0 / v.r_leak + 1.0 / rs + self.gc;
-        let va = (self.gc * vin - self.hist_c + self.g / rs) / d;
+        let ys = 1.0 / v.r_stopper + self.gs;
+        let (va, dva) = self.node_a_slope(vin);
         let vgk = self.g - self.k;
         let vpk = self.p - self.k;
         let (ip, dip_g, dip_p) = v.tube.plate(vgk, vpk);
@@ -283,12 +311,12 @@ impl TriodeStage {
         };
 
         // Residuals: grid, plate and cathode node currents.
-        let f1 = (va - self.g) / rs - ig - c_gp - c_gk;
+        let f1 = (va - self.g) * ys - self.hs - ig - c_gp - c_gk;
         let f2 = (v.b_plus - self.p) / v.ra - ip + c_gp - c_pk;
         let f3 = ip + ig - self.k / v.rk - (self.gk * self.k - self.hist_k) + c_gk + c_pk;
 
         // Jacobian rows over (g, p, k).
-        let j11 = (1.0 / (rs * d) - 1.0) / rs - dig - g_gp - g_gk;
+        let j11 = ys * (dva - 1.0) - dig - g_gp - g_gk;
         let j12 = g_gp;
         let j13 = dig + g_gk;
         let j21 = -dip_g + g_gp;
@@ -339,6 +367,9 @@ impl TriodeStage {
         let vc = vin - va;
         let ic = self.gc * vc - self.hist_c;
         self.hist_c = self.gc * vc + ic;
+        let vs = va - self.g;
+        let is = self.gs * vs - self.hs;
+        self.hs = self.gs * vs + is;
         let ik = self.gk * self.k - self.hist_k;
         self.hist_k = self.gk * self.k + ik;
         let across = self.across();
