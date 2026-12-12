@@ -40,6 +40,9 @@ pub struct VolumeValues {
     /// The other channel's mixer resistor and capacitor, to ground through its volume at zero.
     pub r_other: f64,
     pub c_other: f64,
+    /// The mixer sits between the coupling capacitor and the top of the pot (JCM800 2203)
+    /// instead of after the wiper; `r_other` and `c_other` then load the wiper.
+    pub mixer_first: bool,
 }
 
 impl VolumeValues {
@@ -53,10 +56,37 @@ impl VolumeValues {
         c_mix: 470e-12,
         r_other: 470e3,
         c_other: 470e-12,
+        mixer_first: false,
+    };
+
+    /// JCM800 2203: the 470k ∥ 470 pF in series with the top of the 1M pot, 470 pF bright
+    /// capacitor; the wiper drives the cold-clipper's grid, whose 1M leak and stray
+    /// capacitance load it. Driven by the 220k plate of the input stage.
+    pub const LEAD: Self = Self {
+        source: 55e3,
+        c_couple: 22e-9,
+        pot: (1e6, Taper::Log),
+        c_bright: 470e-12,
+        r_mix: 470e3,
+        c_mix: 470e-12,
+        r_other: 1e6,
+        c_other: 20e-12,
+        mixer_first: true,
     };
 
     fn resistors(&self, knob: f64) -> [(usize, Option<usize>, f64); 5] {
         let bottom = self.pot.0 * self.pot.1.fraction(knob);
+        if self.mixer_first {
+            // Nodes renamed: P is the coupling capacitor's far side, W the pot's top, G the
+            // wiper.
+            return [
+                (S, None, self.source),
+                (P, Some(W), self.r_mix),
+                (W, Some(G), self.pot.0 - bottom + POT_END_OHMS),
+                (G, None, bottom + POT_END_OHMS),
+                (G, None, self.r_other),
+            ];
+        }
         [
             (S, None, self.source),
             (P, Some(W), self.pot.0 - bottom + POT_END_OHMS),
@@ -67,6 +97,14 @@ impl VolumeValues {
     }
 
     fn capacitors(&self) -> [(usize, Option<usize>, f64); CAPS] {
+        if self.mixer_first {
+            return [
+                (S, Some(P), self.c_couple),
+                (P, Some(W), self.c_mix),
+                (W, Some(G), self.c_bright),
+                (G, None, self.c_other),
+            ];
+        }
         [
             (S, Some(P), self.c_couple),
             (P, Some(W), self.c_bright),
@@ -198,23 +236,33 @@ mod tests {
     #[test]
     fn digital_matches_analog() {
         let sr = 192_000.0;
-        let values = VolumeValues::SUPER_LEAD;
-        for knob in [0.2, 0.5, 0.8] {
-            for hz in [100.0, 1_000.0, 5_000.0] {
-                let mut v = Volume::new(values, knob, sr);
-                let w = std::f64::consts::TAU * hz / sr;
-                let n = (sr * 0.2) as usize;
-                let out: Vec<f64> = (0..n).map(|i| v.process((w * i as f64).sin())).collect();
-                let peak = out[n / 2..].iter().fold(0.0f64, |m, x| m.max(x.abs()));
-                let want = values.analog_gain(knob, hz);
-                assert!(
-                    (db(peak) - db(want)).abs() < 0.1,
-                    "knob {knob} at {hz} Hz: {} dB, want {} dB",
-                    db(peak),
-                    db(want)
-                );
+        for values in [VolumeValues::SUPER_LEAD, VolumeValues::LEAD] {
+            for knob in [0.2, 0.5, 0.8] {
+                for hz in [100.0, 1_000.0, 5_000.0] {
+                    let mut v = Volume::new(values, knob, sr);
+                    let w = std::f64::consts::TAU * hz / sr;
+                    let n = (sr * 0.2) as usize;
+                    let out: Vec<f64> = (0..n).map(|i| v.process((w * i as f64).sin())).collect();
+                    let peak = out[n / 2..].iter().fold(0.0f64, |m, x| m.max(x.abs()));
+                    let want = values.analog_gain(knob, hz);
+                    assert!(
+                        (db(peak) - db(want)).abs() < 0.1,
+                        "knob {knob} at {hz} Hz: {} dB, want {} dB",
+                        db(peak),
+                        db(want)
+                    );
+                }
             }
         }
+    }
+
+    #[test]
+    fn lead_mixer_thins_the_bass_at_full_volume() {
+        // Before the pot, the 470k against the 1M takes the low end down by about 3.5 dB while
+        // its 470 pF lets the highs through: at full volume the 2203 still leans bright.
+        let v = VolumeValues::LEAD;
+        let tilt = db(v.analog_gain(1.0, 3_000.0) / v.analog_gain(1.0, 200.0));
+        assert!((2.0..6.0).contains(&tilt), "full {tilt}");
     }
 
     #[test]

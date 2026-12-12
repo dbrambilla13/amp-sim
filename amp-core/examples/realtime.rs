@@ -42,11 +42,7 @@ fn main() {
     println!("block {block} samples; % of the block's duration on one core");
     for rate in [44_100.0f32, 48_000.0, 96_000.0] {
         let input = chords((rate * 10.0) as usize, rate);
-        for archetype in [
-            Archetype::AmericanClean,
-            Archetype::BritishChime,
-            Archetype::BritishCrunch,
-        ] {
+        for archetype in Archetype::ALL {
             for (label, gain, master) in [("noon", 0.5, 0.5), ("all 10", 1.0, 1.0)] {
                 let controls = Controls {
                     archetype,

@@ -101,6 +101,7 @@ done
 | British Chime | `Allure_64_A30_G12.wav` |
 | American Clean | `Allure_64_USDeluxe_P12N.wav` |
 | British Crunch | `Allure_67_Brit_Greenback.wav` |
+| British Lead | `Allure_67_Brit_Greenback.wav` |
 
 La cassa del plugin non aggiunge latenza. Volendo si può ancora usare **ReaVerb** dopo il
 plugin (con **Cabinet** spento): **Add › File**, solo **Wet**, **ZL** attivo.
@@ -115,7 +116,7 @@ plugin (con **Cabinet** spento): **Add › File**, solo **Wet**, **ZL** attivo.
    Se l'ampli satura poco alza Input; se rompe troppo presto, abbassalo.
 
 Ogni stile ricorda le sue manopole e il suo Output: passando da uno stile all'altro
-ritrovi le regolazioni di ciascuno. Output parte da 0 dB, il British Crunch da −12 dB.
+ritrovi le regolazioni di ciascuno. Output parte da 0 dB, British Crunch e British Lead da −12 dB.
 
 ## Live
 

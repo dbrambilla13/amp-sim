@@ -1,10 +1,10 @@
 # Amp Sim
 
 Amplificatore per chitarra simulato a partire dal circuito, in tempo reale, in
-Rust. Tre stili: British Chime, American Clean, British Crunch. Il progetto e le
+Rust. Quattro stili: British Chime, American Clean, British Crunch, British Lead. Il progetto e le
 decisioni sono in [`docs/DESIGN.md`](docs/DESIGN.md).
 
-> Stato: il modello è completo per i tre archetipi (triodi 12AX7, cathode
+> Stato: il modello è completo per i quattro archetipi (triodi 12AX7, cathode
 > follower, tone stack, finale push-pull con controreazione e presence, sag
 > dell'alimentazione e carico di altoparlante; le parti validate con ngspice).
 > Plugin VST3 con finestra, pronto per il live in Reaper, e app standalone per Mac
