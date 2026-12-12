@@ -14,6 +14,11 @@ pub struct Chain {
     /// Tone stack between the two triodes (before the Gain pot) instead of after the chain.
     pub stack_first: bool,
     pub power: PowerValues,
+    /// Gain between the Master pot and the power amp, in dB: sets how hard the power amp is
+    /// driven with everything at noon. Calibrated by ear and measurement, not copied.
+    pub drive_db: f64,
+    /// Output level, in dB: brings the three archetypes to a similar loudness at noon.
+    pub level_db: f64,
 }
 
 /// The input stage takes the guitar directly: no coupling capacitor, so a large one.
@@ -36,6 +41,8 @@ impl Chain {
         stack: ToneStackValues::AMERICAN_CLEAN,
         stack_first: true,
         power: PowerValues::AMERICAN_CLEAN,
+        drive_db: 14.0,
+        level_db: 14.8,
     };
 
     /// Reference: 1959 Super Lead, high-treble input. The first cathode is bypassed by only
@@ -57,6 +64,8 @@ impl Chain {
         stack: ToneStackValues::BRITISH_CRUNCH,
         stack_first: false,
         power: PowerValues::BRITISH_CRUNCH,
+        drive_db: 4.0,
+        level_db: -0.8,
     };
 
     /// Reference: AC30 with the Top Boost: a gain stage and a cathode follower before the tone
@@ -81,6 +90,8 @@ impl Chain {
         stack: ToneStackValues::BRITISH_CHIME,
         stack_first: false,
         power: PowerValues::BRITISH_CHIME,
+        drive_db: -26.0,
+        level_db: -4.8,
     };
 
     pub fn for_archetype(archetype: Archetype) -> Self {

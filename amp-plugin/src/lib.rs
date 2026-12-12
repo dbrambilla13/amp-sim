@@ -52,11 +52,15 @@ struct AmpParams {
     presence: FloatParam,
     #[id = "master"]
     master: FloatParam,
+    #[id = "input"]
+    input_db: FloatParam,
     #[id = "output"]
     output_db: FloatParam,
     #[id = "spkload"]
     speaker_load: BoolParam,
 }
+
+const DEFAULT_INPUT_DB: f32 = 12.0;
 
 /// A 0–10 knob, as on the amp. `amp-core` smooths the changes, so no host smoother here.
 fn knob(name: &str) -> FloatParam {
@@ -82,6 +86,19 @@ impl Default for AmpParams {
             treble: knob("Treble"),
             presence: knob("Presence"),
             master: knob("Master"),
+            // An interface's instrument input reaches 0 dBFS at about 3-5 V: with the strongest
+            // strums peaking near -12 dBFS, +12 dB puts about 1 V into the amp, like a guitar.
+            input_db: FloatParam::new(
+                "Input",
+                DEFAULT_INPUT_DB,
+                FloatRange::Linear {
+                    min: -12.0,
+                    max: 30.0,
+                },
+            )
+            .with_step_size(0.1)
+            .with_unit(" dB")
+            .with_value_to_string(formatters::v2s_f32_rounded(1)),
             output_db: FloatParam::new(
                 "Output",
                 0.0,
@@ -108,6 +125,7 @@ impl AmpParams {
             treble: self.treble.value() / 10.0,
             presence: self.presence.value() / 10.0,
             master: self.master.value() / 10.0,
+            input_db: self.input_db.value(),
             output_db: self.output_db.value(),
             speaker_load: self.speaker_load.value(),
         }
@@ -229,6 +247,7 @@ mod tests {
         let c = AmpParams::default().controls();
         assert_eq!(c.archetype, Archetype::AmericanClean);
         assert_eq!(c.gain, 0.5);
+        assert_eq!(c.input_db, DEFAULT_INPUT_DB);
         assert!(c.speaker_load);
     }
 }

@@ -42,6 +42,18 @@ impl Factor {
         }
     }
 
+    /// The factor that brings `sample_rate` to about 176–192 kHz inside: 4× up to 48 kHz, 2× at
+    /// 88.2–96 kHz, none from 176.4 kHz. The nonlinear stages cost the same at any host rate.
+    pub fn for_rate(sample_rate: f32) -> Self {
+        if sample_rate >= 176_000.0 {
+            Factor::X1
+        } else if sample_rate >= 88_000.0 {
+            Factor::X2
+        } else {
+            Factor::X4
+        }
+    }
+
     fn stages(self) -> usize {
         self.ratio().trailing_zeros() as usize
     }

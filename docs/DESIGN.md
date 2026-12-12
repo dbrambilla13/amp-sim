@@ -289,17 +289,69 @@ Sul Chime il sag si somma alla polarizzazione di catodo: è l'archetipo più
 cedevole al tocco.
 
 **Altoparlante**: un altoparlante generico da 8 Ω, la bobina (6,5 Ω e
-0,6 mH) in serie con la risonanza del cono (35 Ω ∥ L ∥ C, 100 Hz, Q 3), visto
-attraverso il trasformatore e scalato perché 8 Ω valgano `Raa/4`. Impedenza:
-circa 41 Ω a 100 Hz, 7 Ω a 400 Hz, 20 Ω a 5 kHz. Bobina e risonanza sono
-modelli compagni trapezoidali. Nel campione il carico è lineare, `i = g·v − j`,
+0,6 mH ∥ 30 Ω) in serie con la risonanza del cono (35 Ω ∥ L ∥ C, 100 Hz, Q 3),
+visto attraverso il trasformatore e scalato perché 8 Ω valgano `Raa/4`.
+Impedenza: circa 41 Ω a 100 Hz, 7 Ω a 400 Hz, 20 Ω a 5 kHz, 29 Ω a 10 kHz. I
+30 Ω in parallelo alla bobina sono le perdite per correnti parassite: senza,
+l'impedenza cresce senza limite in alto, e quando i pentodi commutano forte la
+tensione d'uscita salta oltre ciò che il solutore riesce a seguire (è successo:
+lo stato divergeva). Bobina e risonanza sono modelli compagni trapezoidali. Nel campione il carico è lineare, `i = g·v − j`,
 quindi entra nel Newton dell'uscita senza costi in più. Il test confronta
 l'impedenza discreta con quella analitica entro l'1%.
 
 Effetto rispetto al carico resistivo, a piccolo segnale (100 Hz e 5 kHz contro
 400 Hz): sul Chime, senza controreazione, i pentodi sono quasi un generatore di
 corrente e l'uscita segue l'impedenza, +14 dB e +9 dB. Con la controreazione
-molto meno: +4 e +5 dB sul Crunch, +2,5 e +3 dB sul Clean. `Speaker load` off
+molto meno: +4 e +4 dB sul Crunch, +2,5 e +2,5 dB sul Clean.
+
+## Taratura a ore 12
+
+Ogni catena ha due valori in più, scelti misurando e non copiati:
+`drive_db` tra il Master e il finale, per quanto il finale lavora con tutto a
+ore 12, e `level_db` sull'uscita, per un volume simile tra i tre stili.
+
+| | American Clean | British Crunch | British Chime |
+| --- | --- | --- | --- |
+| `drive_db` | +14 dB | +4 dB | −26 dB |
+| `level_db` | +14,8 dB | −0,8 dB | −4,8 dB |
+| A ore 12 (DI di Wright) | pulito, 9–10 dB di margine | comincia a comprimere | rompe |
+
+Il Chime ha bisogno di −26 dB perché gli EL84 senza controreazione arrivano a
+piena potenza con una decina di volt di griglia: senza trim era già saturo col
+Master a 2. Con tutto a ore 12 i tre stili escono a circa −20 dBFS RMS, entro
+6 dB l'uno dall'altro (test `archetypes_match_in_level_at_noon`). La taratura
+all'ascolto con le DI dell'utente resta da fare (passo 8).
+
+**Ingresso**: `Controls::input_db` (0 dB nel core: 1,0 = 1 V). Il plugin ha il
+parametro Input a +12 dB: con le pennate forti a −12 dBFS nella scheda audio,
+all'ampli arriva circa 1 V.
+
+## Real time
+
+- **Solutore dell'uscita**: il residuo cresce in modo stretto con l'uscita
+  (pendenza ≥ 1), quindi la radice è unica e sta tra i limiti dati dalla corrente
+  massima di ciascun lato. Newton protetto: un passo che esce dall'intervallo
+  diventa una bisezione. Converge sempre. Ogni Newton parte dal tentativo del
+  secante della controreazione, non dall'uscita del campione prima. Sotto 0 V la
+  corrente di placca è piatta e lo è anche la sua derivata: prima non lo era, e
+  il Newton rallentava nei momenti di flyback.
+- **Protezione**: se lo stato del finale diventasse non finito, si azzera invece
+  di lasciare il plugin muto.
+- **Sovracampionamento secondo il sample rate**: 4× fino a 48 kHz, 2× a
+  88,2–96 kHz, nessuno da 176,4 kHz (`Factor::for_rate`). Gli stadi non lineari
+  costano uguale a ogni sample rate dell'host.
+- **Costo** (`cargo run --release -p amp-core --example realtime`): blocchi da
+  64 campioni, accordi forti ogni mezzo secondo, ogni blocco misurato tre volte
+  tenendo il tempo più basso. Su un core di questa macchina Linux, in percentuale
+  della durata del blocco: media 21–34%, 99,9° percentile entro il 51%, massimo
+  entro il 64%, per i tre stili, a ore 12 e con tutto a 10, a 44,1, 48 e 96 kHz.
+- **Allocazioni**: la build debug del plugin ha `assert_process_allocs`, che
+  interrompe il processo alla prima allocazione sul thread audio. Passa i test di
+  elaborazione di `clap-validator` (30 su 30 tra quelli eseguiti).
+- **Denormali**: nih-plug attiva flush-to-zero durante `process`.
+- **Test di stress** (`survives_hard_attacks_flat_out`): accordi forti, tutto a
+  10, con l'altoparlante, nei tre stili: uscita finita, limitata e mai muta. Ha
+  trovato due divergenze, ora corrette. `Speaker load` off
 torna al carico resistivo.
 
 ## Tone stack
@@ -423,7 +475,8 @@ quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
    controlli comuni.
 5. ✅ Cathode follower e catena del preamplificatore per i tre archetipi.
 6. ✅ Inverter di fase, finale push-pull, controreazione e presence.
-7. ✅ Alimentazione con sag e carico di altoparlante.
+7. ✅ Alimentazione con sag e carico di altoparlante; solutore robusto e
+   limitato per il real time; livelli tarati a ore 12 e parametro Input.
 8. Calibrazione dei tre archetipi all'ascolto (tutto a ore 12 = tipico) e
    misura del costo di CPU.
 9. Interfaccia grafica del plugin (facoltativa).
