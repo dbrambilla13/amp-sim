@@ -1,11 +1,11 @@
-//! Automatic levels for the plugin and the app: the window asks for an Input calibration and
-//! reads the result; the audio thread listens, and applies the automatic output gain.
+//! Automatic Input level for the plugin and the app: the window asks for a calibration and reads
+//! the result; the audio thread listens.
 //!
 //! The hand-over is atomics only, so the audio thread never waits.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
-use amp_core::{AutoOutput, Calibration, InputCalibrator};
+use amp_core::{Calibration, InputCalibrator};
 
 const IDLE: u8 = 0;
 const LISTENING: u8 = 1;
@@ -29,7 +29,6 @@ pub struct LevelShared {
     state: AtomicU8,
     progress: AtomicU32,
     result_db: AtomicU32,
-    auto_db: AtomicU32,
 }
 
 impl LevelShared {
@@ -66,11 +65,6 @@ impl LevelShared {
             _ => None,
         }
     }
-
-    /// The automatic output gain being applied, in dB.
-    pub fn auto_output_db(&self) -> f32 {
-        f32::from_bits(self.auto_db.load(Ordering::Relaxed))
-    }
 }
 
 /// The audio thread's side. Real-time safe.
@@ -78,7 +72,6 @@ impl LevelShared {
 pub struct LevelStage {
     sample_rate: f32,
     calibrator: InputCalibrator,
-    auto: AutoOutput,
 }
 
 impl LevelStage {
@@ -86,12 +79,7 @@ impl LevelStage {
         Self {
             sample_rate,
             calibrator: InputCalibrator::default(),
-            auto: AutoOutput::new(sample_rate),
         }
-    }
-
-    pub fn reset(&mut self) {
-        self.auto.reset();
     }
 
     /// Call with the raw guitar block, before the Input gain and the amp.
@@ -113,23 +101,6 @@ impl LevelStage {
                 None => {}
             }
         }
-        self.auto.measure_input(raw);
-    }
-
-    /// Call with the finished block (after the cabinet): applies the automatic output gain when
-    /// `auto_output` is on. `output_db` is the Output knob, already in the block: with the
-    /// automatic gain on, 0 dB is unity with the guitar.
-    pub fn after(
-        &mut self,
-        block: &mut [f32],
-        auto_output: bool,
-        output_db: f32,
-        shared: &LevelShared,
-    ) {
-        self.auto.process(block, auto_output, output_db);
-        shared
-            .auto_db
-            .store(self.auto.gain_db().to_bits(), Ordering::Relaxed);
     }
 }
 

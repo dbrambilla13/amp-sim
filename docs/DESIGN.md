@@ -394,6 +394,18 @@ all'ascolto con le DI dell'utente resta da fare (passo 8).
 parametro Input a +12 dB: con le pennate forti a −12 dBFS nella scheda audio,
 all'ampli arriva circa 1 V.
 
+## Impostazioni per stile
+
+Ogni stile ha le sue manopole (Gain, Bass, Mid, Treble, Presence, Master) e il suo Output:
+cambiando stile tornano le sue. Input, canale d'ingresso, Speaker load e cassa restano
+comuni, perché dipendono dalla chitarra, dalla scheda audio e dalla cassa, non dall'ampli.
+Nel plugin sono tre gruppi di parametri: American Clean tiene gli id di prima (`gain`,
+`output`…), British Crunch e British Chime li hanno con il prefisso `crunch_` e `chime_`.
+Un progetto salvato prima ritrova le sue manopole sull'American Clean.
+
+Output parte da 0 dB, tranne il British Crunch che parte da −12 dB: a ore 12 è il più
+forte dei tre, e −12 dB è il valore scelto ascoltando.
+
 ## Livelli automatici
 
 `amp-core/src/levels.rs`, con lo stato condiviso tra finestra e audio in
@@ -406,11 +418,11 @@ all'ampli arriva circa 1 V.
   parametro dalla finestra, come un gesto dell'utente: l'host lo registra e lo salva.
   Una calibrazione e non un adattamento continuo, perché il livello d'ingresso è parte
   del suono: una regolazione continua farebbe da compressore davanti all'ampli.
-- **Output Auto** (parametro `autoout`, spento di default): dopo la cassa, un guadagno che
-  porta l'RMS d'uscita a quello della chitarra grezza. Medie su 1,5 s, aggiornate solo
-  quando l'ingresso supera −54 dBFS RMS (il silenzio non tira su il guadagno); il
-  guadagno sale al massimo di 6 dB/s e scende di 24 dB/s, entro ±40 dB. Output resta
-  come correzione: con Auto acceso 0 dB è unity.
+- **Output Auto**: c'era (un guadagno dopo la cassa che portava l'RMS d'uscita a quello
+  della chitarra grezza) ed è stato tolto: all'ascolto non funzionava. Inseguendo il
+  volume della chitarra pulita cambiava il livello mentre si suonava e annullava la
+  differenza di volume tra Master e Gain, che fa parte del suono. Il parametro `autoout`
+  non esiste più: un progetto che lo aveva lo ignora.
 
 Origine: il musicista suonava con Input a +9 dB e la sua DI ha i picchi a −3,4 dBFS,
 cioè circa 2 V all'ampli, il doppio del riferimento.

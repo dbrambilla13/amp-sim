@@ -56,6 +56,14 @@ impl Style {
         (Style::Crunch, "British Crunch"),
     ];
 
+    /// Output level the style starts from, in dB: the British Crunch is the loudest at noon.
+    pub fn default_output_db(self) -> f32 {
+        match self {
+            Style::Crunch => -12.0,
+            Style::Chime | Style::Clean => 0.0,
+        }
+    }
+
     pub fn archetype(self) -> Archetype {
         match self {
             Style::Chime => Archetype::BritishChime,
@@ -65,12 +73,11 @@ impl Style {
     }
 }
 
-/// The amp's controls as the window shows them: knobs from 0 to 10, levels in dB.
+/// One amp's own controls, as the window shows them: knobs from 0 to 10, Output in dB. Each
+/// style keeps its own, so switching style brings its settings back.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Amp {
-    pub style: Style,
-    pub input_db: f32,
+pub struct Knobs {
     pub gain: f32,
     pub bass: f32,
     pub mid: f32,
@@ -78,10 +85,55 @@ pub struct Amp {
     pub presence: f32,
     pub master: f32,
     pub output_db: f32,
+}
+
+impl Knobs {
+    /// Everything at noon, Output at `output_db`.
+    pub fn noon(output_db: f32) -> Self {
+        Self {
+            gain: 5.0,
+            bass: 5.0,
+            mid: 5.0,
+            treble: 5.0,
+            presence: 5.0,
+            master: 5.0,
+            output_db,
+        }
+    }
+
+    fn clean() -> Self {
+        Self::noon(Style::Clean.default_output_db())
+    }
+
+    fn crunch() -> Self {
+        Self::noon(Style::Crunch.default_output_db())
+    }
+
+    fn chime() -> Self {
+        Self::noon(Style::Chime.default_output_db())
+    }
+}
+
+impl Default for Knobs {
+    fn default() -> Self {
+        Self::noon(0.0)
+    }
+}
+
+/// The amp: the style, the guitar's Input, each style's own knobs, the load and the cabinet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Amp {
+    pub style: Style,
+    pub input_db: f32,
+    #[serde(default = "Knobs::clean")]
+    pub clean: Knobs,
+    #[serde(default = "Knobs::crunch")]
+    pub crunch: Knobs,
+    #[serde(default = "Knobs::chime")]
+    pub chime: Knobs,
     pub speaker_load: bool,
     pub cab: bool,
-    /// Output follows the guitar's loudness: with it on, Output 0 dB is unity.
-    pub auto_output: bool,
     /// The IR's file name in `amp_ir::ir_dir()`; empty for none.
     pub cab_ir: String,
 }
@@ -91,33 +143,46 @@ impl Default for Amp {
         Self {
             style: Style::Clean,
             input_db: DEFAULT_INPUT_DB,
-            gain: 5.0,
-            bass: 5.0,
-            mid: 5.0,
-            treble: 5.0,
-            presence: 5.0,
-            master: 5.0,
-            output_db: 0.0,
+            clean: Knobs::clean(),
+            crunch: Knobs::crunch(),
+            chime: Knobs::chime(),
             speaker_load: true,
             cab: true,
-            auto_output: false,
             cab_ir: String::new(),
         }
     }
 }
 
 impl Amp {
+    /// The chosen style's knobs.
+    pub fn knobs(&self) -> &Knobs {
+        match self.style {
+            Style::Chime => &self.chime,
+            Style::Clean => &self.clean,
+            Style::Crunch => &self.crunch,
+        }
+    }
+
+    pub fn knobs_mut(&mut self) -> &mut Knobs {
+        match self.style {
+            Style::Chime => &mut self.chime,
+            Style::Clean => &mut self.clean,
+            Style::Crunch => &mut self.crunch,
+        }
+    }
+
     pub fn controls(&self) -> Controls {
+        let k = self.knobs();
         Controls {
             archetype: self.style.archetype(),
-            gain: self.gain / 10.0,
-            bass: self.bass / 10.0,
-            mid: self.mid / 10.0,
-            treble: self.treble / 10.0,
-            presence: self.presence / 10.0,
-            master: self.master / 10.0,
+            gain: k.gain / 10.0,
+            bass: k.bass / 10.0,
+            mid: k.mid / 10.0,
+            treble: k.treble / 10.0,
+            presence: k.presence / 10.0,
+            master: k.master / 10.0,
             input_db: self.input_db,
-            output_db: self.output_db,
+            output_db: k.output_db,
             speaker_load: self.speaker_load,
         }
     }
@@ -127,7 +192,6 @@ impl Amp {
         Live {
             controls: self.controls(),
             cab: self.cab,
-            auto_output: self.auto_output,
         }
     }
 }
@@ -185,11 +249,12 @@ mod tests {
         let mut s = Settings::default();
         s.audio.input = Some("Interface".into());
         s.audio.input_channel = 1;
-        s.amp.gain = 7.5;
+        s.amp.crunch.gain = 7.5;
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
-        let partial: Settings = serde_json::from_str(r#"{"amp":{"gain":3.0}}"#).unwrap();
-        assert_eq!(partial.amp.gain, 3.0);
+        let partial: Settings = serde_json::from_str(r#"{"amp":{"crunch":{"gain":3.0}}}"#).unwrap();
+        assert_eq!(partial.amp.crunch.gain, 3.0);
+        assert_eq!(partial.amp.chime, Knobs::noon(0.0));
         assert_eq!(partial.audio.buffer, DEFAULT_BUFFER);
         assert_eq!(partial.amp.input_db, DEFAULT_INPUT_DB);
     }
@@ -200,5 +265,17 @@ mod tests {
         assert_eq!(c.archetype, Archetype::AmericanClean);
         assert_eq!(c.gain, 0.5);
         assert!(c.speaker_load);
+    }
+
+    #[test]
+    fn each_style_keeps_its_own_knobs() {
+        let mut amp = Amp::default();
+        assert_eq!(amp.crunch.output_db, -12.0);
+        amp.style = Style::Crunch;
+        amp.knobs_mut().gain = 8.0;
+        assert_eq!(amp.controls().gain, 0.8);
+        amp.style = Style::Clean;
+        assert_eq!(amp.controls().gain, 0.5);
+        assert_eq!(amp.controls().output_db, 0.0);
     }
 }
