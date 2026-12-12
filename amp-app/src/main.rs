@@ -470,6 +470,36 @@ impl App {
         }
     }
 
+    /// The overdrive pedal in front of the amp.
+    fn pedal(&mut self, ui: &mut egui::Ui) {
+        let pedal = &mut self.settings.amp.pedal;
+        ui.checkbox(&mut pedal.on, "Green overdrive (in front of the amp)");
+        if !pedal.on {
+            return;
+        }
+        egui::Grid::new("pedal")
+            .num_columns(2)
+            .spacing([16.0, 10.0])
+            .show(ui, |ui| {
+                for (name, value) in [
+                    ("Drive", &mut pedal.drive),
+                    ("Tone", &mut pedal.tone),
+                    ("Level", &mut pedal.level),
+                ] {
+                    ui.label(name);
+                    let r = ui.add(
+                        egui::Slider::new(value, 0.0..=10.0)
+                            .step_by(0.1)
+                            .fixed_decimals(1),
+                    );
+                    if r.double_clicked() {
+                        *value = 5.0;
+                    }
+                    ui.end_row();
+                }
+            });
+    }
+
     fn cabinet(&mut self, ui: &mut egui::Ui) {
         let amp = &mut self.settings.amp;
         ui.horizontal(|ui| {
@@ -536,6 +566,9 @@ impl eframe::App for App {
                     ui.group(|ui| self.audio_settings(ui));
                 }
                 ui.add_space(10.0);
+                self.pedal(ui);
+                ui.add_space(6.0);
+                ui.separator();
                 self.amp_controls(ui);
                 ui.add_space(10.0);
                 ui.separator();

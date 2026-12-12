@@ -147,6 +147,18 @@ impl Speaker {
         }
     }
 
+    /// The same resonance (frequency and Q) with a different peak above the coil, in ohms.
+    pub fn with_peak(self, rm: f64) -> Speaker {
+        let w0 = 1.0 / (self.lm * self.cm).sqrt();
+        let q = self.rm * (self.cm / self.lm).sqrt();
+        Speaker {
+            rm,
+            lm: rm / (q * w0),
+            cm: q / (rm * w0),
+            ..self
+        }
+    }
+
     /// Impedance magnitude at `hz`, in ohms.
     #[cfg(test)]
     fn impedance(&self, hz: f64) -> f64 {

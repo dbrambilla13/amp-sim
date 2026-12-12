@@ -17,7 +17,7 @@ use amp_core::Calibration;
 use amp_ir::{self as cab, CabShared, CalibrationState, LevelShared};
 
 pub const WIDTH: u32 = 480;
-pub const HEIGHT: u32 = 560;
+pub const HEIGHT: u32 = 700;
 
 const AMBER: Color32 = Color32::from_rgb(0xe8, 0xb0, 0x4a);
 const NO_IR: &str = "None";
@@ -222,6 +222,33 @@ pub fn create(
                 );
                 if params.style.value() == Style::Crunch {
                     checkbox(ui, setter, &params.jumped, "Jumped inputs (both channels)");
+                }
+
+                ui.add_space(12.0);
+                ui.separator();
+                checkbox(
+                    ui,
+                    setter,
+                    &params.od_on,
+                    "Green overdrive (in front of the amp)",
+                );
+                if params.od_on.value() {
+                    egui::Grid::new("pedal")
+                        .num_columns(2)
+                        .spacing([16.0, 10.0])
+                        .show(ui, |ui| {
+                            for (name, param) in [
+                                ("Drive", &params.od_drive),
+                                ("Tone", &params.od_tone),
+                                ("Level", &params.od_level),
+                            ] {
+                                ui.label(name);
+                                ui.add(
+                                    ParamSlider::for_param(param, setter).with_width(SLIDER_WIDTH),
+                                );
+                                ui.end_row();
+                            }
+                        });
                 }
 
                 ui.add_space(12.0);

@@ -1,6 +1,7 @@
 use crate::{
-    Archetype, CathodeFollower, Chain, Controls, Factor, FollowerValues, Oversampler,
-    PhaseInverter, PowerAmp, Smoothed, ToneStack, TriodeStage, Volume, VolumeValues,
+    Archetype, CathodeFollower, Chain, Controls, Factor, FollowerValues, Overdrive,
+    OverdriveValues, Oversampler, PhaseInverter, PowerAmp, Smoothed, ToneStack, TriodeStage,
+    Volume, VolumeValues,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -65,6 +66,11 @@ pub struct Amp {
     dc_block: DcBlock,
     input_gain: Smoothed,
     output_gain: Smoothed,
+    overdrive: Overdrive,
+    /// Drive, Tone and Level of the pedal.
+    od_knobs: [Smoothed; 3],
+    /// 0 bypassed, 1 on: a short crossfade so the switch does not click.
+    od_mix: Smoothed,
 }
 
 impl Amp {
@@ -113,6 +119,14 @@ impl Amp {
             dc_block: DcBlock::default(),
             input_gain: Smoothed::new(db_to_gain(controls.input_db), SMOOTHING_MS, sample_rate),
             output_gain: Smoothed::new(db_to_gain(controls.output_db), SMOOTHING_MS, sample_rate),
+            overdrive: Overdrive::new(OverdriveValues::TS808, sample_rate as f64 * 4.0),
+            od_knobs: [
+                controls.overdrive.drive,
+                controls.overdrive.tone,
+                controls.overdrive.level,
+            ]
+            .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
+            od_mix: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
         };
         amp.configure_archetype(controls.archetype, controls.jumped);
         amp.set_sample_rate(sample_rate);
@@ -168,6 +182,11 @@ impl Amp {
         }
         self.master.set_time(SMOOTHING_MS, rate);
         self.presence.set_time(SMOOTHING_MS, rate);
+        self.overdrive.set_sample_rate(rate as f64);
+        for knob in &mut self.od_knobs {
+            knob.set_time(SMOOTHING_MS, rate);
+        }
+        self.od_mix.set_time(SMOOTHING_MS, rate);
         self.power.set_sample_rate(rate as f64);
         self.dc_block.set(DC_BLOCK_HZ, self.sample_rate as f64);
     }
@@ -254,6 +273,11 @@ impl Amp {
         self.gain_knob.set_target(controls.gain);
         self.input_gain.set_target(db_to_gain(controls.input_db));
         self.output_gain.set_target(db_to_gain(controls.output_db));
+        let od = controls.overdrive;
+        for (knob, target) in self.od_knobs.iter_mut().zip([od.drive, od.tone, od.level]) {
+            knob.set_target(target);
+        }
+        self.od_mix.set_target(if od.on { 1.0 } else { 0.0 });
     }
 
     /// Clear all internal state (on transport stop or a new file). Real-time safe.
@@ -280,6 +304,13 @@ impl Amp {
         self.dc_block.reset();
         self.input_gain.snap();
         self.output_gain.snap();
+        for knob in &mut self.od_knobs {
+            knob.snap();
+        }
+        self.od_mix.snap();
+        let [drive, tone, level] = self.od_knobs.map(|k| k.target() as f64);
+        self.overdrive.set_knobs(drive, tone, level);
+        self.overdrive.reset();
     }
 
     /// Process a block in place. Real-time safe.
@@ -311,6 +342,9 @@ impl Amp {
             master,
             presence,
             power,
+            overdrive,
+            od_knobs,
+            od_mix,
             ..
         } = self;
         // The plates swing up to about the supply either way: that maps to -6 dBFS.
@@ -322,6 +356,8 @@ impl Amp {
             for sample in high_rate {
                 let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
                 let gain_knob = gain_knob.next_value() as f64;
+                let [od_drive, od_tone, od_level] =
+                    od_knobs.each_mut().map(|k| k.next_value() as f64);
                 *knob_clock += 1;
                 if *knob_clock >= KNOB_UPDATE_EVERY {
                     *knob_clock = 0;
@@ -335,8 +371,13 @@ impl Amp {
                         stage.set_supply_droop(droop);
                     }
                     follower.set_supply_droop(droop);
+                    overdrive.set_knobs(od_drive, od_tone, od_level);
                 }
-                let input = *sample as f64 * FULL_SCALE_VOLTS;
+                let mut input = *sample as f64 * FULL_SCALE_VOLTS;
+                let mix = od_mix.next_value() as f64;
+                if mix > 0.0 {
+                    input += mix * (overdrive.process(input) - input);
+                }
                 let normal = if has_normal {
                     v1_normal.process(input)
                 } else {
@@ -418,6 +459,7 @@ impl DcBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::OverdriveControls;
     use std::f32::consts::TAU;
 
     fn sine(freq: f32, amp: f32, secs: f32, sr: f32) -> Vec<f32> {
@@ -428,6 +470,72 @@ mod tests {
 
     fn rms(x: &[f32]) -> f32 {
         (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    fn harmonic_db(x: &[f32], freq: f32, sr: f32) -> f32 {
+        let (mut re, mut im) = (0.0f32, 0.0f32);
+        for (i, v) in x.iter().enumerate() {
+            let p = TAU * freq * i as f32 / sr;
+            re += v * p.cos();
+            im += v * p.sin();
+        }
+        20.0 * ((re * re + im * im).sqrt() * 2.0 / x.len() as f32)
+            .max(1e-12)
+            .log10()
+    }
+
+    fn render_with(overdrive: OverdriveControls, x: &[f32], sr: f32) -> Vec<f32> {
+        let mut amp = Amp::new(sr);
+        amp.set_controls(Controls {
+            archetype: Archetype::AmericanClean,
+            gain: 0.2,
+            overdrive,
+            ..Controls::default()
+        });
+        amp.reset();
+        let mut y = x.to_vec();
+        for block in y.chunks_mut(256) {
+            amp.process(block);
+        }
+        y
+    }
+
+    /// A switched-off pedal is a wire, whatever its knobs say.
+    #[test]
+    fn overdrive_off_leaves_the_amp_untouched() {
+        let sr = 48_000.0;
+        let x = sine(220.0, 0.1, 0.3, sr);
+        let plain = render_with(OverdriveControls::default(), &x, sr);
+        let knobs = OverdriveControls {
+            on: false,
+            drive: 1.0,
+            tone: 0.0,
+            level: 1.0,
+        };
+        assert_eq!(plain, render_with(knobs, &x, sr));
+    }
+
+    /// In front of a clean amp the pedal adds odd harmonics: its diodes clip symmetrically.
+    #[test]
+    fn overdrive_on_adds_odd_harmonics() {
+        let sr = 48_000.0;
+        let x = sine(220.0, 0.05, 0.6, sr);
+        let h3 = |y: &[f32]| {
+            let tail = &y[y.len() / 2..];
+            harmonic_db(tail, 660.0, sr) - harmonic_db(tail, 220.0, sr)
+        };
+        let plain = h3(&render_with(OverdriveControls::default(), &x, sr));
+        let pedal = OverdriveControls {
+            on: true,
+            drive: 0.8,
+            tone: 0.5,
+            level: 0.5,
+        };
+        let driven = h3(&render_with(pedal, &x, sr));
+        assert!(
+            driven > plain + 15.0,
+            "H3 without pedal {plain:.1} dB, with pedal {driven:.1} dB"
+        );
     }
 
     #[test]

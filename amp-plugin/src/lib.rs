@@ -142,6 +142,14 @@ struct AmpParams {
     speaker_load: BoolParam,
     #[id = "jumped"]
     jumped: BoolParam,
+    #[id = "od_on"]
+    od_on: BoolParam,
+    #[id = "od_drive"]
+    od_drive: FloatParam,
+    #[id = "od_tone"]
+    od_tone: FloatParam,
+    #[id = "od_level"]
+    od_level: FloatParam,
     #[id = "cab"]
     cab: BoolParam,
     /// The cabinet IR's file name in [`cab::ir_dir`], saved with the project.
@@ -190,6 +198,10 @@ impl Default for AmpParams {
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
             speaker_load: BoolParam::new("Speaker load", true),
             jumped: BoolParam::new("Jumped inputs", false),
+            od_on: BoolParam::new("Overdrive", false),
+            od_drive: knob("Overdrive drive"),
+            od_tone: knob("Overdrive tone"),
+            od_level: knob("Overdrive level"),
             cab: BoolParam::new("Cab", true),
             cab_ir: Arc::new(RwLock::new(String::new())),
         }
@@ -229,6 +241,12 @@ impl AmpParams {
             output_db: k.output_db.value(),
             speaker_load: self.speaker_load.value(),
             jumped: self.jumped.value(),
+            overdrive: amp_core::OverdriveControls {
+                on: self.od_on.value(),
+                drive: self.od_drive.value() / 10.0,
+                tone: self.od_tone.value() / 10.0,
+                level: self.od_level.value() / 10.0,
+            },
         }
     }
 }

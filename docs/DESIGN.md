@@ -529,6 +529,19 @@ all'ascolto con le DI dell'utente resta da fare (passo 8).
 parametro Input a +12 dB: con le pennate forti a −12 dBFS nella scheda audio,
 all'ampli arriva circa 1 V.
 
+## Pedale overdrive
+
+Davanti all'ampli c'è un overdrive verde ispirato al TS808 (`amp-core/src/overdrive.rs`), spento di default. Gira al tasso interno (sovracampionato), prima del primo triodo.
+
+- Ingresso: passa alto a 20 Hz (il condensatore d'ingresso del pedale).
+- Stadio di clipping: l'operazionale non invertente con 4,7 kΩ e 47 nF verso massa (passa alto a circa 720 Hz: per questo il TS taglia i bassi e spinge i medi) e, in controreazione, 51 kΩ più il potenziometro Drive da 500 kΩ in parallelo a 51 pF e ai due diodi al silicio in antiparallelo. La tensione sulla controreazione si risolve con Newton a ogni campione (trapezi per i condensatori); l'uscita è l'ingresso più quella tensione, limitata dall'alimentazione a ±4,5 V. I diodi sono simmetrici: armoniche dispari.
+- Tone: passa basso a 723 Hz più una quota della parte alta scelta dal Tone, poi un passa basso fisso a 8 kHz.
+- Level: fino a +6 dB.
+
+Le manopole seguono una curva audio e scorrono senza scatti; con il pedale spento il segnale è identico a prima (test `overdrive_off_leaves_the_amp_untouched`). Nel plugin: interruttore Overdrive e manopole Drive, Tone e Level.
+
+Taratura: `amp-cli render --od --od-drive --od-tone --od-level` e confronto con catture NAM del pedale vero (TS9 e TS808 su TONE3000, fuori dal repo).
+
 ## Impostazioni per stile
 
 Ogni stile ha le sue manopole (Gain, Bass, Mid, Treble, Presence, Master) e il suo Output:
