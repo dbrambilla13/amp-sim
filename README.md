@@ -7,8 +7,9 @@ decisioni sono in [`docs/DESIGN.md`](docs/DESIGN.md).
 > Stato: il modello è completo per i tre archetipi (triodi 12AX7, cathode
 > follower, tone stack, finale push-pull con controreazione e presence, sag
 > dell'alimentazione e carico di altoparlante; le parti validate con ngspice).
-> Pronto per il live in Reaper (vedi [`docs/MAC.md`](docs/MAC.md)). Prossimo
-> passo: la calibrazione all'ascolto (vedi il piano nel documento).
+> Plugin VST3 con finestra, pronto per il live in Reaper, e app standalone per Mac
+> (vedi [`docs/MAC.md`](docs/MAC.md)). Resta la calibrazione all'ascolto con DI
+> vere (vedi il piano nel documento).
 
 ## Comandi
 
@@ -22,9 +23,11 @@ cargo run -p amp-cli -- synth strat.wav --pickup single     # DI sintetica
 cargo run -p amp-cli -- render di/wright-a.wav out.wav --start 35 --end 58 \
   --archetype crunch --cab --normalize -20   # con la cassa, a volume d'ascolto
 cargo xtask bundle amp-plugin --release --features vst3   # plugin VST3 (GPLv3) in target/bundled/
+cargo run --release -p amp-plugin --features standalone --bin amp-sim-app   # app standalone
+cargo run --release -p amp-core --example realtime   # costo per blocco in tempo reale
 ```
 
 `spice/` contiene le netlist ngspice usate per validare gli stadi.
 
-Per provare il plugin in Reaper su Mac: [`docs/MAC.md`](docs/MAC.md). La CI lo compila e lo
-valida a ogni push su `main`.
+Per provare il plugin in Reaper su Mac, o l'app standalone: [`docs/MAC.md`](docs/MAC.md). La
+CI li compila e li verifica a ogni push su `main`.

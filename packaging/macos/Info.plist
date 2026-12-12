@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>Amp Sim</string>
+  <key>CFBundleDisplayName</key>
+  <string>Amp Sim</string>
+  <key>CFBundleIdentifier</key>
+  <string>dev.amp-sim.app</string>
+  <key>CFBundleExecutable</key>
+  <string>amp-sim-app</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleVersion</key>
+  <string>0.1.0</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1.0</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <!-- Without this macOS gives the app silence instead of the audio interface's input. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Amp Sim processes the guitar from your audio interface's input.</string>
+</dict>
+</plist>

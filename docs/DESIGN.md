@@ -411,7 +411,9 @@ CPU non cambia in modo misurabile: 23 s di audio in 2,8 s.
 ```
 amp-core/    il modello: nessuna dipendenza da plugin o scheda audio
 amp-cli/     elabora WAV offline: test d'ascolto, misure, confronto con ngspice
-amp-plugin/  nih-plug: parametri dell'host → Controls; si consegna il VST3
+amp-plugin/  nih-plug: parametri dell'host → Controls, finestra egui; si consegna il
+             VST3, e l'app standalone (bin amp-sim-app, feature standalone)
+packaging/   Info.plist dell'app per Mac
 xtask/       bundle del plugin: cargo xtask bundle amp-plugin --release
 ```
 
@@ -447,6 +449,29 @@ dettagli in `irs/README.md`.
 4. lo carica come artifact `Amp-Sim-VST3-macOS`, zippato con `ditto` per non
    perdere permessi e firma.
 
+Il job `app`, nello stesso workflow:
+
+1. compila `amp-sim-app` per i due processori e li unisce con `lipo`;
+2. lo mette in `Amp Sim.app` con `packaging/macos/Info.plist`. Serve
+   `NSMicrophoneUsageDescription`: senza, macOS dà all'app silenzio al posto
+   dell'ingresso della scheda audio. Firma ad hoc;
+3. avvia l'app per 10 secondi col backend audio fittizio e fallisce se va in
+   panic. Unica eccezione: i runner macOS di GitHub sono macchine virtuali senza
+   OpenGL accelerato, e baseview lo chiede (`NSOpenGLPFAAccelerated`), quindi lì
+   il contesto GL della finestra non si crea. Quel solo panic diventa un avviso;
+   la finestra si verifica su un Mac vero. Carica lo
+   screenshot (`Amp-Sim-App-window`) e l'app zippata (`Amp-Sim-App-macOS`).
+
+Senza argomenti l'app apre l'ingresso e l'uscita predefiniti del sistema al
+sample rate dell'ingresso, con un buffer da 128 campioni; con argomenti passa
+alle opzioni di nih-plug (`--help`).
+
+**Finestra**: egui tramite `nih_plug_egui`, su OpenGL. Ogni widget è un
+parametro dell'host, quindi automazione e vista generica restano allineate. Su
+Linux non si apre in un server X senza GPU: baseview vuole una configurazione
+sRGB che il rendering software di Mesa non offre. Per questo la prova è sulla CI
+macOS.
+
 Non è firmato con un certificato Apple né notarizzato: chi lo installa toglie la
 quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
 
@@ -479,6 +504,6 @@ quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
    limitato per il real time; livelli tarati a ore 12 e parametro Input.
 8. Calibrazione dei tre archetipi all'ascolto (tutto a ore 12 = tipico) e
    misura del costo di CPU.
-9. Interfaccia grafica del plugin (facoltativa).
-10. App standalone per Mac, semplicissima: scheda audio in ingresso e in uscita,
-    i controlli, l'IR della cassa.
+9. ✅ Interfaccia grafica del plugin (egui): stili e un cursore per controllo.
+10. ✅ App standalone per Mac (`amp-sim-app`, `Amp Sim.app` dalla CI): l'ingresso e
+    l'uscita predefiniti, la stessa finestra del plugin.

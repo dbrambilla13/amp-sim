@@ -1,7 +1,8 @@
 name: macOS VST3
 
-# Builds the VST3 for Intel and Apple Silicon Macs, checks it with Steinberg's validator and
-# uploads it as a downloadable artifact. Install steps: docs/MAC.md.
+# Builds the VST3 and the standalone app for Intel and Apple Silicon Macs, checks the VST3 with
+# Steinberg's validator, starts the app to check its window opens, and uploads both as
+# downloadable artifacts. Install steps: docs/MAC.md.
 
 on:
   pull_request:
@@ -44,4 +45,58 @@ jobs:
         with:
           name: Amp-Sim-VST3-macOS
           path: Amp-Sim-VST3-macOS.zip
+          retention-days: 30
+
+  app:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the universal app binary
+        run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release -p amp-plugin --features standalone --bin amp-sim-app --target "$target"
+          done
+          lipo -create -output amp-sim-app \
+            target/aarch64-apple-darwin/release/amp-sim-app target/x86_64-apple-darwin/release/amp-sim-app
+      - name: Make Amp Sim.app
+        run: |
+          mkdir -p "Amp Sim.app/Contents/MacOS"
+          cp packaging/macos/Info.plist "Amp Sim.app/Contents/Info.plist"
+          cp amp-sim-app "Amp Sim.app/Contents/MacOS/amp-sim-app"
+          codesign --force --deep --sign - "Amp Sim.app"
+      - name: Start the app and check its window opens
+        # GitHub's macOS runners are VMs with no accelerated OpenGL renderer,
+        # and baseview asks for one (NSOpenGLPFAAccelerated), so the editor's
+        # GL context cannot be made there. That one panic is reported as a
+        # warning; any other panic, or the app dying before it, fails the job.
+        run: |
+          "Amp Sim.app/Contents/MacOS/amp-sim-app" --backend dummy > app.log 2>&1 &
+          pid=$!
+          sleep 10
+          screencapture -x window.png || true
+          kill "$pid" 2>/dev/null || true
+          cat app.log
+          gl='Could not create OpenGL context'
+          if grep -q "$gl" app.log && [ "$(grep -c panicked app.log)" = 1 ]; then
+            echo "::warning::No accelerated OpenGL on this runner: the window could not be drawn here. The app started, opened audio and reached the editor."
+          elif grep -q panicked app.log; then
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Amp-Sim-App-window
+          path: window.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Zip, keeping the bundle's permissions and signature
+        run: ditto -c -k --keepParent "Amp Sim.app" "Amp-Sim-App-macOS.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Amp-Sim-App-macOS
+          path: Amp-Sim-App-macOS.zip
           retention-days: 30
