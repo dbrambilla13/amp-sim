@@ -610,18 +610,23 @@ Il repository è privato, quindi scarica con la GitHub CLI (`gh`) autenticata; g
 arrivano dalla copia pubblica e se ne verifica l'hash. La CI lo controlla con
 `shellcheck`.
 
-`.github/workflows/macos.yml`, a ogni PR e a ogni push su `main`:
+`.github/workflows/macos.yml` gira dopo ogni merge su `main` che tocca il codice, il
+packaging o il workflow stesso. Sulle PR no: su un repository privato i minuti macOS
+contano dieci volte, e a dicembre 2026 le build macOS avevano consumato più dell'80% dei
+minuti del mese. Le PR hanno la CI Linux (che compila anche il VST3), e una PR che tocca
+qualcosa di specifico del Mac si prova a mano con **Run workflow** sul suo branch. Un
+merge più nuovo annulla una build ancora in corso. Un solo job:
 
 1. compila il VST3 universale (Intel e Apple Silicon) con
    `cargo xtask bundle-universal amp-plugin --release --features vst3`;
 2. lo firma ad hoc (`codesign --sign -`), perché Apple Silicon rifiuta il codice
    non firmato;
 3. lo controlla con il validatore ufficiale di Steinberg (VST3 SDK, tag fissato
-   nel workflow): 47 test, tutti passati anche su Linux;
+   nel workflow, tenuto in cache): 47 test, tutti passati anche su Linux;
 4. lo carica come artifact `Amp-Sim-VST3-macOS`, zippato con `ditto` per non
    perdere permessi e firma.
 
-Il job `app`, nello stesso workflow:
+Poi, nello stesso job, l'app:
 
 1. compila `amp-sim-app` per i due processori e li unisce con `lipo`;
 2. lo mette in `Amp Sim.app` con `packaging/macos/Info.plist`. Serve
