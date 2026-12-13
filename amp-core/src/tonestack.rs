@@ -159,6 +159,29 @@ impl ToneStackValues {
     /// Analog response from the source voltage to the output at `hz`, as (magnitude, phase).
     /// Knobs in `0..=1`. For tests and calibration, not for the audio thread.
     pub fn analog_response(&self, bass: f64, mid: f64, treble: f64, hz: f64) -> (f64, f64) {
+        let mut i = [0.0; 2 * NODES];
+        i[IN] = 1.0 / self.source;
+        let v = self.solve_ac([bass, mid, treble], hz, i);
+        let (re, im) = (v[OUT], v[OUT + NODES]);
+        (re.hypot(im), im.atan2(re))
+    }
+
+    /// Magnitude of the output impedance at `hz`, with the source at AC ground: what drives the
+    /// next grid when the stack comes before a gain stage.
+    pub fn output_impedance(&self, bass: f64, mid: f64, treble: f64, hz: f64) -> f64 {
+        let mut i = [0.0; 2 * NODES];
+        i[OUT] = 1.0;
+        let v = self.solve_ac([bass, mid, treble], hz, i);
+        v[OUT].hypot(v[OUT + NODES])
+    }
+
+    /// Node voltages (real parts, then imaginary parts) for real current injections `i` at `hz`.
+    fn solve_ac(
+        &self,
+        [bass, mid, treble]: [f64; 3],
+        hz: f64,
+        i: [f64; 2 * NODES],
+    ) -> [f64; 2 * NODES] {
         // (G + jB) v = i, solved as the real system [G −B; B G].
         let w = std::f64::consts::TAU * hz;
         let mut m = [[0.0; 2 * NODES]; 2 * NODES];
@@ -178,11 +201,7 @@ impl ToneStackValues {
                 m[r + NODES][c + NODES] = g[r][c];
             }
         }
-        let mut i = [0.0; 2 * NODES];
-        i[IN] = 1.0 / self.source;
-        let v = solve(m, i);
-        let (re, im) = (v[OUT], v[OUT + NODES]);
-        (re.hypot(im), im.atan2(re))
+        solve(m, i)
     }
 }
 
@@ -228,6 +247,8 @@ pub struct ToneStack {
     values: ToneStackValues,
     sample_rate: f64,
     knobs: [f64; 3],
+    /// [`ToneStackValues::output_impedance`] at the current knobs, at 1 kHz.
+    output_impedance: f64,
     inverse: [[f64; NODES]; NODES],
     /// Companion conductance and history current of each capacitor.
     gc: [f64; 3],
@@ -240,6 +261,7 @@ impl ToneStack {
             values,
             sample_rate,
             knobs: [0.5; 3],
+            output_impedance: 0.0,
             inverse: [[0.0; NODES]; NODES],
             gc: [0.0; 3],
             history: [0.0; 3],
@@ -280,8 +302,14 @@ impl ToneStack {
         self.history = [0.0; 3];
     }
 
+    /// The stack's output impedance at the current knobs ([`ToneStack::set_knobs`]).
+    pub fn output_impedance(&self) -> f64 {
+        self.output_impedance
+    }
+
     fn rebuild(&mut self) {
         let [bass, mid, treble] = self.knobs;
+        self.output_impedance = self.values.output_impedance(bass, mid, treble, 1e3);
         let mut g = [[0.0; NODES]; NODES];
         for (p, q, ohms) in self.values.resistors(bass, mid, treble) {
             stamp(&mut g, p, q, 1.0 / ohms);

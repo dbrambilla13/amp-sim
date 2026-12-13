@@ -182,6 +182,26 @@ impl VolumeValues {
     /// jumped, both plates carry the same voltage. For tests and calibration, not for the
     /// audio thread.
     pub fn analog_gain(&self, knob: f64, hz: f64) -> f64 {
+        let mut i = [0.0; 2 * NODES];
+        i[S] = 1.0 / self.source;
+        if let Some(n) = self.normal {
+            i[S2] = 1.0 / n.source;
+        }
+        let v = self.solve_ac(knob, hz, i);
+        v[G].hypot(v[G + NODES])
+    }
+
+    /// Magnitude of the network's output impedance at the grid node, at `hz`, with the plates
+    /// as sources at AC ground: what the second triode's grid current works against.
+    pub fn output_impedance(&self, knob: f64, hz: f64) -> f64 {
+        let mut i = [0.0; 2 * NODES];
+        i[G] = 1.0;
+        let v = self.solve_ac(knob, hz, i);
+        v[G].hypot(v[G + NODES])
+    }
+
+    /// Node voltages (real parts, then imaginary parts) for real current injections `i` at `hz`.
+    fn solve_ac(&self, knob: f64, hz: f64, i: [f64; 2 * NODES]) -> [f64; 2 * NODES] {
         let w = std::f64::consts::TAU * hz;
         let mut g = [[0.0; NODES]; NODES];
         let mut b = [[0.0; NODES]; NODES];
@@ -200,13 +220,7 @@ impl VolumeValues {
                 m[r + NODES][c + NODES] = g[r][c];
             }
         }
-        let mut i = [0.0; 2 * NODES];
-        i[S] = 1.0 / self.source;
-        if let Some(n) = self.normal {
-            i[S2] = 1.0 / n.source;
-        }
-        let v = solve(m, i);
-        v[G].hypot(v[G + NODES])
+        solve(m, i)
     }
 }
 
@@ -214,6 +228,8 @@ impl VolumeValues {
 pub struct Volume {
     values: VolumeValues,
     knob: f64,
+    /// [`VolumeValues::output_impedance`] at the current knob, at 1 kHz.
+    output_impedance: f64,
     inverse: [[f64; NODES]; NODES],
     gc: [f64; CAPS],
     history: [f64; CAPS],
@@ -224,6 +240,7 @@ impl Volume {
         let mut volume = Self {
             values,
             knob,
+            output_impedance: 0.0,
             inverse: [[0.0; NODES]; NODES],
             gc: [0.0; CAPS],
             history: [0.0; CAPS],
@@ -252,7 +269,13 @@ impl Volume {
         self.history = [0.0; CAPS];
     }
 
+    /// The network's output impedance at the grid at the current knob ([`Volume::set_knob`]).
+    pub fn output_impedance(&self) -> f64 {
+        self.output_impedance
+    }
+
     fn rebuild(&mut self) {
+        self.output_impedance = self.values.output_impedance(self.knob, 1e3);
         let mut g = [[0.0; NODES]; NODES];
         for (p, q, ohms) in self.values.resistors(self.knob) {
             stamp(&mut g, p, q, 1.0 / ohms);

@@ -41,6 +41,8 @@ pub struct Amp {
     /// The fourth stage, on archetypes that have one ([`Chain::v4`]).
     v4: TriodeStage,
     has_v4: bool,
+    /// The first stage's plate output impedance: with no Gain network, what drives the Gain pot.
+    v1_output_impedance: f64,
     follower: CathodeFollower,
     has_follower: bool,
     gain: Smoothed,
@@ -92,6 +94,7 @@ impl Amp {
             has_v3: false,
             v4: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v4: false,
+            v1_output_impedance: 0.0,
             follower: CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, 0.0),
             has_follower: false,
             gain: Smoothed::new(gain_taper(controls.gain), SMOOTHING_MS, sample_rate * 4.0),
@@ -213,6 +216,10 @@ impl Amp {
         self.v3 = TriodeStage::new(chain.v3.unwrap_or(chain.v2), rate);
         self.has_v4 = chain.v4.is_some();
         self.v4 = TriodeStage::new(chain.v4.unwrap_or(chain.v2), rate);
+        // Each stage's grid is driven from the plate before it; v2's source follows the knobs.
+        self.v1_output_impedance = self.v1.output_impedance();
+        self.v3.set_source_impedance(self.v2.output_impedance());
+        self.v4.set_source_impedance(self.v3.output_impedance());
         self.has_follower = chain.follower.is_some();
         self.has_volume = chain.volume.is_some();
         if let Some(values) = chain.volume {
@@ -340,6 +347,7 @@ impl Amp {
             has_v3,
             v4,
             has_v4,
+            v1_output_impedance,
             follower,
             has_follower,
             gain,
@@ -366,19 +374,30 @@ impl Amp {
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
         let (has_volume, has_v3, has_v4, has_normal) = (*has_volume, *has_v3, *has_v4, *has_normal);
         let drive_trim = *drive_trim;
+        let v1_output_impedance = *v1_output_impedance;
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
                 let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
                 let gain_knob = gain_knob.next_value() as f64;
+                let gain = gain.next_value() as f64;
                 let [od_drive, od_tone, od_level] =
                     od_knobs.each_mut().map(|k| k.next_value() as f64);
                 *knob_clock += 1;
                 if *knob_clock >= KNOB_UPDATE_EVERY {
                     *knob_clock = 0;
                     stack.set_knobs(bass, mid, treble);
-                    if has_volume {
+                    let source = if has_volume {
                         volume.set_knob(gain_knob);
-                    }
+                        volume.output_impedance()
+                    } else {
+                        let plate = if stack_first {
+                            stack.output_impedance()
+                        } else {
+                            v1_output_impedance
+                        };
+                        gain_pot_impedance(plate, gain)
+                    };
+                    v2.set_source_impedance(source);
                     // The preamp's supply follows the power supply's sag.
                     let droop = power.droop();
                     for stage in [&mut *v1, &mut *v1_normal, &mut *v2, &mut *v3, &mut *v4] {
@@ -401,7 +420,6 @@ impl Amp {
                 if stack_first {
                     x = stack.process(x);
                 }
-                let gain = gain.next_value() as f64;
                 x = v2.process(if has_volume {
                     volume.process(x, normal)
                 } else {
@@ -429,6 +447,15 @@ impl Amp {
             *sample = x * self.output_gain.next_value();
         }
     }
+}
+
+/// Output impedance of a 1M Gain pot set to `fraction`, driven from `source` ohms: the top
+/// part plus the source, against the bottom part.
+fn gain_pot_impedance(source: f64, fraction: f64) -> f64 {
+    const POT: f64 = 1e6;
+    let top = source + (1.0 - fraction) * POT;
+    let bottom = fraction * POT;
+    top * bottom / (top + bottom).max(1.0)
 }
 
 /// The Master pot: a steeper audio taper than Gain, about -30 dB at noon, since the preamp

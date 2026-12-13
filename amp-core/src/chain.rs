@@ -107,7 +107,9 @@ impl Chain {
             ck: 0.68e-6,
             b_plus: 282.0,
             cin: 0.0,
-            r_stopper: 270e3,
+            // With the network's own output impedance (about 150k at 1 kHz, set by the amp at
+            // run time) this makes the 270k.
+            r_stopper: 120e3,
             c_stopper: 940e-12,
             ..StageValues::ECC83_PREAMP
         },
