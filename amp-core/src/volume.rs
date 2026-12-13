@@ -73,11 +73,12 @@ pub struct VolumeValues {
 
 impl VolumeValues {
     /// Marshall 1959 Super Lead, high-treble channel, with the normal channel's volume at zero.
-    /// Its plate couples through 2.2 nF (22 nF is the normal channel's), as on the July 1970
-    /// drawing.
+    /// The July 1970 drawing couples its plate through 2.2 nF (22 nF is the normal channel's);
+    /// 4.7 nF, as on other years, matched NAM captures of a real 1959 better: with 2.2 nF the
+    /// driven capture's lows came out about 6 dB thin.
     pub const SUPER_LEAD: Self = Self {
         source: 38e3,
-        c_couple: 2.2e-9,
+        c_couple: 4.7e-9,
         pot: (1e6, Taper::Log),
         c_bright: 5e-9,
         r_mix: 470e3,
@@ -382,16 +383,16 @@ mod tests {
 
     #[test]
     fn bright_coupling_thins_the_lows_even_at_full_volume() {
-        // The high-treble input couples through 2.2 nF into the 1M pot and the mixer: the low
-        // E is about 5 dB down on 1 kHz with the volume all the way up.
+        // The high-treble input couples through 4.7 nF into the 1M pot and the mixer: the low
+        // E is about 2 dB down on 1 kHz with the volume all the way up.
         let v = VolumeValues::SUPER_LEAD;
         let tilt = db(v.analog_gain(1.0, 1_000.0) / v.analog_gain(1.0, 82.0));
-        assert!((4.0..7.0).contains(&tilt), "full {tilt}");
+        assert!((1.5..2.5).contains(&tilt), "full {tilt}");
     }
 
     #[test]
     fn jumped_normal_channel_fills_in_the_lows() {
-        // The normal channel's 22 nF passes the low E that the high-treble 2.2 nF cuts: at
+        // The normal channel's 22 nF passes the low E that the high-treble 4.7 nF cuts: at
         // full volume the tilt from 82 Hz to 1 kHz nearly goes away.
         let v = VolumeValues::SUPER_LEAD_JUMPED;
         let tilt = db(v.analog_gain(1.0, 1_000.0) / v.analog_gain(1.0, 82.0));

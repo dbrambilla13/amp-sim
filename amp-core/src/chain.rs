@@ -69,9 +69,12 @@ impl Chain {
         stack: ToneStackValues::AMERICAN_CLEAN,
         stack_first: true,
         power: PowerValues::AMERICAN_CLEAN,
-        gain_taper: 100.0,
-        drive_db: 14.0,
-        level_db: 14.8,
+        // Fitted to NAM captures of a 1971 Twin at Volume 5, 6 and 10: its compression and
+        // harmonics grow with the knob as through a linear pot, not an audio one, and the
+        // power amp is driven much harder into its clipping.
+        gain_taper: 1.0,
+        drive_db: 34.0,
+        level_db: -5.9,
     };
 
     /// Reference: 1959 Super Lead, high-treble input (July 1970 drawing). The first cathode is

@@ -750,16 +750,15 @@ mod tests {
     }
 
     #[test]
-    fn british_lead_keeps_the_bass_tighter_than_the_crunch() {
-        // With the master below halfway the Lead's drive comes from its preamp, and the low end
-        // swells less than on the Crunch at the same settings.
-        for master in [0.3, 0.5] {
-            let lead = bass_swell(Archetype::BritishLead, 0.7, master);
-            let crunch = bass_swell(Archetype::BritishCrunch, 0.7, master);
-            assert!(
-                lead < crunch - 0.5,
-                "master {master}: lead {lead}, crunch {crunch}"
-            );
+    fn british_lead_keeps_the_bass_tight_until_the_master_is_up() {
+        // With the master up to halfway the Lead's drive comes from its preamp and the low end
+        // barely swells; above it the power amp joins in and the lows bloom. (It used to be
+        // compared with the Crunch, but NAM captures of a 1959 made the Crunch as tight.)
+        let low = [0.3, 0.5].map(|master| bass_swell(Archetype::BritishLead, 0.7, master));
+        let high = bass_swell(Archetype::BritishLead, 0.7, 0.7);
+        for swell in low {
+            assert!(swell < 1.0, "{low:?}");
+            assert!(high > swell + 0.5, "{low:?} {high}");
         }
     }
 
@@ -867,13 +866,15 @@ mod tests {
     #[test]
     fn american_clean_stays_cleaner_than_british_crunch() {
         // The Twin's tone stack sits between the stages and its loss keeps the second one clean.
+        // At a strummed level: NAM captures of a Twin at Volume 6 stay clean up to about 20 dB
+        // below where a Plexi's start to clip, and both clip hard at louder inputs.
         let at = |archetype| {
             let controls = Controls {
                 archetype,
                 gain: 0.7,
                 ..Controls::default()
             };
-            thd(&render(controls, 0.3))
+            thd(&render(controls, 0.02))
         };
         let (clean, crunch) = (at(Archetype::AmericanClean), at(Archetype::BritishCrunch));
         assert!(clean * 3.0 < crunch, "clean {clean}, crunch {crunch}");
