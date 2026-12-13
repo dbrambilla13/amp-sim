@@ -27,6 +27,9 @@ pub struct Chain {
     /// Tone stack between the two triodes (before the Gain pot) instead of after the chain.
     pub stack_first: bool,
     pub power: PowerValues,
+    /// Curve of the Gain pot on archetypes with no [`Chain::volume`] network: the knob at `k`
+    /// passes `(b^k - 1) / (b - 1)`. 100 is an audio taper (-21 dB at noon); 1 is linear.
+    pub gain_taper: f64,
     /// Gain between the Master pot and the power amp, in dB: sets how hard the power amp is
     /// driven with everything at noon. Calibrated by ear and measurement, not copied.
     pub drive_db: f64,
@@ -66,6 +69,7 @@ impl Chain {
         stack: ToneStackValues::AMERICAN_CLEAN,
         stack_first: true,
         power: PowerValues::AMERICAN_CLEAN,
+        gain_taper: 100.0,
         drive_db: 14.0,
         level_db: 14.8,
     };
@@ -120,6 +124,7 @@ impl Chain {
         stack: ToneStackValues::BRITISH_CRUNCH,
         stack_first: false,
         power: PowerValues::BRITISH_CRUNCH,
+        gain_taper: 100.0,
         drive_db: 22.0,
         level_db: -6.3,
     };
@@ -134,9 +139,12 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         jumped: None,
+        // The Brilliant channel's small coupling capacitor: NAM captures of an AC30 have about
+        // 10 dB less bass at 80 Hz than the 22 nF gave.
         v2: StageValues {
             ra: 220e3,
             ck: 25e-6,
+            cin: 1e-9,
             ..StageValues::ECC83_PREAMP
         },
         v3: None,
@@ -150,8 +158,12 @@ impl Chain {
         stack: ToneStackValues::BRITISH_CHIME,
         stack_first: false,
         power: PowerValues::BRITISH_CHIME,
-        drive_db: -26.0,
-        level_db: -4.8,
+        // Fitted to NAM captures of an AC30 at Volume 5 and 10: the audio taper left noon about
+        // 10 dB short, and the captures saturate in the power amp (third harmonic) more than in
+        // the preamp.
+        gain_taper: 3.5,
+        drive_db: -18.0,
+        level_db: -8.1,
     };
 
     /// Reference: Marshall JCM800 2203. The 1959's two stages plus a cold clipper: the input
@@ -176,23 +188,27 @@ impl Chain {
             ck: 0.0,
             ..StageValues::ECC83_PREAMP
         },
+        // 2.2 nF into the third stage: NAM captures of a 2203 at Gain 1, 5 and 10 all have about
+        // 9 dB less bass between 100 and 300 Hz than the 22 nF gave.
         v3: Some(StageValues {
             rk: 820.0,
             ck: 0.0,
+            cin: 2.2e-9,
             r_leak: 470e3,
             ..StageValues::ECC83_PREAMP
         }),
         v4: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::LEAD),
-        stack: ToneStackValues::BRITISH_CRUNCH,
+        stack: ToneStackValues::BRITISH_LEAD,
         stack_first: false,
         power: PowerValues::BRITISH_CRUNCH,
         // Lower than the Crunch's 4 dB: the saturated preamp already delivers its full swing,
         // so up to Master 5 the drive comes from the preamp and the bass stays tight; above it
         // the power amp joins in, as on a 2203 with the master up.
+        gain_taper: 100.0,
         drive_db: -4.0,
-        level_db: -1.5,
+        level_db: 3.5,
     };
 
     /// Reference: Trainwreck Express. The first triode drives the tone stack straight from its
@@ -207,8 +223,11 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         jumped: None,
+        // 4.7 nF into the second stage: with 22 nF a hard note at Gain 10 left it blocked, the
+        // output 87 dB down for 20 ms, where NAM captures of the amp dip 3 dB.
         v2: StageValues {
             ck: 0.68e-6,
+            cin: 4.7e-9,
             ..StageValues::ECC83_PREAMP
         },
         v3: Some(StageValues {
@@ -223,6 +242,7 @@ impl Chain {
         stack: ToneStackValues::BOUTIQUE_CRUNCH,
         stack_first: true,
         power: PowerValues::BOUTIQUE_CRUNCH,
+        gain_taper: 100.0,
         drive_db: 0.0,
         level_db: 0.0,
     };
@@ -269,6 +289,7 @@ impl Chain {
         stack: ToneStackValues::MODERN_HIGH_GAIN,
         stack_first: false,
         power: PowerValues::MODERN_HIGH_GAIN,
+        gain_taper: 100.0,
         drive_db: -25.0,
         level_db: 22.0,
     };
