@@ -228,7 +228,9 @@ impl Chain {
     /// Reference: Peavey 5150, lead channel. The input stage, the lead Gain pot behind a mixer
     /// with a bright capacitor, a cold clipper (10k unbypassed), two more stages, then the
     /// cathode follower into the tone stack, the post gain (Master) and four 6L6s. Typical
-    /// values, not a copy of one schematic; the drive is fitted to NAM captures.
+    /// values, not a copy of one schematic. The drive is fitted to NAM captures of the lead
+    /// channel at Gain 3, 5 and 10, which all wanted the power amp driven 13–19 dB less than the
+    /// first guess; the level makes up the loss, so at noon it is as loud as the Crunch.
     pub const MODERN_HIGH_GAIN: Self = Self {
         v1: StageValues {
             ck: 0.68e-6,
@@ -265,8 +267,8 @@ impl Chain {
         stack: ToneStackValues::MODERN_HIGH_GAIN,
         stack_first: false,
         power: PowerValues::MODERN_HIGH_GAIN,
-        drive_db: -10.0,
-        level_db: -3.0,
+        drive_db: -25.0,
+        level_db: 22.0,
     };
 
     /// The stage whose plate drives the follower or the stack: the last one.
