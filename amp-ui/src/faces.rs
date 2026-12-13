@@ -1,0 +1,469 @@
+//! Every module's face. Amp faces carry the original panel's controls, in its order and with its
+//! names (references in comments only: the user-facing names are the archetypes'); every amp
+//! keeps all six shared controls, and one the original lacks sits where a panel of the same
+//! family would put it, marked as added.
+
+use amp_core::Archetype;
+
+use crate::face::{
+    AmpControl::*, Binding, Control, ControlKind, Face, Ink, Rect, Shape, TextSize, pt,
+};
+use crate::rack::ModuleKind;
+
+/// An amp is a head: wide and low, a handle on top, grille cloth with the name plate (which picks
+/// the model), and below it the control panel with the input, the knobs in one row and the power
+/// light.
+pub const HEAD_W: f32 = 600.0;
+pub const HEAD_H: f32 = 260.0;
+/// The knob row: first and last centre, height, knob radius.
+const ROW_X0: f32 = 112.0;
+const ROW_X1: f32 = 476.0;
+const ROW_Y: f32 = 180.0;
+const R: f32 = 20.0;
+
+/// Centre of item `i` of `n` in the knob row.
+const fn row_x(i: usize, n: usize) -> f32 {
+    ROW_X0 + i as f32 * (ROW_X1 - ROW_X0) / (n - 1) as f32
+}
+
+const fn head_knob(
+    label: &'static str,
+    i: usize,
+    n: usize,
+    control: crate::face::AmpControl,
+) -> Control {
+    Control::knob(label, row_x(i, n), ROW_Y, R, Binding::Amp(control))
+}
+
+/// The name plate on the grille.
+const MODEL: Control = Control::widget(
+    ControlKind::ModelSelect,
+    "Model",
+    Rect::new(200.0, 58.0, 400.0, 106.0),
+);
+const POWER: Control = Control::widget(
+    ControlKind::Led,
+    "Power",
+    Rect::new(524.0, 174.0, 536.0, 186.0),
+);
+
+static HEAD_DRAWING: [Shape; 9] = [
+    // Handle and cabinet.
+    Shape::Rect {
+        rect: Rect::new(230.0, 6.0, 370.0, 20.0),
+        radius: 7.0,
+        ink: Ink::Primary,
+    },
+    Shape::Rect {
+        rect: Rect::new(10.0, 22.0, HEAD_W - 10.0, 252.0),
+        radius: 12.0,
+        ink: Ink::Primary,
+    },
+    // Grille cloth.
+    Shape::Hatch {
+        rect: Rect::new(22.0, 34.0, HEAD_W - 22.0, 130.0),
+        spacing: 24.0,
+        ink: Ink::Faint,
+    },
+    Shape::Rect {
+        rect: Rect::new(22.0, 34.0, HEAD_W - 22.0, 130.0),
+        radius: 3.0,
+        ink: Ink::Secondary,
+    },
+    // Control panel, the input jack, the power light's name.
+    Shape::Rect {
+        rect: Rect::new(22.0, 140.0, HEAD_W - 22.0, 240.0),
+        radius: 3.0,
+        ink: Ink::Secondary,
+    },
+    Shape::Circle {
+        center: pt(50.0, ROW_Y),
+        radius: 9.0,
+        ink: Ink::Primary,
+    },
+    Shape::Circle {
+        center: pt(50.0, ROW_Y),
+        radius: 3.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(50.0, 212.0),
+        text: "INPUT",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Text {
+        at: pt(530.0, 212.0),
+        text: "POWER",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+];
+
+/// Reference: AC30 Top Boost (Volume, Treble, Bass, Cut, Master); the Cut is Presence turned
+/// round. The original has no Mid (the 10k is fixed): it sits in the tone stack's place.
+static CHIME: [Control; 8] = [
+    MODEL,
+    head_knob("Volume", 0, 6, Gain),
+    head_knob("Treble", 1, 6, Treble),
+    head_knob("Mid", 2, 6, Mid).added(),
+    head_knob("Bass", 3, 6, Bass),
+    head_knob("Cut", 4, 6, Presence).inverted(),
+    head_knob("Master", 5, 6, Master),
+    POWER,
+];
+
+/// Reference: Twin Reverb, Vibrato channel (Volume, Treble, Middle, Bass). The original has
+/// neither Presence nor a master: they follow the tone stack, as on later Fender-style panels.
+/// Reverb and vibrato are not modelled.
+static CLEAN: [Control; 8] = [
+    MODEL,
+    head_knob("Volume", 0, 6, Gain),
+    head_knob("Treble", 1, 6, Treble),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Bass", 3, 6, Bass),
+    head_knob("Presence", 4, 6, Presence).added(),
+    head_knob("Master", 5, 6, Master).added(),
+    POWER,
+];
+
+/// Reference: 1959 Super Lead (Presence, Bass, Middle, Treble, Volume I); the jumper cable
+/// feeds the normal channel too. The original has no master: it sits where the 2203 has it,
+/// before the volume. Volume II comes later.
+static CRUNCH: [Control; 9] = [
+    MODEL,
+    head_knob("Presence", 0, 7, Presence),
+    head_knob("Bass", 1, 7, Bass),
+    head_knob("Middle", 2, 7, Mid),
+    head_knob("Treble", 3, 7, Treble),
+    head_knob("Master", 4, 7, Master).added(),
+    head_knob("Volume I", 5, 7, Gain),
+    Control::widget(
+        ControlKind::Toggle,
+        "Jumper",
+        Rect::new(
+            row_x(6, 7) - 14.0,
+            ROW_Y - 20.0,
+            row_x(6, 7) + 14.0,
+            ROW_Y + 20.0,
+        ),
+    )
+    .bound(Binding::Jumped),
+    POWER,
+];
+
+/// Reference: JCM800 2203 (Presence, Bass, Middle, Treble, Master, Pre-amp).
+static LEAD: [Control; 8] = [
+    MODEL,
+    head_knob("Presence", 0, 6, Presence),
+    head_knob("Bass", 1, 6, Bass),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Treble", 3, 6, Treble),
+    head_knob("Master", 4, 6, Master),
+    head_knob("Pre-amp", 5, 6, Gain),
+    POWER,
+];
+
+/// Reference: Trainwreck Express (Volume, Treble, Middle, Bass, Presence, Master).
+static BOUTIQUE: [Control; 8] = [
+    MODEL,
+    head_knob("Volume", 0, 6, Gain),
+    head_knob("Treble", 1, 6, Treble),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Bass", 3, 6, Bass),
+    head_knob("Presence", 4, 6, Presence),
+    head_knob("Master", 5, 6, Master),
+    POWER,
+];
+
+/// Reference: 5150 lead channel (Pre Gain, Low, Mid, High, Post Gain, Presence). Resonance is
+/// not modelled.
+static MODERN: [Control; 8] = [
+    MODEL,
+    head_knob("Pre Gain", 0, 6, Gain),
+    head_knob("Low", 1, 6, Bass),
+    head_knob("Mid", 2, 6, Mid),
+    head_knob("High", 3, 6, Treble),
+    head_knob("Post Gain", 4, 6, Master),
+    head_knob("Presence", 5, 6, Presence),
+    POWER,
+];
+
+/// The face of `archetype`'s amp.
+pub fn amp(archetype: Archetype) -> Face {
+    let controls: &'static [Control] = match archetype {
+        Archetype::BritishChime => &CHIME,
+        Archetype::AmericanClean => &CLEAN,
+        Archetype::BritishCrunch => &CRUNCH,
+        Archetype::BritishLead => &LEAD,
+        Archetype::BoutiqueCrunch => &BOUTIQUE,
+        Archetype::ModernHighGain => &MODERN,
+    };
+    Face {
+        width: HEAD_W,
+        height: HEAD_H,
+        drawing: &HEAD_DRAWING,
+        controls,
+    }
+}
+
+/// A line under each archetype's name on its face: what the circuit is, without trademarks.
+pub fn amp_subtitle(archetype: Archetype) -> &'static str {
+    match archetype {
+        Archetype::BritishChime => "Top Boost · EL84",
+        Archetype::AmericanClean => "Vibrato channel · 6L6",
+        Archetype::BritishCrunch => "Super Lead · EL34",
+        Archetype::BritishLead => "Master Lead · EL34",
+        Archetype::BoutiqueCrunch => "Express · EL34",
+        Archetype::ModernHighGain => "Lead channel · 6L6",
+    }
+}
+
+/// Reference: TS808 (Overdrive, Level, Tone, the check light and the switch).
+const PEDAL_W: f32 = 176.0;
+const PEDAL_H: f32 = 360.0;
+
+static PEDAL_DRAWING: [Shape; 3] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(102.0, 30.0),
+        text: "CHECK",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Text {
+        at: pt(88.0, 214.0),
+        text: "OVERDRIVE",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+];
+
+static PEDAL: [Control; 5] = [
+    Control::widget(ControlKind::Led, "Check", Rect::new(65.0, 25.0, 75.0, 35.0))
+        .bound(Binding::PedalOn),
+    Control::knob("Drive", 54.0, 84.0, 20.0, Binding::PedalDrive),
+    Control::knob("Level", 122.0, 84.0, 20.0, Binding::PedalLevel),
+    Control::knob("Tone", 88.0, 156.0, 15.0, Binding::PedalTone),
+    Control::widget(
+        ControlKind::Footswitch,
+        "On",
+        Rect::new(66.0, 278.0, 110.0, 322.0),
+    )
+    .bound(Binding::PedalOn),
+];
+
+/// A 4x12 with the IR loader under it.
+const CAB_W: f32 = 300.0;
+const CAB_H: f32 = 356.0;
+
+const fn speaker(x: f32, y: f32, radius: f32, ink: Ink) -> Shape {
+    Shape::Circle {
+        center: pt(x, y),
+        radius,
+        ink,
+    }
+}
+
+static CAB_DRAWING: [Shape; 14] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 8.0, CAB_W - 10.0, 234.0),
+        radius: 6.0,
+        ink: Ink::Primary,
+    },
+    Shape::Rect {
+        rect: Rect::new(20.0, 18.0, CAB_W - 20.0, 224.0),
+        radius: 2.0,
+        ink: Ink::Secondary,
+    },
+    speaker(96.0, 70.0, 46.0, Ink::Primary),
+    speaker(96.0, 70.0, 12.0, Ink::Primary),
+    speaker(204.0, 70.0, 46.0, Ink::Primary),
+    speaker(204.0, 70.0, 12.0, Ink::Primary),
+    speaker(96.0, 172.0, 46.0, Ink::Primary),
+    speaker(96.0, 172.0, 12.0, Ink::Primary),
+    speaker(204.0, 172.0, 46.0, Ink::Primary),
+    speaker(204.0, 172.0, 12.0, Ink::Primary),
+    speaker(96.0, 70.0, 34.0, Ink::Secondary),
+    speaker(204.0, 70.0, 34.0, Ink::Secondary),
+    speaker(96.0, 172.0, 34.0, Ink::Secondary),
+    speaker(204.0, 172.0, 34.0, Ink::Secondary),
+];
+
+static CAB: [Control; 5] = [
+    Control::widget(
+        ControlKind::IrSelect,
+        "Impulse response",
+        Rect::new(10.0, 262.0, 242.0, 292.0),
+    ),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(256.0, 256.0, 284.0, 292.0),
+    )
+    .bound(Binding::CabOn),
+    Control::widget(
+        ControlKind::OpenFolder,
+        "Folder",
+        Rect::new(10.0, 304.0, 124.0, 330.0),
+    ),
+    Control::widget(
+        ControlKind::Rescan,
+        "Rescan",
+        Rect::new(130.0, 304.0, 244.0, 330.0),
+    ),
+    Control::widget(
+        ControlKind::IrStatus,
+        "",
+        Rect::new(10.0, 338.0, CAB_W - 10.0, 354.0),
+    ),
+];
+
+/// The face of a module. For the amp, the chosen archetype's.
+pub fn face(kind: ModuleKind, archetype: Archetype) -> Face {
+    match kind {
+        ModuleKind::Overdrive => Face {
+            width: PEDAL_W,
+            height: PEDAL_H,
+            drawing: &PEDAL_DRAWING,
+            controls: &PEDAL,
+        },
+        ModuleKind::Amp => amp(archetype),
+        ModuleKind::Cab => Face {
+            width: CAB_W,
+            height: CAB_H,
+            drawing: &CAB_DRAWING,
+            controls: &CAB,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::face::AmpControl;
+
+    fn all_faces() -> Vec<Face> {
+        let mut faces: Vec<Face> = Archetype::ALL.into_iter().map(amp).collect();
+        faces.push(face(ModuleKind::Overdrive, Archetype::default()));
+        faces.push(face(ModuleKind::Cab, Archetype::default()));
+        faces
+    }
+
+    #[test]
+    fn controls_fit_the_face() {
+        for face in all_faces() {
+            for c in face.controls {
+                let r = c.rect;
+                assert!(r.min.x >= 0.0 && r.max.x <= face.width, "{}", c.label);
+                assert!(r.min.y >= 0.0 && r.max.y <= face.height, "{}", c.label);
+                assert!(r.width() > 0.0 && r.height() > 0.0, "{}", c.label);
+            }
+        }
+    }
+
+    #[test]
+    fn controls_do_not_overlap() {
+        for face in all_faces() {
+            for (i, a) in face.controls.iter().enumerate() {
+                for b in &face.controls[i + 1..] {
+                    let apart = a.rect.max.x <= b.rect.min.x
+                        || b.rect.max.x <= a.rect.min.x
+                        || a.rect.max.y <= b.rect.min.y
+                        || b.rect.max.y <= a.rect.min.y;
+                    assert!(apart, "{} and {}", a.label, b.label);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_amp_is_a_head() {
+        for archetype in Archetype::ALL {
+            let face = amp(archetype);
+            assert!(face.width > 2.0 * face.height);
+        }
+    }
+
+    #[test]
+    fn every_amp_has_each_control_once() {
+        for archetype in Archetype::ALL {
+            let face = amp(archetype);
+            for control in AmpControl::ALL {
+                let n = face
+                    .controls
+                    .iter()
+                    .filter(|c| c.binding == Some(Binding::Amp(control)))
+                    .count();
+                assert_eq!(n, 1, "{archetype:?} {control:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn panels_follow_the_originals() {
+        let labels = |a| -> Vec<&str> {
+            amp(a)
+                .controls
+                .iter()
+                .filter(|c| c.kind == ControlKind::Knob)
+                .map(|c| c.label)
+                .collect()
+        };
+        assert_eq!(
+            labels(Archetype::BritishChime),
+            ["Volume", "Treble", "Mid", "Bass", "Cut", "Master"]
+        );
+        assert_eq!(
+            labels(Archetype::AmericanClean),
+            ["Volume", "Treble", "Middle", "Bass", "Presence", "Master"]
+        );
+        assert_eq!(
+            labels(Archetype::BritishCrunch),
+            ["Presence", "Bass", "Middle", "Treble", "Master", "Volume I"]
+        );
+        assert_eq!(
+            labels(Archetype::ModernHighGain),
+            ["Pre Gain", "Low", "Mid", "High", "Post Gain", "Presence"]
+        );
+    }
+
+    #[test]
+    fn controls_the_originals_lack_are_marked() {
+        let added = |a| -> Vec<&str> {
+            amp(a)
+                .controls
+                .iter()
+                .filter(|c| c.added)
+                .map(|c| c.label)
+                .collect()
+        };
+        assert_eq!(added(Archetype::BritishChime), ["Mid"]);
+        assert_eq!(added(Archetype::AmericanClean), ["Presence", "Master"]);
+        assert_eq!(added(Archetype::BritishCrunch), ["Master"]);
+        for a in [
+            Archetype::BritishLead,
+            Archetype::BoutiqueCrunch,
+            Archetype::ModernHighGain,
+        ] {
+            assert!(added(a).is_empty(), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn cut_is_presence_turned_round() {
+        let cut = amp(Archetype::BritishChime)
+            .controls
+            .iter()
+            .find(|c| c.label == "Cut")
+            .copied()
+            .unwrap();
+        assert_eq!(cut.binding, Some(Binding::Amp(AmpControl::Presence)));
+        assert!((cut.shown(0.2) - 0.8).abs() < 1e-6);
+        assert!((cut.stored(cut.shown(0.3)) - 0.3).abs() < 1e-6);
+    }
+}

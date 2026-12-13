@@ -2,10 +2,11 @@
 //! onto [`Controls`] and feeds blocks through.
 
 use std::num::NonZeroU32;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use amp_core::{Amp, Archetype, Controls};
+use amp_ui::{ModuleKind, Rack};
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
 
@@ -129,8 +130,9 @@ fn default_output_db(style: Style) -> f32 {
 /// ids every style shared before each had its own set.
 #[derive(Params)]
 struct AmpParams {
-    /// Window size, saved with the project.
-    #[persist = "editor-state"]
+    /// Window size, saved with the project. A new key for the rack window: sizes saved for the
+    /// old one-column window would cut it.
+    #[persist = "editor-state-rack"]
     editor_state: Arc<EguiState>,
     #[id = "style"]
     style: EnumParam<Style>,
@@ -167,6 +169,10 @@ struct AmpParams {
     /// The cabinet IR's file name in [`cab::ir_dir`], saved with the project.
     #[persist = "cab-ir"]
     cab_ir: Arc<RwLock<String>>,
+    /// The rack's slots ([`Rack::to_bits`]), saved with the project. Atomic: the audio thread
+    /// reads which modules are in it.
+    #[persist = "rack"]
+    rack: Arc<AtomicU64>,
 }
 
 const DEFAULT_INPUT_DB: f32 = 12.0;
@@ -218,6 +224,7 @@ impl Default for AmpParams {
             od_level: knob("Overdrive level"),
             cab: BoolParam::new("Cab", true),
             cab_ir: Arc::new(RwLock::new(String::new())),
+            rack: Arc::new(AtomicU64::new(Rack::default().to_bits())),
         }
     }
 }
@@ -242,23 +249,31 @@ impl AmpParams {
         }
     }
 
+    fn rack(&self) -> Rack {
+        Rack::from_bits(self.rack.load(Ordering::Relaxed))
+    }
+
+    /// A module out of the rack is off.
     fn controls(&self) -> Controls {
         let style = self.style.value();
+        let archetype = Archetype::from(style);
         let k = self.knobs(style);
+        let knob = |param: &FloatParam| param.value() / 10.0;
+        let rack = self.rack();
         Controls {
-            archetype: style.into(),
-            gain: k.gain.value() / 10.0,
-            bass: k.bass.value() / 10.0,
-            mid: k.mid.value() / 10.0,
-            treble: k.treble.value() / 10.0,
-            presence: k.presence.value() / 10.0,
-            master: k.master.value() / 10.0,
+            archetype,
+            gain: knob(&k.gain),
+            bass: knob(&k.bass),
+            mid: knob(&k.mid),
+            treble: knob(&k.treble),
+            presence: knob(&k.presence),
+            master: knob(&k.master),
             input_db: self.input_db.value(),
             output_db: k.output_db.value(),
             speaker_load: self.speaker_load.value(),
             jumped: self.jumped.value(),
             overdrive: amp_core::OverdriveControls {
-                on: self.od_on.value(),
+                on: self.od_on.value() && rack.contains(ModuleKind::Overdrive),
                 drive: self.od_drive.value() / 10.0,
                 tone: self.od_tone.value() / 10.0,
                 level: self.od_level.value() / 10.0,
@@ -367,7 +382,8 @@ impl Plugin for AmpPlugin {
             }
             self.levels.before(first, &self.level_shared);
             self.amp.process(first);
-            self.cab.process(first, self.params.cab.value());
+            let cab_on = self.params.cab.value() && self.params.rack().contains(ModuleKind::Cab);
+            self.cab.process(first, cab_on);
             for other in rest {
                 other.copy_from_slice(first);
             }

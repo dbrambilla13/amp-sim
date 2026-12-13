@@ -56,6 +56,11 @@ rete del Gain.
 Le manopole vanno da 0 a 10. Per ogni archetipo la mappatura è calibrata perché
 con tutto a ore 12 suoni **tipico** di quell'amplificatore.
 
+Nel plugin ogni ampli ha tutti e sei i controlli (vedi «Interfaccia»): quelli del
+pannello originale con i loro nomi e nel loro ordine; quelli che l'originale non ha
+sono disegnati in grigio, nel posto che avrebbero su un pannello della stessa famiglia. Funzionano come gli altri:
+i progetti salvati suonano come prima. Il motore resta lo stesso per tutti.
+
 ## La sensazione al tocco
 
 Sono i fenomeni che il modello deve riprodurre con fedeltà, anche dove il resto
@@ -679,7 +684,9 @@ CPU non cambia in modo misurabile: 23 s di audio in 2,8 s.
 amp-core/    il modello: nessuna dipendenza da plugin o scheda audio
 amp-cli/     elabora WAV offline: test d'ascolto, misure, confronto con ngspice
 amp-ir/      file degli IR della cassa: cartella, lettura WAV, passaggio al thread audio
-amp-plugin/  nih-plug: parametri dell'host → Controls, finestra egui; si consegna il VST3
+amp-ui/      l'interfaccia come dati: rack, moduli, facce; nessuna libreria grafica
+amp-ui-egui/ disegna amp-ui con egui
+amp-plugin/  nih-plug: parametri dell'host → Controls, finestra col rack; si consegna il VST3
 amp-app/     l'app standalone (bin amp-sim-app): audio con cpal, finestra con eframe
 packaging/   Info.plist dell'app per Mac
 xtask/       bundle del plugin: cargo xtask bundle amp-plugin --release
@@ -694,6 +701,79 @@ Regole del percorso audio (`Amp::process` e tutto ciò che chiama):
 - elaborazione mono: su una traccia stereo (o nell'app con una scheda a due
   ingressi) il plugin elabora il canale scelto con **Input channel** (Input 1 o
   Input 2, id `inch`) e lo copia su tutte le uscite. Layout: 1→1, 2→2 e 1→2.
+
+## Interfaccia
+
+La finestra del plugin è un **rack**: una riga di 5 slot (il numero sta in
+`amp_ui::SLOTS`, la codifica ne tiene fino a 16), con il segnale che va da
+sinistra (IN) a destra (OUT). Ogni slot è vuoto oppure contiene un modulo:
+**pedale** (l'overdrive), **ampli** o **cassa** (il convolutore per l'IR).
+
+| Regola | Perché |
+| --- | --- |
+| un modulo per tipo | i parametri dell'host devono essere fissi: con due copie dello stesso pedale l'automazione non saprebbe a quale va |
+| pedali prima dell'ampli, cassa dopo | il DSP fa girare il pedale al livello della chitarra, dentro il sovracampionamento davanti al preamplificatore, e la cassa sull'uscita del finale |
+| l'ampli non si toglie | senza ampli non c'è un percorso dal pedale alla cassa |
+
+Un modulo tolto dal rack è spento; i suoi parametri restano. Il rack si salva
+nel progetto (`persist = "rack"`, un `u64`, 4 bit per slot); i codici dei
+moduli non si rinumerano mai.
+
+**Due viste.** Nella vista **catena** tutti i moduli sono piccoli e in sola
+lettura: qui si sistemano gli slot (sposta, togli, aggiungi). Se la catena non sta
+nella finestra scorre sull'asse x (rotella o trascinamento). Un clic su un modulo
+fa zoomare la camera su quello: nella vista **modulo** si vede solo il modulo che
+si modifica, grande, con i controlli attivi; gli altri restano nascosti. ‹ › (o le
+frecce) scorrono al modulo vicino, Chain (o Esc) torna alla catena. La mini-mappa
+nella barra in alto dice dove si è e porta agli altri moduli.
+
+**Facce.** Ogni modulo è disegnato in modo schematico, linee bianche su nero, con
+un solo colore d'accento (ambra) per le spie e per il valore che si sta
+cambiando. Ogni faccia ha la sua misura e tutte usano la stessa scala, così i
+moduli restano in proporzione: il pedale è alto e stretto, l'ampli è una
+**testata** larga e bassa (maniglia, tela con la targhetta che sceglie il modello,
+pannello con ingresso, manopole in fila e spia), la cassa una 4×12 con il
+caricatore dell'IR sotto. Nei controlli si segue l'originale: nomi e ordine del
+pannello. I controlli che l'originale non ha restano, in grigio e nel posto che
+avrebbero su un pannello della stessa famiglia (il Mid del Chime nel tone stack, il
+Master del Crunch prima del volume come sul 2203), perché agiscono sul suono come sempre: toglierli (fermandoli a ore 12)
+cambiava il suono dei progetti già salvati.
+
+| Ampli | Pannello originale | Solo nel modello (in grigio) |
+| --- | --- | --- |
+| British Chime | Volume, Treble, Bass, Cut, Master (il Cut è Presence al contrario) | Mid, tra Treble e Bass |
+| American Clean | Volume, Treble, Middle, Bass | Presence e Master, dopo il Bass |
+| British Crunch | Presence, Bass, Middle, Treble, Volume I, Jumper | Master, prima del Volume I |
+| British Lead | Presence, Bass, Middle, Treble, Master, Pre-amp | |
+| Boutique Crunch | Volume, Treble, Middle, Bass, Presence, Master | |
+| Modern High Gain | Pre Gain, Low, Mid, High, Post Gain, Presence | |
+
+Non ci sono ancora: il Volume II del 1959 (due volumi al posto di Gain più
+Jumper: tocca la rete del volume nel DSP), il Resonance del 5150, riverbero e
+vibrato del Twin (fuori dal progetto).
+
+**Stack.** egui, lo stesso dell'app standalone, per ora. Le primitive sono
+separate dal disegno, così cambiare toolkit vuol dire scrivere un renderer e
+basta:
+
+- `amp-ui`: il rack, i tipi di modulo e le facce come dati (forme, controlli
+  con nome originale, posizione e parametro collegato, in unità della faccia;
+  la testata è 600 × 260, il pedale 176 × 360). Nessuna libreria grafica. Il trait `Host` è ciò che un renderer
+  legge e cambia.
+- `amp-ui-egui`: disegna il rack con egui: le due viste sono la stessa fila di
+  moduli vista da una camera che zooma e scorre.
+  `cargo run -p amp-ui-egui --example preview` lo apre in una finestra sua, con
+  valori in memoria, per lavorare sull'aspetto senza un host.
+- `amp-plugin`: implementa `Host` sui parametri dell'host e aggiunge le due
+  barre (Input con Auto e canale; Speaker load e Output).
+  `cargo run -p amp-plugin --features standalone --example window -- --backend dummy`
+  apre la finestra vera del plugin senza host, per guardarla (per suonare c'è
+  l'app).
+
+I plugin commerciali di simulazione sono in gran parte C++ con JUCE e grafica a
+bitmap (fotografie o render 3D, manopole a filmstrip). Se servisse quell'aspetto
+basterebbe un renderer che disegna immagini al posto delle linee; le facce
+restano.
 
 ## Cassa
 
@@ -838,4 +918,8 @@ quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
 10. ✅ App standalone per Mac (`amp-sim-app`, `Amp Sim.app` dalla CI), con il suo
     pannello di configurazione audio.
 11. ✅ Cassa nel plugin e nell'app: IR scelto da una cartella, convoluzione senza
-    latenza; scelta dell'ingresso della scheda (Input 1 o 2).
+    latenza; scelta dell'ingresso della scheda (Input 1 o 2).12. ✅ Rack del plugin: 5 slot (pedale, ampli come testata, cassa), vista catena e
+    zoom sul modulo, facce schematiche con i controlli dei pannelli originali;
+    interfaccia come dati in `amp-ui`, disegno in `amp-ui-egui`.
+13. Volume I e II del British Crunch; la stessa finestra a rack nell'app
+    standalone.

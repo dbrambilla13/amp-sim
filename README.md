@@ -24,6 +24,8 @@ cargo run -p amp-cli -- render di/wright-a.wav out.wav --start 35 --end 58 \
   --archetype crunch --cab --normalize -20   # con la cassa, a volume d'ascolto
 cargo xtask bundle amp-plugin --release --features vst3   # plugin VST3 (GPLv3) in target/bundled/
 cargo run --release -p amp-app                # app standalone
+cargo run -p amp-ui-egui --example preview    # il rack del plugin, senza host
+cargo run -p amp-plugin --features standalone --example window -- --backend dummy  # la finestra vera del plugin
 cargo run --release -p amp-core --example realtime   # costo per blocco in tempo reale
 ```
 
