@@ -40,6 +40,8 @@ const TOL: f64 = 1e-6;
 /// millivolt on hundreds of volts is nothing.
 const LOOP_TOL_ABS: f64 = 1e-5;
 const LOOP_TOL_REL: f64 = 1e-4;
+/// Most samples settle in two evaluations; a tube cutting off can take a few bisections.
+const LOOP_ITER: usize = 40;
 /// Split between low and high band for presence and cut.
 const PRESENCE_HZ: f64 = 2_000.0;
 /// Grid–cathode conductance of a power tube once its grid passes the cathode.
@@ -899,12 +901,31 @@ impl PowerAmp {
         let mut best = eval(guess);
         let tol = LOOP_TOL_ABS + LOOP_TOL_REL * guess.abs();
         if self.beta != 0.0 {
+            // r(h) = H(input(h)) - h falls as h rises (negative feedback), so each evaluation
+            // tells on which side the root lies. Secant steps, kept inside the bracket found so
+            // far (bisecting when a step leaves it): the loop gain jumps where a tube cuts off,
+            // and plain secant steps can then wander off and leave a click.
+            let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
             let (mut h0, mut r0) = (guess, best.0.2 - guess);
             let mut slope = self.slope;
             let mut h1 = h0 - r0 / (slope - 1.0);
-            for _ in 0..6 {
+            for _ in 0..LOOP_ITER {
                 if r0.abs() < tol {
                     break;
+                }
+                if r0 > 0.0 {
+                    lo = lo.max(h0);
+                } else {
+                    hi = hi.min(h0);
+                }
+                if !(h1 > lo && h1 < hi) {
+                    h1 = if lo.is_finite() && hi.is_finite() {
+                        0.5 * (lo + hi)
+                    } else if lo.is_finite() {
+                        h0 + r0.abs().max(1.0)
+                    } else {
+                        h0 - r0.abs().max(1.0)
+                    };
                 }
                 best = eval(h1);
                 let r1 = best.0.2 - h1;

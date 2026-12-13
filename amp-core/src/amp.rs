@@ -703,6 +703,42 @@ mod tests {
     /// How much the low end of a palm-muted low E swells after the attack, against the highs:
     /// (attack over 40–80 ms) of the band above 600 Hz minus the same for the band below
     /// 120 Hz, in dB. Higher is spongier.
+    #[test]
+    fn the_clean_power_amp_never_clicks() {
+        // The clean archetype's cold, mismatched pair under heavy feedback: where a tube cuts
+        // off the loop gain jumps, and an unsettled feedback solve leaves a click.
+        let sr = 48_000.0;
+        let mut amp = Amp::new(sr);
+        amp.set_controls(Controls {
+            archetype: Archetype::AmericanClean,
+            gain: 0.6,
+            bass: 0.4,
+            mid: 0.7,
+            treble: 0.6,
+            presence: 0.2,
+            ..Controls::default()
+        });
+        amp.reset();
+        let mut worst = 0.0f32;
+        for level in [0.1f32, 0.3, 1.0] {
+            let mut x: Vec<f32> = (0..(sr * 0.4) as usize)
+                .map(|i| {
+                    let t = i as f32 / sr;
+                    let note = (TAU * 82.4 * t).sin() + 0.6 * (TAU * 247.0 * t).sin();
+                    level * (-t * 5.0).exp() * note
+                })
+                .collect();
+            amp.process(&mut x);
+            let top = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            let jump = x
+                .windows(3)
+                .fold(0.0f32, |m, w| m.max((w[0] - 2.0 * w[1] + w[2]).abs()));
+            worst = worst.max(jump / top);
+        }
+        // A clipped edge reaches about 0.3; a click jumps by the whole swing.
+        assert!(worst < 0.5, "{worst}");
+    }
+
     fn bass_swell(archetype: Archetype, gain: f32, master: f32) -> f32 {
         let sr = 48_000.0;
         let mut x: Vec<f32> = (0..(sr * 0.3) as usize)
