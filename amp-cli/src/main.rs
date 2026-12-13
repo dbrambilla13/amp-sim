@@ -9,6 +9,7 @@
 
 mod cab;
 mod fit;
+mod fit_set;
 mod probe;
 mod synth;
 
@@ -47,6 +48,18 @@ enum Command {
     },
     /// Fit knobs, input level and circuit values to a reference.
     Fit(FitArgs),
+    /// Fit one archetype to several captures at once: shared circuit values, each capture's
+    /// own knobs and input. See `fit_set.rs` for the manifest.
+    FitSet {
+        /// The manifest listing the captures.
+        manifest: PathBuf,
+        /// Oversampling during the search (the result is scored again at 4x).
+        #[arg(long, default_value_t = 2, value_parser = parse_factor)]
+        oversampling: usize,
+        /// Most rounds of the search.
+        #[arg(long, default_value_t = 60)]
+        rounds: usize,
+    },
 }
 
 #[derive(clap::Args)]
@@ -66,7 +79,7 @@ struct FitArgs {
     #[arg(long)]
     probe_reference: Option<PathBuf>,
     /// Parameters to move, comma-separated: gain, bass, mid, treble, presence, master, input,
-    /// drive, feedback, resonance, coil.
+    /// drive, feedback, resonance, coil, taper, mismatch, idle, screen, pi-leak, sag.
     #[arg(long, default_value = "gain,bass,mid,treble,presence,master,input")]
     free: String,
     /// Starting values, e.g. `--start gain=8 --start input=-1.6`. Others start at noon (knobs),
@@ -285,7 +298,31 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Fit(args) => run_fit(args),
+        Command::FitSet {
+            manifest,
+            oversampling,
+            rounds,
+        } => run_fit_set(&manifest, oversampling, rounds),
     }
+}
+
+fn run_fit_set(manifest: &Path, oversampling: usize, rounds: usize) -> Result<()> {
+    let text = std::fs::read_to_string(manifest)
+        .with_context(|| format!("reading {}", manifest.display()))?;
+    let dir = manifest.parent().unwrap_or(Path::new("."));
+    let mut set = fit_set::parse(
+        &text,
+        dir,
+        |name| Style::from_str(name, true).ok().map(Into::into),
+        read_mono,
+    )?;
+    set.setup.oversampling = Factor::from_ratio(oversampling).expect("validated by clap");
+    set.search(rounds)?;
+    set.setup.oversampling = Factor::X4;
+    let distances = set.distances()?;
+    println!("at 4x: {}", set.status(&distances));
+    println!("{}", set.describe());
+    Ok(())
 }
 
 fn run_fit(args: FitArgs) -> Result<()> {

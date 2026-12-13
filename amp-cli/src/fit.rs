@@ -13,7 +13,7 @@
 
 use std::fmt::Write as _;
 
-use amp_core::{Amp, Archetype, Chain, Controls, Factor, OverdriveControls};
+use amp_core::{Amp, Archetype, Bias, Chain, Controls, Factor, OverdriveControls};
 
 use crate::probe::{self, Profile};
 
@@ -38,10 +38,22 @@ pub enum Param {
     Resonance,
     /// The voice coil's inductance, in mH: how fast the impedance climbs in the highs.
     Coil,
+    /// [`Chain::gain_taper`]: the Gain pot's curve (1 linear, larger more audio).
+    Taper,
+    /// How much weaker the second pair of power tubes is (0 matched, 0.25 a quarter).
+    Mismatch,
+    /// Idle current per power tube in mA, on fixed-bias amps.
+    Idle,
+    /// Screen resistor per side of the power amp, in ohms (0: none).
+    ScreenR,
+    /// Grid leak of the phase inverter's input, in kΩ: how long a loud note's bias shift lasts.
+    PiLeak,
+    /// Source resistance of the supply (transformer and rectifier), in ohms: the sag.
+    Sag,
 }
 
 impl Param {
-    pub const ALL: [Param; 11] = [
+    pub const ALL: [Param; 17] = [
         Param::Gain,
         Param::Bass,
         Param::Mid,
@@ -53,6 +65,12 @@ impl Param {
         Param::Feedback,
         Param::Resonance,
         Param::Coil,
+        Param::Taper,
+        Param::Mismatch,
+        Param::Idle,
+        Param::ScreenR,
+        Param::PiLeak,
+        Param::Sag,
     ];
 
     pub fn name(self) -> &'static str {
@@ -68,7 +86,71 @@ impl Param {
             Param::Feedback => "feedback",
             Param::Resonance => "resonance",
             Param::Coil => "coil",
+            Param::Taper => "taper",
+            Param::Mismatch => "mismatch",
+            Param::Idle => "idle",
+            Param::ScreenR => "screen",
+            Param::PiLeak => "pi-leak",
+            Param::Sag => "sag",
         }
+    }
+
+    /// The circuit value this parameter stands for, as `chain` has it; `None` for knobs, the
+    /// input and values the archetype does not have (the idle current of a cathode-biased amp).
+    pub fn of_chain(self, chain: &Chain) -> Option<f64> {
+        let p = &chain.power;
+        match self {
+            Param::Drive => Some(chain.drive_db),
+            Param::Feedback => Some(p.feedback_db),
+            Param::Resonance => Some(p.speaker.rm),
+            Param::Coil => Some(p.speaker.le * 1e3),
+            Param::Taper => Some(chain.gain_taper),
+            Param::Mismatch => Some(p.mismatch),
+            Param::Idle => match p.bias {
+                Bias::Fixed { idle } => Some(idle * 1e3),
+                Bias::Cathode { .. } => None,
+            },
+            Param::ScreenR => Some(p.screen_r),
+            Param::PiLeak => Some(p.inverter.r_leak * 1e-3),
+            Param::Sag => Some(p.supply.source_r),
+            _ => None,
+        }
+    }
+
+    /// Set the circuit value in `chain` (nothing for knobs and the input).
+    fn apply(self, chain: &mut Chain, v: f64) {
+        let p = &mut chain.power;
+        match self {
+            Param::Drive => chain.drive_db = v,
+            Param::Feedback => p.feedback_db = v,
+            Param::Resonance => p.speaker = p.speaker.with_peak(v),
+            Param::Coil => p.speaker.le = v * 1e-3,
+            Param::Taper => chain.gain_taper = v,
+            Param::Mismatch => p.mismatch = v,
+            Param::Idle => {
+                if let Bias::Fixed { idle } = &mut p.bias {
+                    *idle = v * 1e-3;
+                }
+            }
+            Param::ScreenR => p.screen_r = v,
+            Param::PiLeak => p.inverter.r_leak = v * 1e3,
+            Param::Sag => p.supply.source_r = v,
+            _ => {}
+        }
+    }
+
+    /// A knob or the input, set per render rather than in the circuit.
+    pub fn is_control(self) -> bool {
+        matches!(
+            self,
+            Param::Gain
+                | Param::Bass
+                | Param::Mid
+                | Param::Treble
+                | Param::Presence
+                | Param::Master
+                | Param::Input
+        )
     }
 
     pub fn parse(name: &str) -> Option<Param> {
@@ -82,15 +164,27 @@ impl Param {
             Param::Feedback => (0.0, 24.0),
             Param::Resonance => (0.5, 60.0),
             Param::Coil => (0.0, 2.0),
+            Param::Taper => (1.0, 200.0),
+            Param::Mismatch => (0.0, 0.5),
+            Param::Idle => (5.0, 80.0),
+            Param::ScreenR => (0.0, 5_000.0),
+            Param::PiLeak => (22.0, 2_200.0),
+            Param::Sag => (1.0, 1_000.0),
             _ => (0.0, 10.0),
         }
     }
 
-    fn first_step(self) -> f64 {
+    pub fn first_step(self) -> f64 {
         match self {
             Param::Drive | Param::Input => 3.0,
             Param::Resonance => 6.0,
             Param::Coil => 0.2,
+            Param::Taper => 20.0,
+            Param::Mismatch => 0.05,
+            Param::Idle => 5.0,
+            Param::ScreenR => 200.0,
+            Param::PiLeak => 100.0,
+            Param::Sag => 30.0,
             _ => 2.0,
         }
     }
@@ -119,11 +213,8 @@ impl Values {
                 .map(|p| {
                     let v = match p {
                         Param::Input => 0.0,
-                        Param::Drive => chain.drive_db,
-                        Param::Feedback => chain.power.feedback_db,
-                        Param::Resonance => chain.power.speaker.rm,
-                        Param::Coil => chain.power.speaker.le * 1e3,
-                        _ => 5.0,
+                        p if p.is_control() => 5.0,
+                        p => p.of_chain(&chain).unwrap_or(0.0),
                     };
                     (p, v)
                 })
@@ -160,18 +251,13 @@ impl Values {
             s.push_str(" --no-speaker-load");
         }
         let chain = Chain::for_archetype(setup.archetype);
-        let _ = write!(
-            s,
-            "   [drive_db {:.2} (now {:.2}), feedback_db {:.2} (now {:.2}), speaker peak {:.1} ohm (now {:.1}), coil {:.2} mH (now {:.2})]",
-            self.get(Param::Drive),
-            chain.drive_db,
-            self.get(Param::Feedback),
-            chain.power.feedback_db,
-            self.get(Param::Resonance),
-            chain.power.speaker.rm,
-            self.get(Param::Coil),
-            chain.power.speaker.le * 1e3
-        );
+        s.push_str("   [");
+        for (p, v) in &self.0 {
+            if let Some(now) = p.of_chain(&chain).filter(|now| (now - v).abs() > 1e-9) {
+                let _ = write!(s, "{} {v:.3} (now {now:.3}) ", p.name());
+            }
+        }
+        s.push(']');
         s
     }
 }
@@ -181,10 +267,11 @@ pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f
     let mut amp = Amp::new(rate as f32);
     amp.set_oversampling(setup.oversampling);
     let mut chain = Chain::for_archetype(setup.archetype);
-    chain.drive_db = values.get(Param::Drive);
-    chain.power.feedback_db = values.get(Param::Feedback);
-    chain.power.speaker = chain.power.speaker.with_peak(values.get(Param::Resonance));
-    chain.power.speaker.le = values.get(Param::Coil) * 1e-3;
+    for &(p, v) in &values.0 {
+        if p.of_chain(&chain).is_some() {
+            p.apply(&mut chain, v);
+        }
+    }
     amp.set_tuning(setup.archetype, Some(chain));
     let knob = |p| (values.get(p) / 10.0) as f32;
     amp.set_controls(Controls {

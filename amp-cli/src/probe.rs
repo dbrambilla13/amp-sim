@@ -16,6 +16,14 @@
 //!    decay) peaking at −24, −12 and −6 dBFS: the envelope a picked note comes out with, the
 //!    attack and how the sustain is squeezed.
 //! 7. A long loud low E (82.4 Hz, −6 dBFS, 2.5 s): how the level sinks as the supply sags.
+//! 8. Palm mutes: four damped hits on the low E, 0.2 s apart, quiet and loud. Their envelope in
+//!    5 ms frames shows how the attack survives (a soft, "spongy" attack shows up here first)
+//!    and how far each hit recovers before the next.
+//! 9. An open E major chord strummed across six strings, quiet and loud: its envelope and its
+//!    timbre while it rings, where intermodulation between strings muddies a real chord.
+//!
+//! Parts 8 and 9 came later, after the end of the original signal: a reference rendered from
+//! the shorter signal is still read, and those parts are then left out of the distance.
 //!
 //! Every analysis is relative (response against 1 kHz, harmonics against their fundamental,
 //! pilot against itself before the burst), except the compression curve, whose overall offset
@@ -74,6 +82,31 @@ const SAG_SECS: f64 = 2.5;
 pub const SAG_AT: [f64; 8] = [0.02, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 2.4];
 const SAG_WINDOW_SECS: f64 = 0.05;
 
+/// Palm mutes: peak level of each group of hits, in dBFS.
+pub const MUTE_DB: [f64; 2] = [-18.0, -6.0];
+const MUTE_HITS: usize = 4;
+const MUTE_EVERY_SECS: f64 = 0.2;
+const MUTE_TAU: f64 = 0.06;
+const MUTE_FRAME_SECS: f64 = 0.005;
+/// One period of the low E, so the envelope does not ripple with the waveform.
+const MUTE_WINDOW_SECS: f64 = 0.0125;
+pub const MUTE_FRAMES: usize = 160;
+
+/// The open E major chord, low to high, and the delay between strings of the strum.
+pub const CHORD_HZ: [f64; 6] = [82.41, 123.47, 164.81, 207.65, 246.94, 329.63];
+const STRUM_SECS: f64 = 0.008;
+/// Peak level of each strum, in dBFS.
+pub const CHORD_DB: [f64; 2] = [-18.0, -6.0];
+const CHORD_SECS: f64 = 2.0;
+const CHORD_TAU: f64 = 1.0;
+const CHORD_FRAME_SECS: f64 = 0.02;
+pub const CHORD_FRAMES: usize = 75;
+/// Third-octave bands of the chord's timbre while it rings.
+pub const CHORD_BANDS: [f64; 16] = [
+    80.0, 125.0, 160.0, 200.0, 250.0, 315.0, 400.0, 630.0, 1_000.0, 1_600.0, 2_500.0, 3_150.0,
+    4_000.0, 5_000.0, 6_300.0, 8_000.0,
+];
+
 /// Third-octave band centres of the small-signal response.
 pub const RESPONSE_BANDS: [f64; 22] = [
     40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0, 400.0, 630.0, 1_000.0,
@@ -124,8 +157,21 @@ fn sag_start() -> usize {
     pluck_start(PLUCK_DB.len())
 }
 
-fn total() -> usize {
+/// End of the signal before parts 8 and 9 were added.
+fn base_total() -> usize {
     sag_start() + n(SAG_SECS) + n(GAP_SECS)
+}
+
+fn mute_start(level: usize) -> usize {
+    base_total() + level * n(MUTE_HITS as f64 * MUTE_EVERY_SECS + GAP_SECS)
+}
+
+fn chord_start(level: usize) -> usize {
+    mute_start(MUTE_DB.len()) + level * n(CHORD_SECS + GAP_SECS)
+}
+
+fn total() -> usize {
+    chord_start(CHORD_DB.len())
 }
 
 /// A fade in and out of `edge` seconds for a burst `len` seconds long, at time `t`.
@@ -143,6 +189,50 @@ fn pluck() -> Vec<f64> {
                 .map(|k| (TAU * PLUCK_HZ * k as f64 * t).sin() / k as f64)
                 .sum();
             note * (-t / PLUCK_TAU).exp() * (t / 0.001).min(1.0) * fade(t, PLUCK_SECS, 0.01)
+        })
+        .collect();
+    let peak = raw.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    raw.into_iter().map(|v| v / peak).collect()
+}
+
+/// One palm-muted hit on the low E, peak 1: the overtones fall off faster than an open
+/// string's and the note dies in tens of milliseconds.
+fn mute() -> Vec<f64> {
+    let len = n(MUTE_EVERY_SECS);
+    let raw: Vec<f64> = (0..len)
+        .map(|i| {
+            let t = i as f64 / SR;
+            let note: f64 = (1..=8)
+                .map(|k| (TAU * CHORD_HZ[0] * k as f64 * t).sin() / (k as f64).powf(1.5))
+                .sum();
+            note * (-t / MUTE_TAU).exp() * (t / 0.001).min(1.0) * fade(t, MUTE_EVERY_SECS, 0.005)
+        })
+        .collect();
+    let peak = raw.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    raw.into_iter().map(|v| v / peak).collect()
+}
+
+/// The strummed chord, peak 1: six plucked strings, each a little after the one below.
+fn chord() -> Vec<f64> {
+    let len = n(CHORD_SECS);
+    let raw: Vec<f64> = (0..len)
+        .map(|i| {
+            let t = i as f64 / SR;
+            let strings: f64 = CHORD_HZ
+                .iter()
+                .enumerate()
+                .map(|(s, &f)| {
+                    let ts = t - s as f64 * STRUM_SECS;
+                    if ts < 0.0 {
+                        return 0.0;
+                    }
+                    let note: f64 = (1..=6)
+                        .map(|k| (TAU * f * k as f64 * ts).sin() / k as f64)
+                        .sum();
+                    note * (-ts / CHORD_TAU).exp() * (ts / 0.001).min(1.0)
+                })
+                .sum();
+            strings * fade(t, CHORD_SECS, 0.01)
         })
         .collect();
     let peak = raw.iter().fold(0.0f64, |m, v| m.max(v.abs()));
@@ -230,6 +320,23 @@ pub fn signal() -> Vec<f32> {
         let t = i as f64 / SR;
         x[sag_start() + i] = SAG_AMP * fade(t, SAG_SECS, 0.005) * (TAU * SAG_HZ * t).sin();
     }
+    let hit = mute();
+    for (l, &db) in MUTE_DB.iter().enumerate() {
+        let a = 10f64.powf(db / 20.0);
+        for h in 0..MUTE_HITS {
+            let start = mute_start(l) + h * n(MUTE_EVERY_SECS);
+            for (i, v) in hit.iter().enumerate() {
+                x[start + i] = a * v;
+            }
+        }
+    }
+    let strum = chord();
+    for (l, &db) in CHORD_DB.iter().enumerate() {
+        let a = 10f64.powf(db / 20.0);
+        for (i, v) in strum.iter().enumerate() {
+            x[chord_start(l) + i] = a * v;
+        }
+    }
     x.into_iter().map(|v| v as f32).collect()
 }
 
@@ -273,6 +380,20 @@ pub struct Profile {
     pub pluck: Vec<[f64; PLUCK_FRAMES]>,
     /// The long note's level at [`SAG_AT`], relative to the first window.
     pub sag: Vec<f64>,
+    /// Parts 8 and 9, when the recording reaches them.
+    pub played: Option<Played>,
+}
+
+/// What the palm mutes and the chord reveal. All levels in dB.
+#[derive(Debug, Clone)]
+pub struct Played {
+    /// Envelope of each group of palm mutes every 5 ms (12.5 ms windows), relative to its
+    /// loudest frame.
+    pub mute: Vec<[f64; MUTE_FRAMES]>,
+    /// Envelope of each strum in 20 ms frames, relative to its loudest frame.
+    pub chord: Vec<[f64; CHORD_FRAMES]>,
+    /// Timbre of each strum while it rings ([`CHORD_BANDS`]), relative to 1 kHz.
+    pub chord_timbre: Vec<[f64; 16]>,
 }
 
 impl Profile {
@@ -280,10 +401,10 @@ impl Profile {
     /// the signal (a few samples of latency do not matter).
     pub fn analyse(out: &[f32]) -> anyhow::Result<Self> {
         anyhow::ensure!(
-            out.len() + n(0.05) >= total(),
+            out.len() + n(0.05) >= base_total(),
             "the recording is shorter than the test signal ({:.1} s of {:.1} s)",
             out.len() as f64 / SR,
-            total() as f64 / SR
+            base_total() as f64 / SR
         );
         let input: Vec<f32> = signal();
         let at = |i: usize, len: usize| &out[i.min(out.len())..(i + len).min(out.len())];
@@ -392,6 +513,9 @@ impl Profile {
         let sag_ref = sag_win(SAG_AT[0]);
         let sag = SAG_AT.iter().map(|&t| sag_win(t) - sag_ref).collect();
 
+        // 8 and 9: only when the recording reaches them.
+        let played = (out.len() + n(0.05) >= total()).then(|| Played::analyse(out));
+
         Ok(Self {
             response,
             fundamental,
@@ -403,6 +527,7 @@ impl Profile {
             imd_level,
             pluck,
             sag,
+            played,
         })
     }
 
@@ -503,6 +628,13 @@ impl Profile {
         }
         let pluck = sum / count.max(1) as f64;
         let sag = pairwise(&self.sag, &reference.sag);
+        let (mute, chord, chord_timbre) = match (&self.played, &reference.played) {
+            (Some(a), Some(b)) => {
+                let (m, c, t) = a.distance(b);
+                (Some(m), Some(c), Some(t))
+            }
+            _ => (None, None, None),
+        };
         Distance {
             response,
             compression,
@@ -512,8 +644,97 @@ impl Profile {
             imd,
             pluck,
             sag,
+            mute,
+            chord,
+            chord_timbre,
             offset,
         }
+    }
+}
+
+/// Envelope of `out` from `start`: RMS over `window` samples every `hop` samples, relative to
+/// its loudest frame, floored at −60 dB. A window at least one period of the lowest note long
+/// keeps the envelope from rippling with the waveform.
+fn envelope<const N: usize>(out: &[f32], start: usize, hop: usize, window: usize) -> [f64; N] {
+    let mut env = [0.0; N];
+    for (k, e) in env.iter_mut().enumerate() {
+        let from = (start + k * hop).min(out.len());
+        let x = &out[from..(from + window).min(out.len())];
+        let ms = x.iter().map(|&v| (v as f64).powi(2)).sum::<f64>() / x.len().max(1) as f64;
+        *e = 10.0 * ms.max(1e-24).log10();
+    }
+    let top = env.iter().copied().fold(f64::MIN, f64::max);
+    env.map(|e| (e - top).max(-60.0))
+}
+
+/// Mean absolute difference over the frames where the reference is above −40 dB.
+fn envelope_distance<const N: usize>(ours: &[[f64; N]], reference: &[[f64; N]]) -> f64 {
+    let (mut sum, mut count) = (0.0, 0);
+    for (a, b) in ours.iter().zip(reference) {
+        for (x, y) in a.iter().zip(b) {
+            if *y > -40.0 {
+                sum += (x - y).abs();
+                count += 1;
+            }
+        }
+    }
+    sum / count.max(1) as f64
+}
+
+impl Played {
+    fn analyse(out: &[f32]) -> Self {
+        let at = |i: usize, len: usize| &out[i.min(out.len())..(i + len).min(out.len())];
+        let mute = (0..MUTE_DB.len())
+            .map(|l| envelope(out, mute_start(l), n(MUTE_FRAME_SECS), n(MUTE_WINDOW_SECS)))
+            .collect();
+        let chord = (0..CHORD_DB.len())
+            .map(|l| {
+                envelope(
+                    out,
+                    chord_start(l),
+                    n(CHORD_FRAME_SECS),
+                    n(CHORD_FRAME_SECS),
+                )
+            })
+            .collect();
+        let chord_timbre = (0..CHORD_DB.len())
+            .map(|l| {
+                let p = power_spectrum(at(chord_start(l) + n(0.1), n(1.2)));
+                let hz = SR / (2.0 * (p.len() - 1) as f64);
+                let band = |c: f64| {
+                    let (lo, hi) = (c / 2f64.powf(1.0 / 6.0), c * 2f64.powf(1.0 / 6.0));
+                    let sum: f64 = p[(lo / hz) as usize..((hi / hz) as usize).min(p.len())]
+                        .iter()
+                        .sum();
+                    10.0 * sum.max(1e-30).log10()
+                };
+                let reference = band(1_000.0);
+                CHORD_BANDS.map(|c| band(c) - reference)
+            })
+            .collect();
+        Self {
+            mute,
+            chord,
+            chord_timbre,
+        }
+    }
+
+    /// (palm mutes, chord envelope, chord timbre) distances in dB.
+    fn distance(&self, reference: &Self) -> (f64, f64, f64) {
+        let timbre = {
+            let (sum, count) = self
+                .chord_timbre
+                .iter()
+                .zip(&reference.chord_timbre)
+                .flat_map(|(a, b)| a.iter().zip(b))
+                .fold((0.0, 0), |(s, c), (x, y)| (s + (x - y).abs(), c + 1));
+            sum / count.max(1) as f64
+        };
+        (
+            envelope_distance(&self.mute, &reference.mute),
+            envelope_distance(&self.chord, &reference.chord),
+            timbre,
+        )
     }
 }
 
@@ -528,6 +749,11 @@ pub struct Distance {
     pub imd: f64,
     pub pluck: f64,
     pub sag: f64,
+    /// Palm mutes, chord envelope and chord timbre: `None` when either recording stops before
+    /// them.
+    pub mute: Option<f64>,
+    pub chord: Option<f64>,
+    pub chord_timbre: Option<f64>,
     /// Overall level offset removed from the compression curve.
     pub offset: f64,
 }
@@ -540,6 +766,8 @@ impl Distance {
             + self.loud_response
             + 0.25 * (self.harmonics + self.imd)
             + 0.5 * (self.recovery + self.pluck + self.sag)
+            + 0.5 * (self.mute.unwrap_or(0.0) + self.chord.unwrap_or(0.0))
+            + 0.25 * self.chord_timbre.unwrap_or(0.0)
     }
 }
 
@@ -576,6 +804,14 @@ pub fn report(reference: &Profile, ours: &Profile) -> String {
         d.imd,
         d.pluck,
         d.sag
+    );
+    let opt = |v: Option<f64>| v.map_or("—".to_string(), |v| format!("{v:.2} dB"));
+    let _ = writeln!(
+        s,
+        "  palm mutes {}, chord envelope {}, chord timbre {}",
+        opt(d.mute),
+        opt(d.chord),
+        opt(d.chord_timbre)
     );
     let _ = writeln!(
         s,
@@ -762,5 +998,41 @@ mod tests {
         assert!(d.compression > 1.0, "{d:?}");
         assert!(d.pluck > 0.5, "{d:?}");
         assert!(symmetric.imd[2][1] > -40.0, "{:?}", symmetric.imd);
+        // Palm mutes and chord flatten too.
+        assert!(d.mute.unwrap() > 0.5 && d.chord.unwrap() > 0.5, "{d:?}");
+    }
+
+    #[test]
+    fn a_reference_from_the_shorter_signal_still_reads() {
+        let full = signal();
+        let old = &full[..base_total()];
+        let reference = Profile::analyse(old).unwrap();
+        assert!(reference.played.is_none());
+        let d = Profile::analyse(&full).unwrap().distance(&reference);
+        assert!(d.mute.is_none() && d.chord.is_none() && d.chord_timbre.is_none());
+        assert!(d.total() < 0.1, "{d:?}");
+    }
+
+    #[test]
+    fn a_wire_keeps_the_palm_mutes_short_and_the_chord_ringing() {
+        let p = Profile::analyse(&signal()).unwrap().played.unwrap();
+        for env in &p.mute {
+            // Each hit peaks at its start and has fallen by 60 ms; the four hits look alike.
+            let hit = MUTE_FRAMES / MUTE_HITS;
+            for h in 0..MUTE_HITS {
+                assert!(env[h * hit] > -3.0, "hit {h}: {env:?}");
+                assert!(env[h * hit + 12] < -6.0, "hit {h}: {env:?}");
+            }
+        }
+        for env in &p.chord {
+            // Loudest once the strum is through, then about 10 dB a second of decay (the
+            // strings beat against each other on the way down).
+            assert!(env[..3].contains(&0.0), "{env:?}");
+            assert!(env[60] < -9.0 && env[60] > -16.0, "{env:?}");
+        }
+        for t in &p.chord_timbre {
+            // The chord's energy sits in its strings, from 80 to 330 Hz and their overtones.
+            assert!(t[0] > 0.0 && t[15] < -10.0, "{t:?}");
+        }
     }
 }

@@ -21,6 +21,12 @@ amp-cli probe probe.wav
 | Due toni, 196 + 247 Hz, a tre livelli | intermodulazione: toni differenza e somma (accordi impastati o chiari) |
 | Tre plettrate sintetiche (110 Hz con armoniche) a −24, −12, −6 dBFS | inviluppo: attacco e quanto il sustain viene schiacciato |
 | Mi basso a −6 dBFS per 2,5 s | quanto cala il livello con il sag |
+| Quattro palm mute (Mi basso, decadimento 60 ms) a −18 e −6 dBFS | se il colpo resta corto e secco o si gonfia (sag, blocking veloce) |
+| Accordo di Mi pieno, plettrata di 40 ms, a −18 e −6 dBFS | inviluppo di 1,5 s e timbro in terzi d'ottava di un accordo vero |
+
+Le ultime due parti sono state aggiunte dopo: un riferimento registrato con il segnale più
+corto si legge ancora, e quelle righe restano fuori dalla distanza. Conviene comunque
+rigenerare i riferimenti con il segnale nuovo.
 
 1,0 nel file è 1 V all'ingresso dell'ampli con Input a 0 dB: lo stesso riferimento del
 plugin. Il riferimento va registrato a 48 kHz, senza normalizzare e senza tagliare
@@ -59,8 +65,10 @@ amp-cli fit --archetype crunch \
   --start gain=8 --start master=9
 ```
 
-Muove i parametri liberi (manopole, Input e, con `drive` e `feedback`, anche valori del
-circuito) con una ricerca per coordinate, in parallelo sui core. Il punteggio somma:
+Muove i parametri liberi (manopole, Input e anche valori del circuito: `drive`, `feedback`,
+`resonance`, `coil`, `taper` (curva del pot Gain), `mismatch` (seconda coppia di finali più
+debole), `idle` (mA a riposo, bias fisso), `screen` (resistenza di griglia schermo, Ω),
+`pi-leak` (grid leak dell'inverter, kΩ), `sag` (resistenza dell'alimentazione, Ω)) con una ricerca per coordinate, in parallelo sui core. Il punteggio somma:
 
 - sulla DI: timbro (12 bande), inviluppo in tre bande a 20 ms, fattore di cresta;
 - sul profilo: la distanza di `compare` (`Distance::total`).
@@ -68,6 +76,33 @@ circuito) con una ricerca per coordinate, in parallelo sui core. Il punteggio so
 Alla fine stampa i valori come opzioni di `amp-cli render`; i valori di circuito vanno
 copiati a mano in `amp-core/src/chain.rs`. `Amp::set_tuning` è il punto d'aggancio: prova
 una `Chain` diversa senza ricompilare.
+
+## 4. Più catture insieme
+
+Un valore di circuito tarato su una sola cattura può solo spostare il problema sulle altre.
+`fit-set` tara un archetipo su tutte le catture dello stesso ampli insieme: i valori di
+circuito sono condivisi, manopole e Input sono di ogni cattura.
+
+```sh
+amp-cli fit-set jcm.set --rounds 60
+```
+
+```text
+# JCM800 2203 a tre posizioni del Gain
+archetype lead
+speaker-load off
+free drive mismatch
+capture g1  jcm1.probe.wav  gain=1  master=6 input=-1.5 free=input
+capture g5  jcm5.probe.wav  gain=5  master=6 input=-1.5 free=input
+capture g10 jcm10.probe.wav gain=10 master=6 input=-1.5 free=input
+```
+
+`free` da solo elenca i valori di circuito condivisi; `free=` su una cattura quello che
+muove solo lei (l'Input, una manopola di cui non si conosce la posizione). I percorsi sono
+relativi al manifesto. Il punteggio è la distanza peggiore più 0,3 volte la media: non si
+compra una media migliore sacrificando una cattura. La ricerca gira a 2× (veloce, stessa
+distanza), poi rimisura tutto a 4×. Stampa le distanze e, per ogni cattura, le opzioni di
+`render` con i valori di circuito cambiati.
 
 ## Procedura per un modello nuovo
 
