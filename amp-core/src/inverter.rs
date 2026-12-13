@@ -41,6 +41,11 @@ pub struct InverterValues {
     pub r_tail: f64,
     /// Impedance driving the first grid: where its grid current flows.
     pub r_source: f64,
+    /// Coupling capacitor into the first grid and the grid's leak to the tail, zero for none.
+    /// A loud note's grid current charges it and biases the pair colder for tens of
+    /// milliseconds (blocking): see [`PhaseInverter::grid_current`].
+    pub c_in: f64,
+    pub r_leak: f64,
 }
 
 impl InverterValues {
@@ -51,7 +56,23 @@ impl InverterValues {
         ra_non: 100e3,
         r_bias: 470.0,
         r_tail: 10e3,
-        r_source: 47e3,
+        // The tone stack's output impedance and the grid stopper.
+        r_source: 82e3,
+        // The tone stack's capacitors couple the first grid, and its pots return it to ground
+        // (about 150k with the 1M leak to the tail in parallel). Fitted to NAM captures of a
+        // 1959 and a 2203: with them, harmonics and intermodulation of loud notes improved by
+        // a fifth, and the Plexi captures from about 10.4 and 9 to 7.8 and 7.9.
+        c_in: 22e-9,
+        r_leak: 150e3,
+    };
+
+    /// JCM800 2203: the 1959's pair, its first grid returned through the master volume
+    /// network instead of the tone stack. With the 1959's 150k the Lead's lows swelled after
+    /// each attack at low master settings; 470k keeps them tight and matches NAM captures of a
+    /// 2203 as well.
+    pub const LEAD: Self = Self {
+        r_leak: 470e3,
+        ..Self::SUPER_LEAD
     };
 
     /// Fender AB763: a higher supply and a longer tail. Typical values.
@@ -61,7 +82,11 @@ impl InverterValues {
         ra_non: 100e3,
         r_bias: 1e3,
         r_tail: 22e3,
-        r_source: 47e3,
+        r_source: 82e3,
+        // As on the 1959: the same values improved the captures of a Twin, an AC30 and a
+        // Trainwreck.
+        c_in: 22e-9,
+        r_leak: 150e3,
     };
 
     /// Vox AC30: equal plate loads and a long tail. Typical values.
@@ -71,7 +96,11 @@ impl InverterValues {
         ra_non: 100e3,
         r_bias: 1e3,
         r_tail: 47e3,
-        r_source: 47e3,
+        r_source: 82e3,
+        // As on the 1959: the same values improved the captures of a Twin, an AC30 and a
+        // Trainwreck.
+        c_in: 22e-9,
+        r_leak: 150e3,
     };
 }
 
@@ -90,8 +119,9 @@ type State = [f64; 4];
 #[derive(Clone)]
 pub struct PhaseInverter {
     values: InverterValues,
-    /// Plate swings from rest, (non-inverting, inverting), at each grid point.
-    table: [[f32; 2]; POINTS],
+    /// Plate swings from rest, (non-inverting, inverting), and the first grid's current above
+    /// its current at rest, at each input point.
+    table: [[f32; 3]; POINTS],
 }
 
 impl std::fmt::Debug for PhaseInverter {
@@ -106,7 +136,8 @@ impl PhaseInverter {
     pub fn new(values: InverterValues) -> Self {
         let rest = rest(&values);
         let t0 = tail_top(&values, rest[0]);
-        let mut table = [[0.0f32; 2]; POINTS];
+        let mut table = [[0.0f32; 3]; POINTS];
+        let grid = |x: &State| Tube::ECC83.grid(x[1] - x[0]).0;
         let mid = POINTS / 2;
         // Walk out from rest in both directions, each solve starting from the last.
         for dir in [1isize, -1] {
@@ -115,10 +146,14 @@ impl PhaseInverter {
                 let i = (mid as isize + dir * k as isize) as usize;
                 let u = U0 * ((i as f64 - mid as f64) * STEP).sinh();
                 solve_point(&values, u, t0, &mut x);
-                table[i] = [(x[3] - rest[3]) as f32, (x[2] - rest[2]) as f32];
+                table[i] = [
+                    (x[3] - rest[3]) as f32,
+                    (x[2] - rest[2]) as f32,
+                    (grid(&x) - grid(&rest)) as f32,
+                ];
             }
         }
-        table[mid] = [0.0; 2];
+        table[mid] = [0.0; 3];
         Self { values, table }
     }
 
@@ -130,16 +165,25 @@ impl PhaseInverter {
     /// Beyond about ±100 V the ends of the table hold.
     #[inline]
     pub fn process(&self, u: f64) -> (f64, f64) {
+        (self.lookup(u, 0), self.lookup(u, 1))
+    }
+
+    /// The first grid's current above its current at rest, for input `u`: what charges the
+    /// coupling capacitor ([`InverterValues::c_in`]).
+    #[inline]
+    pub fn grid_current(&self, u: f64) -> f64 {
+        self.lookup(u, 2)
+    }
+
+    #[inline]
+    fn lookup(&self, u: f64, column: usize) -> f64 {
         // Rest is exactly on the middle point, so silence stays silent.
         let pos = (u / U0).asinh() / STEP + (POINTS / 2) as f64;
         let pos = pos.clamp(0.0, (POINTS - 1) as f64);
         let i = (pos as usize).min(POINTS - 2);
         let f = (pos - i as f64) as f32;
-        let (a, b) = (self.table[i], self.table[i + 1]);
-        (
-            (a[0] + f * (b[0] - a[0])) as f64,
-            (a[1] + f * (b[1] - a[1])) as f64,
-        )
+        let (a, b) = (self.table[i][column], self.table[i + 1][column]);
+        (a + f * (b - a)) as f64
     }
 }
 
@@ -228,8 +272,12 @@ mod tests {
 
     #[test]
     fn matches_ngspice() {
-        // `ngspice -b spice/phase_inverter.cir` (rest) and `spice/phase_inverter_sweep.cir`.
-        let v = InverterValues::SUPER_LEAD;
+        // `ngspice -b spice/phase_inverter.cir` (rest) and `spice/phase_inverter_sweep.cir`,
+        // whose source is 47k.
+        let v = InverterValues {
+            r_source: 47e3,
+            ..InverterValues::SUPER_LEAD
+        };
         let r = rest(&v);
         for (got, want) in [(r[0], 27.23737), (r[2], 226.2393), (r[3], 218.5858)] {
             assert!((got - want).abs() < 0.01, "rest {got} vs {want}");

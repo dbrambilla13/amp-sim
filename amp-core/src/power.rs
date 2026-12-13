@@ -558,6 +558,8 @@ pub struct PowerAmp {
     load_g: f64,
     load_j: f64,
     // State.
+    /// Voltage on the phase inverter's coupling capacitor above rest ([`InverterValues::c_in`]).
+    pi_cap: f64,
     cap: [f64; 2],
     grid: [f64; 2],
     half: f64,
@@ -608,6 +610,7 @@ impl PowerAmp {
             speaker: SpeakerLoad::default(),
             load_g: 0.0,
             load_j: 0.0,
+            pi_cap: 0.0,
             cap: [0.0; 2],
             grid: [0.0; 2],
             half: 0.0,
@@ -706,6 +709,7 @@ impl PowerAmp {
     pub fn reset(&mut self) {
         // At rest each coupling capacitor holds the grid supply: 0 V on the phase inverter's
         // side, the bias on the grid's side.
+        self.pi_cap = 0.0;
         self.cap = [-self.grid_supply; 2];
         self.grid = [self.grid_supply; 2];
         self.half = 0.0;
@@ -803,7 +807,7 @@ impl PowerAmp {
     fn phase_inverter(&self, u: f64, presence: f64) -> ([f64; 2], f64) {
         // The phase inverter's supply follows the sag: its swing and clipping scale with it.
         let scale = 1.0 + self.droop / self.v.inverter.b_plus;
-        let (non, inv) = self.pi.process(u / scale);
+        let (non, inv) = self.pi.process((u - self.pi_cap) / scale);
         let (non, inv) = (non * scale, inv * scale);
         match self.v.presence {
             Presence::Cut => {
@@ -917,6 +921,15 @@ impl PowerAmp {
             self.slope = slope;
         }
         let ((grid, cap, half), cut_low) = best;
+        // The phase inverter's coupling capacitor passes the grid leak's current and the grid
+        // current (forward Euler: its time constants are milliseconds).
+        let pi = self.v.inverter;
+        if pi.c_in > 0.0 {
+            let u = input(half) - self.pi_cap;
+            let scale = 1.0 + self.droop / pi.b_plus;
+            let i = u / pi.r_leak + self.pi.grid_current(u / scale);
+            self.pi_cap += self.dt * i / pi.c_in;
+        }
         self.flux += 0.5 * self.dt * (half + self.half);
         self.half_prev = self.half;
         self.grid = grid;
@@ -1095,6 +1108,30 @@ mod tests {
             let db = 20.0 * (g_without / g_with).log10();
             assert!((db - values.feedback_db).abs() < 1.0, "{db} dB");
         }
+    }
+
+    #[test]
+    fn loud_notes_block_the_phase_inverter_for_a_moment() {
+        // A loud burst's grid current charges the phase inverter's coupling capacitor: a quiet
+        // tone right after comes out weaker, and back to normal once it has discharged.
+        let mut amp = PowerAmp::new(PowerValues::BRITISH_CRUNCH, SR);
+        // The 1 kHz component only: the coupling capacitors' recovery also moves the output.
+        let quiet = |amp: &mut PowerAmp| {
+            let x = &sine(amp, 0.5, 1_000.0, 0.01, 0.5)[960..];
+            let w = TAU * 1_000.0 / SR;
+            let (c, s) = x.iter().enumerate().fold((0.0, 0.0), |(c, s), (i, v)| {
+                (c + v * (w * i as f64).cos(), s + v * (w * i as f64).sin())
+            });
+            c.hypot(s)
+        };
+        sine(&mut amp, 0.0, 200.0, 0.2, 0.5);
+        let before = quiet(&mut amp);
+        sine(&mut amp, 50.0, 200.0, 0.2, 0.5);
+        let just_after = quiet(&mut amp);
+        sine(&mut amp, 0.0, 200.0, 0.3, 0.5);
+        let later = quiet(&mut amp);
+        assert!(just_after < 0.85 * before, "{before} {just_after}");
+        assert!((later / before - 1.0).abs() < 0.05, "{before} {later}");
     }
 
     #[test]

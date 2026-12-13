@@ -33,6 +33,9 @@ pub enum Taper {
     Linear,
     /// Audio taper: 10% of the resistance at noon.
     Log,
+    /// An audio taper with its own curve: `(b^k - 1) / (b - 1)` of the resistance at `k`, where
+    /// `Log` is `b` = 81. Flatter for a smaller `b`.
+    Curve(f64),
 }
 
 impl Taper {
@@ -40,7 +43,8 @@ impl Taper {
         let k = knob.clamp(0.0, 1.0);
         match self {
             Taper::Linear => k,
-            Taper::Log => (81f64.powf(k) - 1.0) / 80.0,
+            Taper::Log => Taper::Curve(81.0).fraction(k),
+            Taper::Curve(b) => (b.powf(k) - 1.0) / (b - 1.0),
         }
     }
 }
@@ -490,5 +494,9 @@ mod tests {
         assert_eq!(Taper::Log.fraction(0.0), 0.0);
         assert!((Taper::Log.fraction(1.0) - 1.0).abs() < 1e-12);
         assert_eq!(Taper::Linear.fraction(2.0), 1.0);
+        assert_eq!(Taper::Curve(81.0).fraction(0.3), Taper::Log.fraction(0.3));
+        // A smaller base is flatter: more of the resistance at noon, the same at the ends.
+        assert!(Taper::Curve(8.0).fraction(0.5) > 0.25);
+        assert!((Taper::Curve(8.0).fraction(1.0) - 1.0).abs() < 1e-12);
     }
 }
