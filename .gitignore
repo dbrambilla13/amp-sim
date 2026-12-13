@@ -9,3 +9,7 @@
 !/di/fetch.sh
 # Rendered test audio
 /renders/
+
+# Downloaded papers and third-party code, for reference only (not redistributed).
+/research/*
+!/research/README.md
