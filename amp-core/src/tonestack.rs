@@ -110,12 +110,21 @@ impl ToneStackValues {
         ..Self::BRITISH_CRUNCH
     };
 
+    /// Reference: Peavey 5150, after the cathode follower: Marshall-like values with a 47k slope
+    /// and a 250k treble pot. Typical values.
+    pub const MODERN_HIGH_GAIN: Self = Self {
+        slope: 47e3,
+        treble: (250e3, Taper::Linear),
+        ..Self::BRITISH_CRUNCH
+    };
+
     pub fn for_archetype(archetype: Archetype) -> Self {
         match archetype {
             Archetype::AmericanClean => Self::AMERICAN_CLEAN,
             Archetype::BritishCrunch | Archetype::BritishLead => Self::BRITISH_CRUNCH,
             Archetype::BritishChime => Self::BRITISH_CHIME,
             Archetype::BoutiqueCrunch => Self::BOUTIQUE_CRUNCH,
+            Archetype::ModernHighGain => Self::MODERN_HIGH_GAIN,
         }
     }
 

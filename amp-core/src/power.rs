@@ -372,6 +372,18 @@ impl PowerValues {
         speaker: Speaker::OPEN_BACK,
     };
 
+    /// Reference: Peavey 5150. Four 6L6GCs in fixed bias with feedback and presence, a solid-state
+    /// rectifier and a stiff supply, into a closed 4x12. Typical values.
+    pub const MODERN_HIGH_GAIN: Self = Self {
+        b_plus: 480.0,
+        screen: 470.0,
+        inverter: InverterValues::AB763,
+        coupling_c: 22e-9,
+        feedback_db: 10.0,
+        speaker: Speaker::CLOSED_4X12,
+        ..Self::AMERICAN_CLEAN
+    };
+
     /// Reference: AC30. Four EL84s with a shared cathode resistor and no global feedback.
     /// The bypass capacitor is chosen for a 25 ms bias recovery, not copied.
     pub const BRITISH_CHIME: Self = Self {

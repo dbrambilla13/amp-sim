@@ -38,6 +38,9 @@ pub struct Amp {
     /// The third stage, on archetypes that have one ([`Chain::v3`]).
     v3: TriodeStage,
     has_v3: bool,
+    /// The fourth stage, on archetypes that have one ([`Chain::v4`]).
+    v4: TriodeStage,
+    has_v4: bool,
     follower: CathodeFollower,
     has_follower: bool,
     gain: Smoothed,
@@ -87,6 +90,8 @@ impl Amp {
             v2: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             v3: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
             has_v3: false,
+            v4: TriodeStage::new(chain.v2, sample_rate as f64 * 4.0),
+            has_v4: false,
             follower: CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, 0.0),
             has_follower: false,
             gain: Smoothed::new(gain_taper(controls.gain), SMOOTHING_MS, sample_rate * 4.0),
@@ -173,6 +178,7 @@ impl Amp {
         self.v1_normal.set_sample_rate(rate as f64);
         self.v2.set_sample_rate(rate as f64);
         self.v3.set_sample_rate(rate as f64);
+        self.v4.set_sample_rate(rate as f64);
         self.gain.set_time(SMOOTHING_MS, rate);
         self.gain_knob.set_time(SMOOTHING_MS, rate);
         self.volume.set_sample_rate(rate as f64);
@@ -204,7 +210,9 @@ impl Amp {
         self.v1_normal = TriodeStage::new(normal.map_or(chain.v1, |n| n.v1), rate);
         self.v2 = TriodeStage::new(chain.v2, rate);
         self.has_v3 = chain.v3.is_some();
-        self.v3 = TriodeStage::new(chain.last_stage(), rate);
+        self.v3 = TriodeStage::new(chain.v3.unwrap_or(chain.v2), rate);
+        self.has_v4 = chain.v4.is_some();
+        self.v4 = TriodeStage::new(chain.v4.unwrap_or(chain.v2), rate);
         self.has_follower = chain.follower.is_some();
         self.has_volume = chain.volume.is_some();
         if let Some(values) = chain.volume {
@@ -215,7 +223,10 @@ impl Amp {
             self.volume = Volume::new(values, self.gain_knob.target() as f64, rate);
         }
         if let Some(values) = chain.follower {
-            self.follower = CathodeFollower::new(values, self.v3.operating_point().plate);
+            let plate = TriodeStage::new(chain.last_stage(), rate)
+                .operating_point()
+                .plate;
+            self.follower = CathodeFollower::new(values, plate);
         }
         self.stack.set_values(chain.stack);
         let index = Archetype::ALL
@@ -287,6 +298,7 @@ impl Amp {
         self.v1_normal.reset();
         self.v2.reset();
         self.v3.reset();
+        self.v4.reset();
         self.follower.reset();
         self.gain.snap();
         self.gain_knob.snap();
@@ -326,6 +338,8 @@ impl Amp {
             v2,
             v3,
             has_v3,
+            v4,
+            has_v4,
             follower,
             has_follower,
             gain,
@@ -350,7 +364,7 @@ impl Amp {
         // The plates swing up to about the supply either way: that maps to -6 dBFS.
         let output_scale = 0.5 / power.values().b_plus * *level_trim;
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
-        let (has_volume, has_v3, has_normal) = (*has_volume, *has_v3, *has_normal);
+        let (has_volume, has_v3, has_v4, has_normal) = (*has_volume, *has_v3, *has_v4, *has_normal);
         let drive_trim = *drive_trim;
         oversampler.process(block, |high_rate| {
             for sample in high_rate {
@@ -367,7 +381,7 @@ impl Amp {
                     }
                     // The preamp's supply follows the power supply's sag.
                     let droop = power.droop();
-                    for stage in [&mut *v1, &mut *v1_normal, &mut *v2, &mut *v3] {
+                    for stage in [&mut *v1, &mut *v1_normal, &mut *v2, &mut *v3, &mut *v4] {
                         stage.set_supply_droop(droop);
                     }
                     follower.set_supply_droop(droop);
@@ -395,6 +409,9 @@ impl Amp {
                 });
                 if has_v3 {
                     x = v3.process(x);
+                }
+                if has_v4 {
+                    x = v4.process(x);
                 }
                 if has_follower {
                     x = follower.process(x);

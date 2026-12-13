@@ -122,6 +122,9 @@ pub struct StageValues {
     /// Capacitor across the grid stopper, zero for none: a mixer resistor's bypass (the 1959's
     /// 470 pF across 470k) lets the highs past while the resistor still limits grid current.
     pub c_stopper: f64,
+    /// Capacitor across the plate resistor, zero for none: it cuts the stage's highs above
+    /// 1 / (2π ra c), as high-gain preamps do on almost every stage to tame fizz.
+    pub c_plate: f64,
 }
 
 impl StageValues {
@@ -137,6 +140,7 @@ impl StageValues {
         r_leak: 1e6,
         r_stopper: 68e3,
         c_stopper: 0.0,
+        c_plate: 0.0,
     };
 }
 
@@ -165,6 +169,9 @@ pub struct TriodeStage {
     /// The same for the capacitor across the grid stopper (node A to grid).
     gs: f64,
     hs: f64,
+    /// The same for the capacitor across the plate resistor (supply to plate).
+    gpl: f64,
+    hpl: f64,
     // Node voltages of the last sample: grid, plate, cathode.
     g: f64,
     p: f64,
@@ -191,6 +198,8 @@ impl TriodeStage {
             he: [0.0; 3],
             gs: 0.0,
             hs: 0.0,
+            gpl: 0.0,
+            hpl: 0.0,
             g: 0.0,
             p: values.b_plus * 0.6,
             k: 1.0,
@@ -233,6 +242,8 @@ impl TriodeStage {
         self.he = [0.0; 3];
         self.gs = 0.0;
         self.hs = 0.0;
+        self.gpl = 0.0;
+        self.hpl = 0.0;
         self.g = 0.0;
         self.p = self.v.b_plus * 0.6;
         self.k = 1.0;
@@ -262,6 +273,8 @@ impl TriodeStage {
         }
         self.gs = 2.0 * self.v.c_stopper / self.t;
         self.hs = self.gs * (self.node_a(0.0) - self.g);
+        self.gpl = 2.0 * self.v.c_plate / self.t;
+        self.hpl = self.gpl * (self.v.b_plus - self.p);
     }
 
     /// Voltages across the electrode capacitances: grid–plate, grid–cathode, plate–cathode.
@@ -312,7 +325,8 @@ impl TriodeStage {
 
         // Residuals: grid, plate and cathode node currents.
         let f1 = (va - self.g) * ys - self.hs - ig - c_gp - c_gk;
-        let f2 = (v.b_plus - self.p) / v.ra - ip + c_gp - c_pk;
+        let i_plate_c = self.gpl * (v.b_plus - self.p) - self.hpl;
+        let f2 = (v.b_plus - self.p) / v.ra + i_plate_c - ip + c_gp - c_pk;
         let f3 = ip + ig - self.k / v.rk - (self.gk * self.k - self.hist_k) + c_gk + c_pk;
 
         // Jacobian rows over (g, p, k).
@@ -320,7 +334,7 @@ impl TriodeStage {
         let j12 = g_gp;
         let j13 = dig + g_gk;
         let j21 = -dip_g + g_gp;
-        let j22 = -1.0 / v.ra - dip_p - g_gp - g_pk;
+        let j22 = -1.0 / v.ra - self.gpl - dip_p - g_gp - g_pk;
         let j23 = dip_g + dip_p + g_pk;
         let j31 = dip_g + dig + g_gk;
         let j32 = dip_p + g_pk;
@@ -370,6 +384,9 @@ impl TriodeStage {
         let vs = va - self.g;
         let is = self.gs * vs - self.hs;
         self.hs = self.gs * vs + is;
+        let vpl = self.v.b_plus - self.p;
+        let ipl = self.gpl * vpl - self.hpl;
+        self.hpl = self.gpl * vpl + ipl;
         let ik = self.gk * self.k - self.hist_k;
         self.hist_k = self.gk * self.k + ik;
         let across = self.across();
@@ -414,6 +431,30 @@ mod tests {
             let n = (t.grid(vgk + h).0 - t.grid(vgk - h).0) / (2.0 * h);
             assert!((d - n).abs() < 1e-6 * n.abs().max(1e-9), "{d} {n}");
         }
+    }
+
+    /// A capacitor across the plate resistor rolls the highs off from 1 / (2π ra c).
+    #[test]
+    fn plate_capacitor_cuts_the_highs() {
+        let gain = |values: StageValues, hz: f64| {
+            let mut s = TriodeStage::new(values, SR);
+            let w = TAU * hz / SR;
+            let n = (SR * 0.2) as usize;
+            let out: Vec<f64> = (0..n)
+                .map(|i| s.process(0.001 * (w * i as f64).sin()))
+                .collect();
+            let tail = &out[n / 2..];
+            (2.0 * tail.iter().map(|v| v * v).sum::<f64>() / tail.len() as f64).sqrt() / 0.001
+        };
+        let tilt = |values| 20.0 * (gain(values, 10_000.0) / gain(values, 500.0)).log10();
+        let plain = StageValues::ECC83_PREAMP;
+        let capped = StageValues {
+            c_plate: 1e-9,
+            ..plain
+        };
+        assert!(tilt(plain).abs() < 1.0, "without: {}", tilt(plain));
+        // 1 nF across 100k (in parallel with the plate resistance): a corner near 2–3 kHz.
+        assert!(tilt(capped) < -8.0, "with: {}", tilt(capped));
     }
 
     #[test]

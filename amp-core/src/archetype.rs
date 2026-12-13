@@ -17,15 +17,19 @@ pub enum Archetype {
     /// the first triode, so Treble also sets how hard the next two stages are driven; EL34s
     /// with a master.
     BoutiqueCrunch,
+    /// Reference: Peavey 5150, lead channel. Four cascaded 12AX7 stages (the second a cold
+    /// clipper), a cathode follower into the tone stack, post gain, four 6L6s.
+    ModernHighGain,
 }
 
 impl Archetype {
-    pub const ALL: [Archetype; 5] = [
+    pub const ALL: [Archetype; 6] = [
         Archetype::BritishChime,
         Archetype::AmericanClean,
         Archetype::BritishCrunch,
         Archetype::BritishLead,
         Archetype::BoutiqueCrunch,
+        Archetype::ModernHighGain,
     ];
 
     /// Name shown to the musician.
@@ -36,6 +40,7 @@ impl Archetype {
             Archetype::BritishCrunch => "British Crunch",
             Archetype::BritishLead => "British Lead",
             Archetype::BoutiqueCrunch => "Boutique Crunch",
+            Archetype::ModernHighGain => "Modern High Gain",
         }
     }
 }

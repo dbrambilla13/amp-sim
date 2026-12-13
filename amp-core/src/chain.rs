@@ -17,6 +17,8 @@ pub struct Chain {
     /// A third gain stage after the second (the British Lead's), coupled through its own
     /// capacitor and grid leak.
     pub v3: Option<StageValues>,
+    /// A fourth gain stage after the third, on high-gain archetypes. Needs `v3`.
+    pub v4: Option<StageValues>,
     pub follower: Option<FollowerValues>,
     /// The Gain pot as a circuit (coupling, bright capacitor, mixer). `None`: an ideal divider
     /// into the second stage's own coupling capacitor.
@@ -58,6 +60,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         v3: None,
+        v4: None,
         follower: None,
         volume: None,
         stack: ToneStackValues::AMERICAN_CLEAN,
@@ -109,6 +112,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         v3: None,
+        v4: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::SUPER_LEAD),
         stack: ToneStackValues::BRITISH_CRUNCH,
@@ -134,6 +138,7 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         v3: None,
+        v4: None,
         follower: Some(FollowerValues {
             // 100k grid stopper plus the 220k plate's output impedance.
             r_series: 150e3,
@@ -175,6 +180,7 @@ impl Chain {
             r_leak: 470e3,
             ..StageValues::ECC83_PREAMP
         }),
+        v4: None,
         follower: Some(FollowerValues::ECC83_FOLLOWER),
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_CRUNCH,
@@ -209,6 +215,7 @@ impl Chain {
             r_leak: 470e3,
             ..StageValues::ECC83_PREAMP
         }),
+        v4: None,
         follower: None,
         volume: None,
         stack: ToneStackValues::BOUTIQUE_CRUNCH,
@@ -218,9 +225,53 @@ impl Chain {
         level_db: 0.0,
     };
 
+    /// Reference: Peavey 5150, lead channel. The input stage, the lead Gain pot behind a mixer
+    /// with a bright capacitor, a cold clipper (10k unbypassed), two more stages, then the
+    /// cathode follower into the tone stack, the post gain (Master) and four 6L6s. Typical
+    /// values, not a copy of one schematic; the drive is fitted to NAM captures.
+    pub const MODERN_HIGH_GAIN: Self = Self {
+        v1: StageValues {
+            ck: 0.68e-6,
+            c_plate: 470e-12,
+            cin: INPUT_CIN,
+            ..StageValues::ECC83_PREAMP
+        },
+        jumped: None,
+        v2: StageValues {
+            rk: 10e3,
+            ck: 0.0,
+            c_plate: 1e-9,
+            ..StageValues::ECC83_PREAMP
+        },
+        v3: Some(StageValues {
+            cin: 1e-9,
+            ck: 1e-6,
+            r_leak: 470e3,
+            c_plate: 1e-9,
+            ..StageValues::ECC83_PREAMP
+        }),
+        v4: Some(StageValues {
+            cin: 2.2e-9,
+            ck: 0.0,
+            r_leak: 470e3,
+            c_plate: 2.2e-9,
+            ..StageValues::ECC83_PREAMP
+        }),
+        follower: Some(FollowerValues::ECC83_FOLLOWER),
+        volume: Some(VolumeValues {
+            source: 38e3,
+            ..VolumeValues::LEAD
+        }),
+        stack: ToneStackValues::MODERN_HIGH_GAIN,
+        stack_first: false,
+        power: PowerValues::MODERN_HIGH_GAIN,
+        drive_db: -10.0,
+        level_db: -3.0,
+    };
+
     /// The stage whose plate drives the follower or the stack: the last one.
     pub fn last_stage(&self) -> StageValues {
-        self.v3.unwrap_or(self.v2)
+        self.v4.or(self.v3).unwrap_or(self.v2)
     }
 
     pub fn for_archetype(archetype: Archetype) -> Self {
@@ -230,6 +281,7 @@ impl Chain {
             Archetype::BritishChime => Self::BRITISH_CHIME,
             Archetype::BritishLead => Self::BRITISH_LEAD,
             Archetype::BoutiqueCrunch => Self::BOUTIQUE_CRUNCH,
+            Archetype::ModernHighGain => Self::MODERN_HIGH_GAIN,
         }
     }
 }
@@ -246,6 +298,7 @@ mod tests {
             for values in [chain.v1, chain.v2]
                 .into_iter()
                 .chain(chain.v3)
+                .chain(chain.v4)
                 .chain(chain.jumped.map(|j| j.v1))
             {
                 let op = TriodeStage::new(values, 192_000.0).operating_point();
