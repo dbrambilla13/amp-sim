@@ -102,11 +102,15 @@ impl ToneStackValues {
         load: 1e6,
     };
 
-    /// Reference: Trainwreck Express. Marshall values with a 250k treble pot, driven straight by
-    /// the first triode's plate (100k) instead of a cathode follower.
+    /// Reference: Trainwreck Express. Marshall caps with 250k treble and bass pots and a 50k mid,
+    /// driven straight by the first triode's plate (100k) instead of a cathode follower. The
+    /// bass and mid pots come from fits against captures of the real amp: with the Marshall's 1M
+    /// and 25k every fit turned Bass down and Mid up.
     pub const BOUTIQUE_CRUNCH: Self = Self {
         source: 38e3,
         treble: (250e3, Taper::Linear),
+        bass: (250e3, Taper::Log),
+        mid: (50e3, Taper::Log),
         ..Self::BRITISH_CRUNCH
     };
 

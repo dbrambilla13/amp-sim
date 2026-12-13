@@ -220,7 +220,7 @@ impl Chain {
         volume: None,
         stack: ToneStackValues::BOUTIQUE_CRUNCH,
         stack_first: true,
-        power: PowerValues::BRITISH_CRUNCH,
+        power: PowerValues::BOUTIQUE_CRUNCH,
         drive_db: 0.0,
         level_db: 0.0,
     };

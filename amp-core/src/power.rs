@@ -384,6 +384,17 @@ impl PowerValues {
         ..Self::AMERICAN_CLEAN
     };
 
+    /// Reference: Trainwreck Express. A pair of EL34s into a 3.4k load, with little global
+    /// feedback. Fitted against captures of the real amp, the feedback wanted 0–4 dB; 4 dB keeps
+    /// the presence control working.
+    pub const BOUTIQUE_CRUNCH: Self = Self {
+        tubes_per_side: 1.0,
+        mismatch: 0.0,
+        raa: 3_400.0,
+        feedback_db: 4.0,
+        ..Self::BRITISH_CRUNCH
+    };
+
     /// Reference: AC30. Four EL84s with a shared cathode resistor and no global feedback.
     /// The bypass capacitor is chosen for a 25 ms bias recovery, not copied.
     pub const BRITISH_CHIME: Self = Self {
