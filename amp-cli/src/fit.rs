@@ -13,7 +13,7 @@
 
 use std::fmt::Write as _;
 
-use amp_core::{Amp, Archetype, Chain, Controls, Factor};
+use amp_core::{Amp, Archetype, Chain, Controls, Factor, OverdriveControls};
 
 use crate::probe::{self, Profile};
 
@@ -34,10 +34,14 @@ pub enum Param {
     Drive,
     /// The power amp's negative feedback in dB.
     Feedback,
+    /// The loudspeaker's resonance peak above the voice coil, in ohms.
+    Resonance,
+    /// The voice coil's inductance, in mH: how fast the impedance climbs in the highs.
+    Coil,
 }
 
 impl Param {
-    pub const ALL: [Param; 9] = [
+    pub const ALL: [Param; 11] = [
         Param::Gain,
         Param::Bass,
         Param::Mid,
@@ -47,6 +51,8 @@ impl Param {
         Param::Input,
         Param::Drive,
         Param::Feedback,
+        Param::Resonance,
+        Param::Coil,
     ];
 
     pub fn name(self) -> &'static str {
@@ -60,6 +66,8 @@ impl Param {
             Param::Input => "input",
             Param::Drive => "drive",
             Param::Feedback => "feedback",
+            Param::Resonance => "resonance",
+            Param::Coil => "coil",
         }
     }
 
@@ -72,6 +80,8 @@ impl Param {
             Param::Input => (-24.0, 24.0),
             Param::Drive => (-40.0, 40.0),
             Param::Feedback => (0.0, 24.0),
+            Param::Resonance => (0.5, 60.0),
+            Param::Coil => (0.0, 2.0),
             _ => (0.0, 10.0),
         }
     }
@@ -79,6 +89,8 @@ impl Param {
     fn first_step(self) -> f64 {
         match self {
             Param::Drive | Param::Input => 3.0,
+            Param::Resonance => 6.0,
+            Param::Coil => 0.2,
             _ => 2.0,
         }
     }
@@ -109,6 +121,8 @@ impl Values {
                         Param::Input => 0.0,
                         Param::Drive => chain.drive_db,
                         Param::Feedback => chain.power.feedback_db,
+                        Param::Resonance => chain.power.speaker.rm,
+                        Param::Coil => chain.power.speaker.le * 1e3,
                         _ => 5.0,
                     };
                     (p, v)
@@ -148,11 +162,15 @@ impl Values {
         let chain = Chain::for_archetype(setup.archetype);
         let _ = write!(
             s,
-            "   [drive_db {:.2} (now {:.2}), feedback_db {:.2} (now {:.2})]",
+            "   [drive_db {:.2} (now {:.2}), feedback_db {:.2} (now {:.2}), speaker peak {:.1} ohm (now {:.1}), coil {:.2} mH (now {:.2})]",
             self.get(Param::Drive),
             chain.drive_db,
             self.get(Param::Feedback),
-            chain.power.feedback_db
+            chain.power.feedback_db,
+            self.get(Param::Resonance),
+            chain.power.speaker.rm,
+            self.get(Param::Coil),
+            chain.power.speaker.le * 1e3
         );
         s
     }
@@ -165,6 +183,8 @@ pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f
     let mut chain = Chain::for_archetype(setup.archetype);
     chain.drive_db = values.get(Param::Drive);
     chain.power.feedback_db = values.get(Param::Feedback);
+    chain.power.speaker = chain.power.speaker.with_peak(values.get(Param::Resonance));
+    chain.power.speaker.le = values.get(Param::Coil) * 1e-3;
     amp.set_tuning(setup.archetype, Some(chain));
     let knob = |p| (values.get(p) / 10.0) as f32;
     amp.set_controls(Controls {
@@ -179,6 +199,7 @@ pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f
         output_db: 0.0,
         speaker_load: setup.speaker_load,
         jumped: setup.jumped,
+        overdrive: OverdriveControls::default(),
     });
     amp.reset();
     let mut out = input.to_vec();

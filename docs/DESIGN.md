@@ -33,6 +33,8 @@ sono marchi registrati e restano solo come riferimento tecnico.
 | American Clean | Fender Twin Reverb (blackface) | 12AX7, canale Vibrato | FMV con valori Fender: medi bassi | 4× 6L6 con controreazione | quasi solo a volume alto; resta pulito a lungo |
 | British Crunch | Marshall Plexi (1959 Super Lead) | due triodi 12AX7 in cascata (canali uniti), cathode follower | FMV con valori Marshall dopo il cathode follower: medi alti | 4× EL34 con controreazione e presence | nel preamplificatore e, a master alto, nel finale |
 | British Lead | Marshall JCM800 2203 | tre triodi 12AX7 in cascata, il secondo è un cold clipper; cathode follower | come il Crunch | come il Crunch; il Master è il master volume | nel preamplificatore; il finale entra sopra Master 5 |
+| Boutique Crunch | Trainwreck Express | tre triodi 12AX7 in cascata, tone stack subito dopo il primo, nessun cathode follower | FMV con condensatori Marshall, Bass da 250k e Mid da 50k, pilotato dalla placca: Treble e Mid decidono quanto spingono gli stadi dopo | 2× EL34 su 3,4k, poca controreazione (4 dB), presence e master | nel preamplificatore; dal country rock pulito-crunch al lead |
+| Modern High Gain | Peavey 5150 (canale lead) | quattro triodi 12AX7 in cascata, il secondo è un cold clipper; condensatori piccoli tra gli stadi e sulle placche; cathode follower | FMV dopo il cathode follower, slope 47k | 4× 6L6 con controreazione e presence; il Master è il post gain | tutto nel preamplificatore |
 
 Un archetipo è una **configurazione** di moduli comuni (quali, in che ordine, con
 quali valori), non un motore a parte. Il British Lead è stato aggiunto così: una
@@ -215,13 +217,14 @@ A ±80 V la cima sale di 61 V e il fondo scende di 79 V.
 
 `amp-core/src/chain.rs`: un archetipo sceglie gli stadi, l'ordine e i valori.
 
-| | American Clean | British Crunch | British Chime | British Lead |
-| --- | --- | --- | --- | --- |
-| Primo triodo | 100k, 1,5k ∥ 25 µF | 100k, 2,7k ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 220k, 2,7k ∥ 0,68 µF |
-| Poi | tone stack, Gain | Gain | Gain | Gain (mixer prima del pot) |
-| Secondo triodo | 100k, 1,5k ∥ 25 µF | 100k, 820 Ω ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 100k, 10k senza bypass (cold clipper) |
-| Terzo triodo | — | — | — | 100k, 820 Ω senza bypass, fuga 470k |
-| Poi | — | cathode follower, tone stack | cathode follower (150k in serie), tone stack | cathode follower, tone stack |
+| | American Clean | British Crunch | British Chime | British Lead | Boutique Crunch | Modern High Gain |
+| --- | --- | --- | --- | --- | --- | --- |
+| Primo triodo | 100k, 1,5k ∥ 25 µF | 100k, 2,7k ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 220k, 2,7k ∥ 0,68 µF | 100k, 1,5k ∥ 0,68 µF | 100k, 1,5k ∥ 0,68 µF, 470 pF sulla placca |
+| Poi | tone stack, Gain | Gain | Gain | Gain (mixer prima del pot) | tone stack (dalla placca), Gain | Gain (mixer prima del pot) |
+| Secondo triodo | 100k, 1,5k ∥ 25 µF | 100k, 820 Ω ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 100k, 10k senza bypass (cold clipper) | 100k, 1,5k ∥ 0,68 µF | 100k, 10k senza bypass (cold clipper), 1 nF sulla placca |
+| Terzo triodo | — | — | — | 100k, 820 Ω senza bypass, fuga 470k | 100k, 820 Ω senza bypass, fuga 470k | 1 nF d'ingresso, 1,5k ∥ 1 µF, fuga 470k, 1 nF sulla placca |
+| Quarto triodo | — | — | — | — | — | 2,2 nF d'ingresso, 1,5k senza bypass, fuga 470k, 2,2 nF sulla placca |
+| Poi | — | cathode follower, tone stack | cathode follower (150k in serie), tone stack | cathode follower, tone stack | — | cathode follower, tone stack |
 
 Il primo stadio prende la chitarra senza condensatore di accoppiamento.
 
@@ -269,6 +272,8 @@ Il primo stadio prende la chitarra senza condensatore di accoppiamento.
   la parte bassa dell'onda: è il cold clipper che dà al 2203 la sua compressione. Dove gli
   schemi differiscono (fuga del terzo stadio) ci sono valori tipici. Il terzo stadio c'è solo
   in questa catena (`Chain::v3`).
+- **Boutique Crunch**: ispirato al Trainwreck Express, l'ampli da country rock e classic rock. Il tone stack con valori Marshall (pot dei Treble da 250k) sta subito dopo il primo triodo e lo pilota la placca da 100k, come su un Fender: la sua perdita viene prima del guadagno, quindi Treble e Mid fanno anche da Gain per i due stadi dopo. Niente cathode follower. Il finale ha due EL34 su 3,4k e solo 4 dB di controreazione. Tarato su tre catture NAM di un TW Express vero (TONE3000, fuori dal repo), a Gain 6,2, 7,5 e 10: con il finale del Crunch (quattro EL34, 8 dB) e i pot del Marshall (Bass 1M, Mid 25k) ogni fit abbassava la controreazione e il Bass e alzava il Mid. Con Bass da 250k, Mid da 50k e il nuovo finale, alle manopole della cattura a Gain 6,2 la distanza scende da 14,2 a 11.
+- **Modern High Gain**: ispirato al canale lead del 5150. Quattro stadi in cascata, il secondo è un cold clipper come sul 2203. Quello che lo distingue è il filtraggio: condensatori d'accoppiamento piccoli (1 e 2,2 nF verso 470k) tagliano i bassi prima che arrivino agli stadi che saturano, e un condensatore in parallelo al resistore di placca (`StageValues::c_plate`) su quasi ogni stadio taglia gli acuti. La risposta a piccolo segnale della cattura NAM di un 5150 II (canale lead, Gain 5) è una campana stretta intorno a 1,6 kHz: −16 dB a 160 Hz, −35 dB a 12,5 kHz. Il primo abbozzo senza quei condensatori aveva 23 dB di acuti in più; con questi valori la distanza dal riferimento scende da 40 a 15. Il finale ha quattro 6L6 con controreazione e presence; il Master fa da post gain. Tarato su tre catture del canale lead (Gain 3, 5 e 10): tutte volevano il finale spinto 13–19 dB in meno (`drive_db` da −10 a −25, con `level_db` +22 per lo stesso volume del Crunch a ore 12) e il preamplificatore più saturo, con la Presence al massimo. Con quei valori la distanza a Gain 5 scende a 13. Resta più dinamico del vero (fattore di cresta) e il livello a cui sono state fatte le catture non è noto: il resto è in DBR-201.
 - **Chime**: i valori sono tipici, non la copia di uno schema. Manca ancora il
   condensatore "bright" sul volume.
 
@@ -529,19 +534,32 @@ all'ascolto con le DI dell'utente resta da fare (passo 8).
 parametro Input a +12 dB: con le pennate forti a −12 dBFS nella scheda audio,
 all'ampli arriva circa 1 V.
 
+## Pedale overdrive
+
+Davanti all'ampli c'è un overdrive verde ispirato al TS808 (`amp-core/src/overdrive.rs`), spento di default. Gira al tasso interno (sovracampionato), prima del primo triodo.
+
+- Ingresso: passa alto a 20 Hz (il condensatore d'ingresso del pedale).
+- Stadio di clipping: l'operazionale non invertente con 4,7 kΩ e 56 nF verso massa (passa alto a circa 600 Hz: per questo il TS taglia i bassi e spinge i medi) e, in controreazione, 51 kΩ più il potenziometro Drive da 1 MΩ in parallelo a 51 pF e ai due diodi al silicio in antiparallelo. La tensione sulla controreazione si risolve con Newton a ogni campione (trapezi per i condensatori); l'uscita è l'ingresso più quella tensione, limitata dall'alimentazione a ±4,5 V. I diodi sono simmetrici: armoniche dispari.
+- Tone: un passa basso il cui angolo il Tone sposta da 850 Hz (0) a 2,5 kHz (10), con una curva al quadrato (quasi tutto il cambiamento nella seconda metà), poi un passa basso fisso a 18,5 kHz.
+- Level: quasi lineare, fino a +1,2 dB.
+
+Il Drive segue una curva audio, il Tone la curva al quadrato descritta sopra e il Level una lineare; scorrono senza scatti, e con il pedale spento il segnale è identico a prima (test `overdrive_off_leaves_the_amp_untouched`). Nel plugin: interruttore Overdrive e manopole Drive, Tone e Level.
+
+Taratura: lo schema del TS808 dà la struttura; condensatore verso massa, potenziometro Drive, Tone e Level sono stati tarati su nove catture NAM di un TS9 vero a diverse posizioni delle manopole (TONE3000, fuori dal repo), con un segnale di prova a più livelli e frequenze. La distanza media (risposta, guadagno, armoniche) è scesa da 13,6 con i valori dello schema a 5,3. Il vecchio Tone (una quota di alti miscelata) non riusciva a scurire abbastanza: il pedale vero taglia molto sopra 1–2 kHz anche con il Tone a metà. Le prove a orecchio si fanno con `amp-cli render --od --od-drive --od-tone --od-level`.
+
 ## Impostazioni per stile
 
 Ogni stile ha le sue manopole (Gain, Bass, Mid, Treble, Presence, Master) e il suo Output:
 cambiando stile tornano le sue. Input, canale d'ingresso, Speaker load e cassa restano
 comuni, perché dipendono dalla chitarra, dalla scheda audio e dalla cassa, non dall'ampli.
 Nel plugin c'è un gruppo di parametri per stile: American Clean tiene gli id di prima
-(`gain`, `output`…), British Crunch, British Chime e British Lead li hanno con il prefisso
-`crunch_`, `chime_` e `lead_`.
+(`gain`, `output`…), British Crunch, British Chime, British Lead, Boutique Crunch e Modern High Gain li hanno
+con il prefisso `crunch_`, `chime_`, `lead_`, `boutique_` e `modern_`.
 Un progetto salvato prima ritrova le sue manopole sull'American Clean.
 
 Output parte da 0 dB, tranne il British Crunch che parte da −12 dB: a ore 12 è il più
-forte, e −12 dB è il valore scelto ascoltando. Il British Lead, tarato allo stesso volume del
-Crunch, parte anche lui da −12 dB.
+forte, e −12 dB è il valore scelto ascoltando. British Lead, Boutique Crunch e Modern High Gain, tarati allo stesso volume del
+Crunch, partono anche loro da −12 dB.
 
 ## Livelli automatici
 

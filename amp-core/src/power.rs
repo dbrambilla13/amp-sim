@@ -147,6 +147,18 @@ impl Speaker {
         }
     }
 
+    /// The same resonance (frequency and Q) with a different peak above the coil, in ohms.
+    pub fn with_peak(self, rm: f64) -> Speaker {
+        let w0 = 1.0 / (self.lm * self.cm).sqrt();
+        let q = self.rm * (self.cm / self.lm).sqrt();
+        Speaker {
+            rm,
+            lm: rm / (q * w0),
+            cm: q / (rm * w0),
+            ..self
+        }
+    }
+
     /// Impedance magnitude at `hz`, in ohms.
     #[cfg(test)]
     fn impedance(&self, hz: f64) -> f64 {
@@ -358,6 +370,29 @@ impl PowerValues {
             saturation: 320.0 / (TAU * 30.0),
         },
         speaker: Speaker::OPEN_BACK,
+    };
+
+    /// Reference: Peavey 5150. Four 6L6GCs in fixed bias with feedback and presence, a solid-state
+    /// rectifier and a stiff supply, into a closed 4x12. Typical values.
+    pub const MODERN_HIGH_GAIN: Self = Self {
+        b_plus: 480.0,
+        screen: 470.0,
+        inverter: InverterValues::AB763,
+        coupling_c: 22e-9,
+        feedback_db: 10.0,
+        speaker: Speaker::CLOSED_4X12,
+        ..Self::AMERICAN_CLEAN
+    };
+
+    /// Reference: Trainwreck Express. A pair of EL34s into a 3.4k load, with little global
+    /// feedback. Fitted against captures of the real amp, the feedback wanted 0–4 dB; 4 dB keeps
+    /// the presence control working.
+    pub const BOUTIQUE_CRUNCH: Self = Self {
+        tubes_per_side: 1.0,
+        mismatch: 0.0,
+        raa: 3_400.0,
+        feedback_db: 4.0,
+        ..Self::BRITISH_CRUNCH
     };
 
     /// Reference: AC30. Four EL84s with a shared cathode resistor and no global feedback.

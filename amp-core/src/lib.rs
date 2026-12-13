@@ -14,6 +14,7 @@ mod controls;
 mod follower;
 mod inverter;
 mod levels;
+mod overdrive;
 mod oversample;
 mod pentode;
 mod power;
@@ -33,6 +34,7 @@ pub use levels::{
     CALIBRATION_SECONDS, CALIBRATION_TARGET_VOLTS, Calibration, INPUT_DB_RANGE, InputCalibrator,
     calibration_for_peak,
 };
+pub use overdrive::{Overdrive, OverdriveControls, OverdriveValues};
 pub use oversample::{Factor, Oversampler};
 pub use pentode::{Ayumi, Koren, Pentode};
 pub use power::{Bias, PowerAmp, PowerValues, Presence, Transformer};

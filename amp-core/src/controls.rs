@@ -1,4 +1,4 @@
-use crate::Archetype;
+use crate::{Archetype, OverdriveControls};
 
 /// The controls every archetype shares.
 ///
@@ -26,6 +26,8 @@ pub struct Controls {
     /// Feed the guitar to both channels, as on a 1959 with its inputs jumped. Only archetypes
     /// with a second channel ([`crate::Chain::jumped`]) hear it.
     pub jumped: bool,
+    /// The overdrive pedal in front of the amp.
+    pub overdrive: OverdriveControls,
 }
 
 impl Default for Controls {
@@ -42,6 +44,7 @@ impl Default for Controls {
             output_db: 0.0,
             speaker_load: true,
             jumped: false,
+            overdrive: OverdriveControls::default(),
         }
     }
 }
@@ -61,6 +64,12 @@ impl Controls {
                 0.0
             } else {
                 self.input_db.clamp(-24.0, 36.0)
+            },
+            overdrive: OverdriveControls {
+                drive: knob(self.overdrive.drive),
+                tone: knob(self.overdrive.tone),
+                level: knob(self.overdrive.level),
+                ..self.overdrive
             },
             output_db: if self.output_db.is_nan() {
                 0.0

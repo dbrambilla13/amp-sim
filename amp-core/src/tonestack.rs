@@ -102,11 +102,33 @@ impl ToneStackValues {
         load: 1e6,
     };
 
+    /// Reference: Trainwreck Express. Marshall caps with 250k treble and bass pots and a 50k mid,
+    /// driven straight by the first triode's plate (100k) instead of a cathode follower. The
+    /// bass and mid pots come from fits against captures of the real amp: with the Marshall's 1M
+    /// and 25k every fit turned Bass down and Mid up.
+    pub const BOUTIQUE_CRUNCH: Self = Self {
+        source: 38e3,
+        treble: (250e3, Taper::Linear),
+        bass: (250e3, Taper::Log),
+        mid: (50e3, Taper::Log),
+        ..Self::BRITISH_CRUNCH
+    };
+
+    /// Reference: Peavey 5150, after the cathode follower: Marshall-like values with a 47k slope
+    /// and a 250k treble pot. Typical values.
+    pub const MODERN_HIGH_GAIN: Self = Self {
+        slope: 47e3,
+        treble: (250e3, Taper::Linear),
+        ..Self::BRITISH_CRUNCH
+    };
+
     pub fn for_archetype(archetype: Archetype) -> Self {
         match archetype {
             Archetype::AmericanClean => Self::AMERICAN_CLEAN,
             Archetype::BritishCrunch | Archetype::BritishLead => Self::BRITISH_CRUNCH,
             Archetype::BritishChime => Self::BRITISH_CHIME,
+            Archetype::BoutiqueCrunch => Self::BOUTIQUE_CRUNCH,
+            Archetype::ModernHighGain => Self::MODERN_HIGH_GAIN,
         }
     }
 
@@ -371,8 +393,11 @@ mod tests {
                 let out: Vec<f64> = (0..n)
                     .map(|i| stack.process((w * i as f64).sin()))
                     .collect();
+                // Amplitude from the RMS: the largest sample misses the crest by up to
+                // 0.075 dB at 8 kHz (24 samples a cycle), depending on the phase.
                 let tail = &out[n / 2..];
-                let peak = tail.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+                let peak =
+                    (2.0 * tail.iter().map(|v| v * v).sum::<f64>() / tail.len() as f64).sqrt();
                 let want = values.analog_response(0.7, 0.3, 0.6, hz).0;
                 let err = 20.0 * (peak / want).log10();
                 assert!(err.abs() < 0.05, "{archetype:?} {hz} Hz: {err} dB");

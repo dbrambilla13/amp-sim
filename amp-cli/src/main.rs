@@ -14,7 +14,7 @@ mod synth;
 
 use std::path::{Path, PathBuf};
 
-use amp_core::{Amp, Archetype, Controls, Factor};
+use amp_core::{Amp, Archetype, Controls, Factor, OverdriveControls};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -66,7 +66,7 @@ struct FitArgs {
     #[arg(long)]
     probe_reference: Option<PathBuf>,
     /// Parameters to move, comma-separated: gain, bass, mid, treble, presence, master, input,
-    /// drive, feedback.
+    /// drive, feedback, resonance, coil.
     #[arg(long, default_value = "gain,bass,mid,treble,presence,master,input")]
     free: String,
     /// Starting values, e.g. `--start gain=8 --start input=-1.6`. Others start at noon (knobs),
@@ -138,6 +138,18 @@ struct Args {
     /// Jump the inputs: the guitar feeds both channels (British Crunch).
     #[arg(long)]
     jumped: bool,
+    /// Switch on the green overdrive in front of the amp.
+    #[arg(long)]
+    od: bool,
+    /// Overdrive drive, 0 to 10.
+    #[arg(long, default_value_t = 5.0)]
+    od_drive: f32,
+    /// Overdrive tone, 0 to 10.
+    #[arg(long, default_value_t = 5.0)]
+    od_tone: f32,
+    /// Overdrive level, 0 to 10.
+    #[arg(long, default_value_t = 5.0)]
+    od_level: f32,
     /// Oversampling of the nonlinear stages: 1, 2, 4 or 8.
     #[arg(long, default_value_t = 4, value_parser = parse_factor)]
     oversampling: usize,
@@ -182,6 +194,10 @@ enum Style {
     Crunch,
     /// British Lead (reference: JCM800 2203).
     Lead,
+    /// Boutique Crunch (reference: Trainwreck Express).
+    Boutique,
+    /// Modern High Gain (reference: 5150, lead channel).
+    Modern,
 }
 
 impl Style {
@@ -192,6 +208,8 @@ impl Style {
             Style::Clean => "clean",
             Style::Crunch => "crunch",
             Style::Lead => "lead",
+            Style::Boutique => "crunch",
+            Style::Modern => "lead",
         };
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../irs")
@@ -206,6 +224,8 @@ impl From<Style> for Archetype {
             Style::Clean => Archetype::AmericanClean,
             Style::Crunch => Archetype::BritishCrunch,
             Style::Lead => Archetype::BritishLead,
+            Style::Boutique => Archetype::BoutiqueCrunch,
+            Style::Modern => Archetype::ModernHighGain,
         }
     }
 }
@@ -351,6 +371,12 @@ fn render(args: Args) -> Result<()> {
         output_db: args.output_db,
         speaker_load: !args.no_speaker_load,
         jumped: args.jumped,
+        overdrive: OverdriveControls {
+            on: args.od,
+            drive: args.od_drive / 10.0,
+            tone: args.od_tone / 10.0,
+            level: args.od_level / 10.0,
+        },
     });
     amp.reset();
 

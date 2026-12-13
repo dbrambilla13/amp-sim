@@ -39,6 +39,12 @@ enum Style {
     #[id = "lead"]
     #[name = "British Lead"]
     Lead,
+    #[id = "boutique"]
+    #[name = "Boutique Crunch"]
+    Boutique,
+    #[id = "modern"]
+    #[name = "Modern High Gain"]
+    Modern,
 }
 
 /// Which of a stereo input's two channels carries the guitar. The amp is mono: the other one is
@@ -60,6 +66,8 @@ impl From<Style> for Archetype {
             Style::Clean => Archetype::AmericanClean,
             Style::Crunch => Archetype::BritishCrunch,
             Style::Lead => Archetype::BritishLead,
+            Style::Boutique => Archetype::BoutiqueCrunch,
+            Style::Modern => Archetype::ModernHighGain,
         }
     }
 }
@@ -112,7 +120,7 @@ impl AmpKnobs {
 /// noon.
 fn default_output_db(style: Style) -> f32 {
     match style {
-        Style::Crunch | Style::Lead => -12.0,
+        Style::Crunch | Style::Lead | Style::Boutique | Style::Modern => -12.0,
         Style::Chime | Style::Clean => 0.0,
     }
 }
@@ -134,6 +142,10 @@ struct AmpParams {
     chime: AmpKnobs,
     #[nested(id_prefix = "lead", group = "British Lead")]
     lead: AmpKnobs,
+    #[nested(id_prefix = "boutique", group = "Boutique Crunch")]
+    boutique: AmpKnobs,
+    #[nested(id_prefix = "modern", group = "Modern High Gain")]
+    modern: AmpKnobs,
     #[id = "inch"]
     input_channel: EnumParam<InputChannel>,
     #[id = "input"]
@@ -142,6 +154,14 @@ struct AmpParams {
     speaker_load: BoolParam,
     #[id = "jumped"]
     jumped: BoolParam,
+    #[id = "od_on"]
+    od_on: BoolParam,
+    #[id = "od_drive"]
+    od_drive: FloatParam,
+    #[id = "od_tone"]
+    od_tone: FloatParam,
+    #[id = "od_level"]
+    od_level: FloatParam,
     #[id = "cab"]
     cab: BoolParam,
     /// The cabinet IR's file name in [`cab::ir_dir`], saved with the project.
@@ -174,6 +194,8 @@ impl Default for AmpParams {
             crunch: AmpKnobs::new(default_output_db(Style::Crunch)),
             chime: AmpKnobs::new(default_output_db(Style::Chime)),
             lead: AmpKnobs::new(default_output_db(Style::Lead)),
+            boutique: AmpKnobs::new(default_output_db(Style::Boutique)),
+            modern: AmpKnobs::new(default_output_db(Style::Modern)),
             input_channel: EnumParam::new("Input channel", InputChannel::One),
             // An interface's instrument input reaches 0 dBFS at about 3-5 V: with the strongest
             // strums peaking near -12 dBFS, +12 dB puts about 1 V into the amp, like a guitar.
@@ -190,6 +212,10 @@ impl Default for AmpParams {
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
             speaker_load: BoolParam::new("Speaker load", true),
             jumped: BoolParam::new("Jumped inputs", false),
+            od_on: BoolParam::new("Overdrive", false),
+            od_drive: knob("Overdrive drive"),
+            od_tone: knob("Overdrive tone"),
+            od_level: knob("Overdrive level"),
             cab: BoolParam::new("Cab", true),
             cab_ir: Arc::new(RwLock::new(String::new())),
         }
@@ -211,6 +237,8 @@ impl AmpParams {
             Style::Clean => &self.clean,
             Style::Crunch => &self.crunch,
             Style::Lead => &self.lead,
+            Style::Boutique => &self.boutique,
+            Style::Modern => &self.modern,
         }
     }
 
@@ -229,6 +257,12 @@ impl AmpParams {
             output_db: k.output_db.value(),
             speaker_load: self.speaker_load.value(),
             jumped: self.jumped.value(),
+            overdrive: amp_core::OverdriveControls {
+                on: self.od_on.value(),
+                drive: self.od_drive.value() / 10.0,
+                tone: self.od_tone.value() / 10.0,
+                level: self.od_level.value() / 10.0,
+            },
         }
     }
 }

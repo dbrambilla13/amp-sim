@@ -128,6 +128,27 @@ impl Default for Knobs {
     }
 }
 
+/// The overdrive pedal in front of the amp. Knobs 0–10.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pedal {
+    pub on: bool,
+    pub drive: f32,
+    pub tone: f32,
+    pub level: f32,
+}
+
+impl Default for Pedal {
+    fn default() -> Self {
+        Self {
+            on: false,
+            drive: 5.0,
+            tone: 5.0,
+            level: 5.0,
+        }
+    }
+}
+
 /// The amp: the style, the guitar's Input, each style's own knobs, the load and the cabinet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -146,6 +167,9 @@ pub struct Amp {
     /// The Crunch's inputs jumped.
     #[serde(default)]
     pub jumped: bool,
+    /// The overdrive pedal.
+    #[serde(default)]
+    pub pedal: Pedal,
     pub cab: bool,
     /// The IR's file name in `amp_ir::ir_dir()`; empty for none.
     pub cab_ir: String,
@@ -162,6 +186,7 @@ impl Default for Amp {
             chime: Knobs::chime(),
             speaker_load: true,
             jumped: false,
+            pedal: Pedal::default(),
             cab: true,
             cab_ir: String::new(),
         }
@@ -202,6 +227,12 @@ impl Amp {
             output_db: k.output_db,
             speaker_load: self.speaker_load,
             jumped: self.jumped,
+            overdrive: amp_core::OverdriveControls {
+                on: self.pedal.on,
+                drive: self.pedal.drive / 10.0,
+                tone: self.pedal.tone / 10.0,
+                level: self.pedal.level / 10.0,
+            },
         }
     }
 

@@ -105,6 +105,8 @@ nomi che dicono stile e cassa:
 | American Clean | `Clean - Fender Twin Reverb.wav` | Fender Twin Reverb 2x12 (DYNAX) |
 | British Crunch | `Crunch - Marshall 1960AHW.wav` | Marshall 1960AHW 4x12, Greenback (DYNAX) |
 | British Lead | `Lead - 4x12 V30.wav` | 4x12 britannico con Vintage 30 (SMG) |
+| Boutique Crunch | `Crunch - Marshall 1960AHW.wav` | la stessa del Crunch, finché non ne scegliamo una sua |
+| Modern High Gain | `Lead - 4x12 V30.wav` | la stessa del Lead (4x12 con Vintage 30) |
 
 Si spengono in pochi millisecondi e lasciano passare l'attacco delle note. Gli IR Allure
 scaricati dalle versioni precedenti restano nella cartella: si possono cancellare.
@@ -122,7 +124,7 @@ plugin (con **Cabinet** spento): **Add › File**, solo **Wet**, **ZL** attivo.
    Se l'ampli satura poco alza Input; se rompe troppo presto, abbassalo.
 
 Ogni stile ricorda le sue manopole e il suo Output: passando da uno stile all'altro
-ritrovi le regolazioni di ciascuno. Output parte da 0 dB, British Crunch e British Lead da −12 dB.
+ritrovi le regolazioni di ciascuno. Output parte da 0 dB, British Crunch, British Lead, Boutique Crunch e Modern High Gain da −12 dB.
 
 ## Live
 
