@@ -2,22 +2,22 @@
 //! values).
 //!
 //! ```text
-//!            ┌──── Rdrive (51k + 500k log) ∥ 51 pF ∥ 1N914 × 2 ────┐
+//!            ┌──── Rdrive (51k + 1M log) ∥ 51 pF ∥ 1N914 × 2 ──────┐
 //!            │                                                    │
 //!  in ── HP ─┴─ (+) op-amp ───────────────────────────────────────┴── out ── tone ── level
-//!                (−) ── 4.7k ── 47 nF ── bias
+//!                (−) ── 4.7k ── 56 nF ── bias
 //! ```
 //!
 //! The op-amp holds its inverting input at the input voltage, so the current through the
-//! 4.7k + 47 nF leg is set by the input alone. That current flows through the feedback
-//! network, and the voltage across it is added to the input. The 47 nF makes the drive fall
-//! below about 720 Hz, which is the pedal's mid hump and why it tightens the bass of the amp
+//! 4.7k + 56 nF leg is set by the input alone. That current flows through the feedback
+//! network, and the voltage across it is added to the input. The 56 nF makes the drive fall
+//! below about 600 Hz, which is the pedal's mid hump and why it tightens the bass of the amp
 //! behind it. The diodes limit the added voltage to about ±0.6 V. The input passes clean on top,
 //! so the pedal adds clipped mids to a clean copy of the guitar. That is the soft character.
 //!
-//! The tone stage is approximated: a fixed 723 Hz pole (1k, 220 nF) mixed with the full
-//! band as the Tone knob turns, then a gentle top pole. The op-amp swings at most ±4.5 V on
-//! its 9 V supply.
+//! The tone stage is approximated by what NAM captures of the real pedal show: a low-pass whose
+//! corner the Tone knob moves, from dark to open, then a fixed top pole. The Level pot is close
+//! to linear. The op-amp swings at most ±4.5 V on its 9 V supply.
 
 use std::f64::consts::TAU;
 
@@ -41,9 +41,13 @@ pub struct OverdriveValues {
     pub diode_n: f64,
     /// Half the op-amp's swing.
     pub rail: f64,
-    /// The fixed tone pole and the range the Tone knob opens up to.
+    /// The tone low-pass corner with Tone at 0 and at 10, and how the knob moves between them
+    /// (the exponent of a power curve: above 1, most of the change is near the top).
     pub tone_low: f64,
     pub tone_high: f64,
+    pub tone_taper: f64,
+    /// A fixed low-pass after the tone control.
+    pub top_hz: f64,
     /// Coupling high-pass at the input.
     pub input_hp: f64,
     /// Output level at full Level, as a gain.
@@ -51,19 +55,24 @@ pub struct OverdriveValues {
 }
 
 impl OverdriveValues {
+    /// The schematic's topology. The ground capacitor, the drive pot and the tone and level
+    /// values are fitted to nine NAM captures of a real TS9 across its knobs (the schematic has
+    /// 47 nF and 500k).
     pub const TS808: Self = Self {
         r_ground: 4.7e3,
-        c_ground: 47e-9,
+        c_ground: 56e-9,
         r_drive: 51e3,
-        pot_drive: 500e3,
+        pot_drive: 1e6,
         c_feedback: 51e-12,
         diode_is: 2.52e-9,
         diode_n: 1.752,
         rail: 4.5,
-        tone_low: 723.0,
-        tone_high: 8_000.0,
+        tone_low: 850.0,
+        tone_high: 2_500.0,
+        tone_taper: 2.0,
+        top_hz: 18_500.0,
         input_hp: 20.0,
-        level_max: 2.0,
+        level_max: 1.15,
     };
 }
 
@@ -119,7 +128,7 @@ pub struct Overdrive {
     input_hp: OnePole,
     tone_lp: OnePole,
     top_lp: OnePole,
-    tone_mix: f64,
+    sample_rate: f64,
     level: f64,
 }
 
@@ -136,7 +145,7 @@ impl Overdrive {
             input_hp: OnePole::default(),
             tone_lp: OnePole::default(),
             top_lp: OnePole::default(),
-            tone_mix: 0.5,
+            sample_rate,
             level: 1.0,
         };
         s.set_sample_rate(sample_rate);
@@ -145,9 +154,10 @@ impl Overdrive {
 
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.t = 1.0 / sample_rate;
+        self.sample_rate = sample_rate;
         self.input_hp.set(self.v.input_hp, sample_rate);
         self.tone_lp.set(self.v.tone_low, sample_rate);
-        self.top_lp.set(self.v.tone_high, sample_rate);
+        self.top_lp.set(self.v.top_hz, sample_rate);
         self.reset();
     }
 
@@ -166,8 +176,10 @@ impl Overdrive {
         // Audio-taper pots: about 10% at noon.
         let audio = |k: f64| (100f64.powf(k.clamp(0.0, 1.0)) - 1.0) / 99.0;
         self.r_feedback = self.v.r_drive + self.v.pot_drive * audio(drive);
-        self.tone_mix = tone.clamp(0.0, 1.0);
-        self.level = self.v.level_max * audio(level);
+        let tone = tone.clamp(0.0, 1.0).powf(self.v.tone_taper);
+        let corner = self.v.tone_low * (self.v.tone_high / self.v.tone_low).powf(tone);
+        self.tone_lp.set(corner, self.sample_rate);
+        self.level = self.v.level_max * level.clamp(0.0, 1.0);
     }
 
     /// Process one sample, in volts.
@@ -204,9 +216,7 @@ impl Overdrive {
 
         let clipped = (x + vf).clamp(-v.rail, v.rail);
 
-        // Tone: from the fixed 723 Hz pole alone (Tone at 0) to the full band (at 10).
-        let low = self.tone_lp.process(clipped);
-        let toned = low + self.tone_mix * (clipped - low);
+        let toned = self.tone_lp.process(clipped);
         self.top_lp.process(toned) * self.level
     }
 }
@@ -242,16 +252,27 @@ mod tests {
 
     #[test]
     fn quiet_input_passes_with_the_drive_gain_in_the_mids() {
-        // Small signal: gain 1 + Rf / 4.7k above 720 Hz, about 1 in the deep bass.
-        let mids = run(0.0, 1.0, 2_000.0, 1e-3);
-        let gain = harmonic(&mids, 2_000.0, 1.0) / 1e-3 / 2.0;
-        let want = 1.0 + 51e3 / 4.7e3;
+        // Small signal: gain |1 + Rf / (4.7k + 56 nF)|, then the tone and top low-passes and
+        // the level. About 1 in the deep bass.
+        let v = OverdriveValues::TS808;
+        let hz = 2_000.0;
+        let mids = run(0.0, 1.0, hz, 1e-3);
+        let gain = harmonic(&mids, hz, 1.0) / 1e-3 / v.level_max;
+        let xc = 1.0 / (TAU * hz * v.c_ground);
+        let leg = v.r_ground.hypot(xc);
+        // Rf / leg carries the leg's phase: add it to 1 as a vector.
+        let (re, im) = (
+            1.0 + v.r_drive * v.r_ground / (leg * leg),
+            v.r_drive * xc / (leg * leg),
+        );
+        let pole = |fc: f64| 1.0 / (1.0 + (hz / fc).powi(2)).sqrt();
+        let want = re.hypot(im) * pole(v.tone_high) * pole(v.top_hz);
         assert!(
             (gain / want - 1.0).abs() < 0.15,
             "gain {gain:.2}, want {want:.2}"
         );
         let bass = run(0.0, 1.0, 60.0, 1e-3);
-        let low = harmonic(&bass, 60.0, 1.0) / 1e-3 / 2.0;
+        let low = harmonic(&bass, 60.0, 1.0) / 1e-3 / v.level_max;
         assert!(low < 0.3 * gain, "bass gain {low:.2} vs mids {gain:.2}");
     }
 
@@ -266,7 +287,8 @@ mod tests {
         assert!(h3 / h1 > 0.05, "third {:.3}", h3 / h1);
         assert!(h2 / h1 < 0.01, "second {:.4}", h2 / h1);
         // The diodes hold the added voltage near ±0.6 V, so the peak stays near input + 0.6.
-        let peak = out.iter().fold(0.0f64, |m, v| m.max(v.abs())) / 2.0;
+        let peak =
+            out.iter().fold(0.0f64, |m, v| m.max(v.abs())) / OverdriveValues::TS808.level_max;
         assert!(peak < 0.3 + 0.75, "peak {peak:.2} V");
     }
 
@@ -275,7 +297,8 @@ mod tests {
         let dark = run(0.5, 0.0, 4_000.0, 1e-3);
         let bright = run(0.5, 1.0, 4_000.0, 1e-3);
         let ratio = harmonic(&bright, 4_000.0, 1.0) / harmonic(&dark, 4_000.0, 1.0);
-        assert!(ratio > 3.0, "tone range at 4 kHz: {ratio:.2}");
+        // The corner moves from 850 Hz to 2.5 kHz: about 8 dB at 4 kHz.
+        assert!(ratio > 2.2, "tone range at 4 kHz: {ratio:.2}");
     }
 
     #[test]
@@ -283,7 +306,7 @@ mod tests {
         let out = run(1.0, 0.5, 82.0, 5.0);
         assert!(
             out.iter()
-                .all(|v| v.is_finite() && v.abs() <= 4.5 * 2.0 + 1e-9)
+                .all(|v| v.is_finite() && v.abs() <= 4.5 * OverdriveValues::TS808.level_max + 1e-9)
         );
     }
 }

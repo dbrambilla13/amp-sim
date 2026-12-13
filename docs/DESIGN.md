@@ -539,13 +539,13 @@ all'ampli arriva circa 1 V.
 Davanti all'ampli c'è un overdrive verde ispirato al TS808 (`amp-core/src/overdrive.rs`), spento di default. Gira al tasso interno (sovracampionato), prima del primo triodo.
 
 - Ingresso: passa alto a 20 Hz (il condensatore d'ingresso del pedale).
-- Stadio di clipping: l'operazionale non invertente con 4,7 kΩ e 47 nF verso massa (passa alto a circa 720 Hz: per questo il TS taglia i bassi e spinge i medi) e, in controreazione, 51 kΩ più il potenziometro Drive da 500 kΩ in parallelo a 51 pF e ai due diodi al silicio in antiparallelo. La tensione sulla controreazione si risolve con Newton a ogni campione (trapezi per i condensatori); l'uscita è l'ingresso più quella tensione, limitata dall'alimentazione a ±4,5 V. I diodi sono simmetrici: armoniche dispari.
-- Tone: passa basso a 723 Hz più una quota della parte alta scelta dal Tone, poi un passa basso fisso a 8 kHz.
-- Level: fino a +6 dB.
+- Stadio di clipping: l'operazionale non invertente con 4,7 kΩ e 56 nF verso massa (passa alto a circa 600 Hz: per questo il TS taglia i bassi e spinge i medi) e, in controreazione, 51 kΩ più il potenziometro Drive da 1 MΩ in parallelo a 51 pF e ai due diodi al silicio in antiparallelo. La tensione sulla controreazione si risolve con Newton a ogni campione (trapezi per i condensatori); l'uscita è l'ingresso più quella tensione, limitata dall'alimentazione a ±4,5 V. I diodi sono simmetrici: armoniche dispari.
+- Tone: un passa basso il cui angolo il Tone sposta da 850 Hz (0) a 2,5 kHz (10), con una curva al quadrato (quasi tutto il cambiamento nella seconda metà), poi un passa basso fisso a 18,5 kHz.
+- Level: quasi lineare, fino a +1,2 dB.
 
-Le manopole seguono una curva audio e scorrono senza scatti; con il pedale spento il segnale è identico a prima (test `overdrive_off_leaves_the_amp_untouched`). Nel plugin: interruttore Overdrive e manopole Drive, Tone e Level.
+Il Drive segue una curva audio, il Tone la curva al quadrato descritta sopra e il Level una lineare; scorrono senza scatti, e con il pedale spento il segnale è identico a prima (test `overdrive_off_leaves_the_amp_untouched`). Nel plugin: interruttore Overdrive e manopole Drive, Tone e Level.
 
-Taratura: `amp-cli render --od --od-drive --od-tone --od-level` e confronto con catture NAM del pedale vero (TS9 e TS808 su TONE3000, fuori dal repo).
+Taratura: lo schema del TS808 dà la struttura; condensatore verso massa, potenziometro Drive, Tone e Level sono stati tarati su nove catture NAM di un TS9 vero a diverse posizioni delle manopole (TONE3000, fuori dal repo), con un segnale di prova a più livelli e frequenze. La distanza media (risposta, guadagno, armoniche) è scesa da 13,6 con i valori dello schema a 5,3. Il vecchio Tone (una quota di alti miscelata) non riusciva a scurire abbastanza: il pedale vero taglia molto sopra 1–2 kHz anche con il Tone a metà. Le prove a orecchio si fanno con `amp-cli render --od --od-drive --od-tone --od-level`.
 
 ## Impostazioni per stile
 
