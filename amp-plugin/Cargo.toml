@@ -20,3 +20,5 @@ amp-core.workspace = true
 nih_plug = { workspace = true, features = ["assert_process_allocs"] }
 nih_plug_egui.workspace = true
 amp-ir.workspace = true
+amp-ui.workspace = true
+amp-ui-egui.workspace = true

@@ -124,8 +124,27 @@ version = "0.1.0"
 dependencies = [
  "amp-core",
  "amp-ir",
+ "amp-ui",
+ "amp-ui-egui",
  "nih_plug",
  "nih_plug_egui",
+]
+
+[[package]]
+name = "amp-ui"
+version = "0.1.0"
+dependencies = [
+ "amp-core",
+]
+
+[[package]]
+name = "amp-ui-egui"
+version = "0.1.0"
+dependencies = [
+ "amp-core",
+ "amp-ui",
+ "eframe",
+ "egui",
 ]
 
 [[package]]

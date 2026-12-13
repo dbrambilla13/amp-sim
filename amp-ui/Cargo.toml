@@ -1,0 +1,10 @@
+[package]
+name = "amp-ui"
+description = "The plugin's interface as data: the rack of slots, the module kinds and each module's face (controls, their original labels and positions, the drawing). No graphics library."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+amp-core.workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "amp-ui-egui"
+description = "Draws amp-ui's rack and module faces with egui: white lines on black."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+amp-core.workspace = true
+amp-ui.workspace = true
+# The same egui as nih_plug_egui and the app, so the workspace builds one copy.
+egui = { version = "0.31", default-features = false, features = ["default_fonts"] }
+
+[dev-dependencies]
+# Only for `cargo run -p amp-ui-egui --example preview`: the same eframe as the app.
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11"] }
