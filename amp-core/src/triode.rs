@@ -179,6 +179,9 @@ pub struct TriodeStage {
     dc: OperatingPoint,
     /// The supply in `v` before any sag ([`TriodeStage::set_supply_droop`]).
     b_nominal: f64,
+    /// Output impedance of whatever drives the grid (the previous plate, a pot), in series with
+    /// the grid stopper ([`TriodeStage::set_source_impedance`]).
+    r_source: f64,
 }
 
 const MAX_ITER: usize = 12;
@@ -189,6 +192,7 @@ impl TriodeStage {
         let mut s = Self {
             v: values,
             b_nominal: values.b_plus,
+            r_source: 0.0,
             t: 1.0 / sample_rate,
             gc: 0.0,
             gk: 0.0,
@@ -221,6 +225,35 @@ impl TriodeStage {
 
     pub fn operating_point(&self) -> OperatingPoint {
         self.dc
+    }
+
+    /// Set the output impedance of what drives the grid. It adds to the grid stopper: the more
+    /// resistance before the grid, the sooner grid current flattens the top of the grid swing,
+    /// so a stage driven from a plate or a pot clips on both sides of the wave. Cheap: call it
+    /// whenever a knob moves.
+    #[inline]
+    pub fn set_source_impedance(&mut self, ohms: f64) {
+        self.r_source = ohms.max(0.0);
+    }
+
+    /// Small-signal output impedance at the plate, at the quiescent point:
+    /// `ra ∥ (rp + (mu + 1) · rk)`, with `rk` only where the cathode capacitor does not bypass
+    /// it in the guitar's range (corner above 100 Hz).
+    pub fn output_impedance(&self) -> f64 {
+        let v = &self.v;
+        let (_, gm, gp) = v.tube.plate(
+            self.dc.grid - self.dc.cathode,
+            self.dc.plate - self.dc.cathode,
+        );
+        if gp <= 0.0 {
+            return v.ra;
+        }
+        let rp = 1.0 / gp;
+        let mu = gm * rp;
+        let bypassed = v.ck > 0.0 && 1.0 / (std::f64::consts::TAU * v.rk * v.ck) < 100.0;
+        let rk = if bypassed { 0.0 } else { v.rk };
+        let r_tube = rp + (mu + 1.0) * rk;
+        v.ra * r_tube / (v.ra + r_tube)
     }
 
     /// Settle at the quiescent point with no signal. Allocation-free.
@@ -292,7 +325,7 @@ impl TriodeStage {
         if v.cin == 0.0 {
             return (vin, 0.0);
         }
-        let ys = 1.0 / v.r_stopper + self.gs;
+        let ys = 1.0 / (v.r_stopper + self.r_source) + self.gs;
         let d = 1.0 / v.r_leak + ys + self.gc;
         (
             (self.gc * vin - self.hist_c + self.g * ys + self.hs) / d,
@@ -309,7 +342,7 @@ impl TriodeStage {
     #[inline]
     fn solve(&mut self, vin: f64) -> f64 {
         let v = &self.v;
-        let ys = 1.0 / v.r_stopper + self.gs;
+        let ys = 1.0 / (v.r_stopper + self.r_source) + self.gs;
         let (va, dva) = self.node_a_slope(vin);
         let vgk = self.g - self.k;
         let vpk = self.p - self.k;
@@ -464,6 +497,48 @@ mod tests {
         assert!((1.0..2.0).contains(&op.cathode), "{op:?}");
         assert!((130.0..190.0).contains(&op.plate), "{op:?}");
         assert!(op.grid.abs() < 1e-3, "{op:?}");
+    }
+
+    #[test]
+    fn output_impedance_matches_the_published_value() {
+        // Ampbooks' calculator gives 38k for a 12AX7 with 100k and a bypassed cathode.
+        let bypassed = stage().output_impedance();
+        assert!((30e3..42e3).contains(&bypassed), "{bypassed}");
+        // Unbypassed, the cathode resistor's feedback raises it towards the plate resistor.
+        let unbypassed = TriodeStage::new(
+            StageValues {
+                ck: 0.0,
+                ..StageValues::ECC83_PREAMP
+            },
+            SR,
+        )
+        .output_impedance();
+        assert!(
+            unbypassed > bypassed * 1.5 && unbypassed < 100e3,
+            "{unbypassed}"
+        );
+    }
+
+    #[test]
+    fn source_impedance_flattens_the_grid_swing() {
+        // Driven hard, a stage behind more resistance lets less of the positive swing reach the
+        // grid: grid current drops it across the source.
+        let peak_grid = |source: f64| {
+            let mut s = stage();
+            s.set_source_impedance(source);
+            let mut peak = f64::MIN;
+            for i in 0..(SR as usize / 10) {
+                s.process(20.0 * (std::f64::consts::TAU * 220.0 * i as f64 / SR).sin());
+                peak = peak.max(s.g - s.k);
+            }
+            peak
+        };
+        assert!(
+            peak_grid(200e3) < peak_grid(0.0),
+            "{} {}",
+            peak_grid(200e3),
+            peak_grid(0.0)
+        );
     }
 
     #[test]

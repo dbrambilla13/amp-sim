@@ -152,6 +152,17 @@ grid stopper, valvola, resistenza di placca, catodo con Rk e Ck.
   catodo e placca, con passo limitato. Il punto di lavoro si calcola all'avvio a
   condensatori aperti.
 
+- **Impedenza della sorgente**: in serie al grid stopper c'è l'impedenza d'uscita di
+  ciò che pilota la griglia (`set_source_impedance`). Può essere la placca precedente,
+  `ra ∥ (rp + (mu+1)·rk)` con rk solo se non bypassato (38k per 100k bypassato, come
+  il calcolatore di Ampbooks). Oppure la rete del Gain, del tone stack o del
+  potenziometro, ricalcolata quando si gira la manopola.
+  Più resistenza prima della griglia vuol dire che la corrente di griglia taglia
+  presto il lato positivo, quindi lo stadio clippa su entrambi i lati e prevalgono
+  le dispari, come nelle catture NAM (Valve Wizard, cap. 1, §1.14). Con questa
+  modifica la distanza dai NAM è scesa su tutte le 12 catture di confronto (TW 6
+  da 9,2 a 7,5, JCM800 G10 da 20,1 a 18,5).
+
 Valori di `StageValues::ECC83_PREAMP`: B+ 250 V, Ra 100k, Rk 1,5k, Ck 22 µF,
 Cin 22 nF, fuga 1M, stopper 68k. Punto di lavoro: placca 170,10 V, catodo
 1,198 V, 0,80 mA.
