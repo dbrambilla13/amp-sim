@@ -142,8 +142,8 @@ impl Chain {
         v3: None,
         v4: None,
         follower: Some(FollowerValues {
-            // 100k grid stopper plus the 220k plate's output impedance.
-            r_series: 150e3,
+            // 100k grid stopper; the 220k plate's output impedance adds at run time.
+            r_stopper: 100e3,
             ..FollowerValues::ECC83_FOLLOWER
         }),
         volume: None,

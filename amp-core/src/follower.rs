@@ -22,20 +22,21 @@ const TOL: f64 = 1e-7;
 pub struct FollowerValues {
     pub tube: Tube,
     pub b_plus: f64,
-    /// Grid stopper plus the output impedance of the plate that drives it.
-    pub r_series: f64,
+    /// Grid stopper. The driving plate's output impedance adds to it at run time
+    /// ([`CathodeFollower::set_source_impedance`]).
+    pub r_stopper: f64,
     pub rk: f64,
 }
 
 impl FollowerValues {
-    /// 270k grid stopper (plus about 60k from the driving plate) and a 100k cathode resistor, as
+    /// 270k grid stopper and a 100k cathode resistor, as
     /// after the second triode of a 1959 Super Lead. The plate takes a higher supply node than
     /// the gain stages: at 250 V the tube could not carry the cathode current and would sit in
     /// grid conduction at rest.
     pub const ECC83_FOLLOWER: Self = Self {
         tube: Tube::ECC83,
         b_plus: 330.0,
-        r_series: 330e3,
+        r_stopper: 270e3,
         rk: 100e3,
     };
 }
@@ -50,6 +51,8 @@ pub struct CathodeFollower {
     k_rest: f64,
     /// The supply in `v` before any sag ([`CathodeFollower::set_supply_droop`]).
     b_nominal: f64,
+    /// Output impedance of the driving plate, in series with the stopper.
+    r_source: f64,
 }
 
 impl CathodeFollower {
@@ -62,9 +65,16 @@ impl CathodeFollower {
             k: input_rest,
             k_rest: 0.0,
             b_nominal: values.b_plus,
+            r_source: 0.0,
         };
         f.reset();
         f
+    }
+
+    /// Set the output impedance of the plate that drives the grid, and settle again.
+    pub fn set_source_impedance(&mut self, ohms: f64) {
+        self.r_source = ohms.max(0.0);
+        self.reset();
     }
 
     /// Settle at the quiescent point. Allocation-free.
@@ -96,15 +106,16 @@ impl CathodeFollower {
     #[inline]
     fn solve(&mut self, vs: f64) -> f64 {
         let v = &self.v;
+        let r_series = v.r_stopper + self.r_source;
         let vgk = self.g - self.k;
         let (ip, dip_g, dip_p) = v.tube.plate(vgk, v.b_plus - self.k);
         let (ig, dig) = v.tube.grid(vgk);
 
         // Residuals: current into the grid node and out of the cathode node.
-        let f1 = (vs - self.g) / v.r_series - ig;
+        let f1 = (vs - self.g) / r_series - ig;
         let f2 = ip + ig - self.k / v.rk;
         // Jacobian over (g, k). d(vpk)/dk = -1.
-        let j11 = -1.0 / v.r_series - dig;
+        let j11 = -1.0 / r_series - dig;
         let j12 = dig;
         let j21 = dip_g + dig;
         let j22 = -dip_g - dip_p - dig - 1.0 / v.rk;
@@ -148,6 +159,7 @@ mod tests {
 
     fn peaks(amp: f64) -> (f64, f64) {
         let mut f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, PLATE_REST);
+        f.set_source_impedance(60e3);
         let sr = 200_000.0;
         let w = std::f64::consts::TAU * 200.0 / sr;
         (0..4_000).fold((f64::MIN, f64::MAX), |(hi, lo), i| {
@@ -159,7 +171,9 @@ mod tests {
     #[test]
     fn matches_ngspice() {
         // `ngspice -b spice/cathode_follower.cir`.
-        let f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, PLATE_REST);
+        // The circuit's 330k: the 270k stopper plus 60k from the driving plate.
+        let mut f = CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, PLATE_REST);
+        f.set_source_impedance(60e3);
         assert!(
             (f.cathode_rest() - 170.7747).abs() < 0.01,
             "{}",

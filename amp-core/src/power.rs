@@ -67,9 +67,12 @@ pub struct Supply {
     /// Choke and filter capacitor between the reservoir and the screens; `None`: the screens
     /// hang on the reservoir.
     pub choke: Option<Choke>,
-    /// Time constant, in seconds, of the dropping resistors and filter capacitors that feed the
-    /// phase inverter and the preamp from the screen node: they follow its sag that slowly.
-    /// 0: they hold their nominal supply.
+    /// Time constant, in seconds, of the dropping resistor and filter capacitor that feed the
+    /// phase inverter from the screen node: it follows the node's sag that slowly. 0: it holds
+    /// its nominal supply.
+    pub inverter_tau: f64,
+    /// Time constant of the next RC cell or two, from the phase inverter's node down to the
+    /// preamp: its supply follows the inverter's that slowly. 0: it holds its nominal supply.
     pub preamp_tau: f64,
 }
 
@@ -287,8 +290,9 @@ pub struct PowerValues {
     pub inverter: InverterValues,
     pub coupling_c: f64,
     pub bias_r: f64,
-    /// Phase inverter output impedance plus the grid stopper.
-    pub source_r: f64,
+    /// Grid stopper of each power valve. The phase inverter's plate output impedance, which
+    /// changes with the signal ([`PhaseInverter::lookup`]), adds to it.
+    pub grid_stopper: f64,
     /// Global negative feedback at idle, in dB of gain reduction.
     pub feedback_db: f64,
     pub presence: Presence,
@@ -315,7 +319,8 @@ impl PowerValues {
         inverter: InverterValues::SUPER_LEAD,
         coupling_c: 22e-9,
         bias_r: 220e3,
-        source_r: 35e3,
+        // 5.6k on each EL34 grid.
+        grid_stopper: 5.6e3,
         feedback_db: 8.0,
         presence: Presence::Feedback,
         // Solid-state rectifier, then a choke into the screens' 50 µF, then 10k-ish dropping
@@ -328,7 +333,10 @@ impl PowerValues {
                 ohms: 70.0,
                 screen_c: 50e-6,
             }),
-            preamp_tau: 0.4,
+            // About 10k into 16–32 µF per cell: the two cells add up to the 0.4 s that was
+            // here as one.
+            inverter_tau: 0.15,
+            preamp_tau: 0.25,
         },
         // A full swing saturates it below about 45 Hz. 35 H rather than the 20 H first
         // estimated: with less, the inductance alone softened the attack of low notes more
@@ -354,7 +362,8 @@ impl PowerValues {
         inverter: InverterValues::AB763,
         coupling_c: 100e-9,
         bias_r: 220e3,
-        source_r: 35e3,
+        // 1.5k on each 6L6 grid, as on the AB763.
+        grid_stopper: 1.5e3,
         feedback_db: 12.0,
         presence: Presence::Feedback,
         // Solid-state rectifier and a big reservoir: the stiffest supply.
@@ -362,6 +371,9 @@ impl PowerValues {
             source_r: 40.0,
             reservoir_c: 70e-6,
             choke: None,
+            // The preamp keeps a fixed supply: with the AB763's 10k and 20 µF cells following
+            // the sag, the clean channel lost 4–5 dB for a while after a hard note.
+            inverter_tau: 0.0,
             preamp_tau: 0.0,
         },
         // The heaviest transformer: a full swing saturates it only below about 30 Hz.
@@ -412,7 +424,8 @@ impl PowerValues {
         inverter: InverterValues::AC30,
         coupling_c: 100e-9,
         bias_r: 220e3,
-        source_r: 35e3,
+        // Typical 10k on each EL84 grid.
+        grid_stopper: 10e3,
         feedback_db: 0.0,
         presence: Presence::Cut,
         // GZ34 valve rectifier: the most sag.
@@ -420,7 +433,9 @@ impl PowerValues {
             source_r: 250.0,
             reservoir_c: 32e-6,
             choke: None,
-            preamp_tau: 0.0,
+            // Typical 10k and 16 µF per cell.
+            inverter_tau: 0.15,
+            preamp_tau: 0.15,
         },
         // Small for 30 W: a full swing saturates it below about 55 Hz.
         transformer: Transformer {
@@ -577,8 +592,10 @@ pub struct PowerAmp {
     /// Current through the choke, and what it carries at idle (the screens' current).
     choke_i: f64,
     choke_idle: f64,
-    /// The screen node's sag from nominal as the phase inverter and preamp see it: through
-    /// their own filters ([`Supply::preamp_tau`]). Zero or negative, in volts.
+    /// The screen node's sag from nominal as the phase inverter sees it, through its RC cell
+    /// ([`Supply::inverter_tau`]). Zero or negative, in volts.
+    droop_inverter: f64,
+    /// The same at the preamp, one cell further ([`Supply::preamp_tau`]).
     droop: f64,
 }
 
@@ -620,6 +637,7 @@ impl PowerAmp {
             choke_i: 0.0,
             choke_idle: 0.0,
             flux_idle: 0.0,
+            droop_inverter: 0.0,
             droop: 0.0,
         };
         amp.set_sample_rate(sample_rate);
@@ -715,6 +733,7 @@ impl PowerAmp {
         self.b_plus = self.v.b_plus;
         self.screen = self.v.screen;
         self.choke_i = self.choke_idle;
+        self.droop_inverter = 0.0;
         self.droop = 0.0;
         self.screen_v = [self.v.screen; 2];
         self.speaker.reset();
@@ -722,8 +741,14 @@ impl PowerAmp {
 
     /// Half-primary voltage for a phase inverter input held at `u`, without memory.
     fn static_output(&self, u: f64) -> f64 {
-        let (non, inv) = self.pi.process(u);
-        let g = [self.grid_supply + non, self.grid_supply + inv];
+        // Each swing reaches its grid through the plate's output impedance and the stopper,
+        // against the bias resistor.
+        let [non, inv, z_non, z_inv] = self.pi.lookup(u);
+        let divide = |z: f64| self.v.bias_r / (self.v.bias_r + z + self.v.grid_stopper);
+        let g = [
+            self.grid_supply + non * divide(z_non),
+            self.grid_supply + inv * divide(z_inv),
+        ];
         self.solve_output(g, self.cathode_idle, 0.0, (4.0 / self.v.raa, 0.0))
     }
 
@@ -794,13 +819,14 @@ impl PowerAmp {
         x
     }
 
-    /// Phase inverter (and the Cut filter) for input `u`: the swing of each side and the Cut
-    /// filter's next state. Pure.
+    /// Phase inverter (and the Cut filter) for input `u`: the swing of each side, each plate's
+    /// output impedance and the Cut filter's next state. Pure.
     #[inline]
-    fn phase_inverter(&self, u: f64, presence: f64) -> ([f64; 2], f64) {
+    fn phase_inverter(&self, u: f64, presence: f64) -> ([f64; 2], [f64; 2], f64) {
         // The phase inverter's supply follows the sag: its swing and clipping scale with it.
-        let scale = 1.0 + self.droop / self.v.inverter.b_plus;
-        let (non, inv) = self.pi.process(u / scale);
+        let scale = 1.0 + self.droop_inverter / self.v.inverter.b_plus;
+        let [non, inv, z_non, z_inv] = self.pi.lookup(u / scale);
+        let z = [z_non, z_inv];
         let (non, inv) = (non * scale, inv * scale);
         match self.v.presence {
             Presence::Cut => {
@@ -808,23 +834,24 @@ impl PowerAmp {
                 let (common, diff) = (0.5 * (non + inv), 0.5 * (non - inv));
                 let low = self.cut_low + self.band_coeff * (diff - self.cut_low);
                 let diff = low + (0.25 + 0.75 * presence) * (diff - low);
-                ([common + diff, common - diff], low)
+                ([common + diff, common - diff], z, low)
             }
-            Presence::Feedback => ([non, inv], self.cut_low),
+            Presence::Feedback => ([non, inv], z, self.cut_low),
         }
     }
 
-    /// Grids, coupling capacitors and output for the phase inverter's swings `a`, from the
-    /// current state. Pure: returns (grids, capacitor voltages, half-primary voltage).
+    /// Grids, coupling capacitors and output for the phase inverter's swings `a` and plate
+    /// output impedances `z`, from the current state. Pure: returns (grids, capacitor voltages,
+    /// half-primary voltage).
     #[inline]
-    fn forward(&self, a: [f64; 2], guess: f64) -> ([f64; 2], [f64; 2], f64) {
+    fn forward(&self, a: [f64; 2], z: [f64; 2], guess: f64) -> ([f64; 2], [f64; 2], f64) {
         let v = &self.v;
-        let r = v.source_r + self.dt / v.coupling_c;
         let k = self.cathode;
         let supply = self.grid_supply;
         let mut grid = self.grid;
         let mut cap = self.cap;
         for (side, drive) in a.into_iter().enumerate() {
+            let r = z[side] + v.grid_stopper + self.dt / v.coupling_c;
             // Unknown: the grid voltage. The capacitor integrates the current it passes. Well
             // below the cathode no grid current flows and the circuit is linear: solve it
             // directly and skip Newton.
@@ -883,8 +910,8 @@ impl PowerAmp {
 
         // Solve h = H(input(h)) with the secant method: no delay in the feedback loop.
         let eval = |h: f64| {
-            let (a, cut_low) = self.phase_inverter(input(h), presence);
-            (self.forward(a, h), cut_low)
+            let (a, z, cut_low) = self.phase_inverter(input(h), presence);
+            (self.forward(a, z, h), cut_low)
         };
         // Start from the output extrapolated from the last two samples, and take the first step
         // with the loop's slope from the last sample: two evaluations usually settle it.
@@ -958,9 +985,13 @@ impl PowerAmp {
         if v.supply.choke.is_none() {
             self.screen = self.b_plus - (v.b_plus - v.screen);
         }
+        // Down the RC cells: the inverter's node, then the preamp's.
+        let sag = (self.screen - v.screen).min(0.0);
+        if v.supply.inverter_tau > 0.0 {
+            self.droop_inverter += self.dt / v.supply.inverter_tau * (sag - self.droop_inverter);
+        }
         if v.supply.preamp_tau > 0.0 {
-            let sag = (self.screen - v.screen).min(0.0);
-            self.droop += self.dt / v.supply.preamp_tau * (sag - self.droop);
+            self.droop += self.dt / v.supply.preamp_tau * (self.droop_inverter - self.droop);
         }
         if self.speaker_on {
             self.speaker.update(half);
@@ -1224,15 +1255,23 @@ mod tests {
         sine(&mut amp, 5.0, 100.0, 1.0, 0.5);
         let loaded = amp.droop();
         assert!((-40.0..-2.0).contains(&loaded), "loaded {loaded} V");
-        // It recovers over its 0.4 s time constant, not at once.
+        // It recovers over its two cells' 0.4 s, not at once.
         sine(&mut amp, 0.0, 100.0, 0.1, 0.5);
         assert!(amp.droop() < 0.5 * loaded, "after 0.1 s {}", amp.droop());
         sine(&mut amp, 0.0, 100.0, 3.0, 0.5);
         assert!(amp.droop() > -0.1, "after 3 s {}", amp.droop());
-        // Without a choke the stage keeps a fixed preamp supply.
-        let mut clean = PowerAmp::new(PowerValues::AMERICAN_CLEAN, SR);
-        sine(&mut clean, 5.0, 100.0, 1.0, 0.5);
-        assert_eq!(clean.droop(), 0.0);
+        // With no RC cells the preamp keeps a fixed supply.
+        let fixed = PowerValues {
+            supply: Supply {
+                inverter_tau: 0.0,
+                preamp_tau: 0.0,
+                ..values.supply
+            },
+            ..values
+        };
+        let mut fixed = PowerAmp::new(fixed, SR);
+        sine(&mut fixed, 5.0, 100.0, 1.0, 0.5);
+        assert_eq!(fixed.droop(), 0.0);
     }
 
     #[test]

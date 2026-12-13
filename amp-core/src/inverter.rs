@@ -24,6 +24,10 @@
 //! follow Koren and grid currents Dempwolf, as in the preamp. The curve is solved with Newton at
 //! start-up and sampled on an `asinh` grid, dense near rest and sparse in the saturated tails;
 //! the audio thread interpolates.
+//!
+//! Each point also stores both plates' output impedance: about `ra ∥ 2 rp` while both triodes
+//! conduct, the whole plate resistor once one is cut off. The power valves' grid current flows
+//! through it, so a plate that has cut off drives a grid that clips harder.
 
 use crate::Tube;
 use crate::tonestack::solve;
@@ -90,8 +94,9 @@ type State = [f64; 4];
 #[derive(Clone)]
 pub struct PhaseInverter {
     values: InverterValues,
-    /// Plate swings from rest, (non-inverting, inverting), at each grid point.
-    table: [[f32; 2]; POINTS],
+    /// Plate swings from rest, (non-inverting, inverting), then the two plates' output
+    /// impedances in ohms, at each grid point.
+    table: [[f32; 4]; POINTS],
 }
 
 impl std::fmt::Debug for PhaseInverter {
@@ -106,7 +111,7 @@ impl PhaseInverter {
     pub fn new(values: InverterValues) -> Self {
         let rest = rest(&values);
         let t0 = tail_top(&values, rest[0]);
-        let mut table = [[0.0f32; 2]; POINTS];
+        let mut table = [[0.0f32; 4]; POINTS];
         let mid = POINTS / 2;
         // Walk out from rest in both directions, each solve starting from the last.
         for dir in [1isize, -1] {
@@ -115,10 +120,17 @@ impl PhaseInverter {
                 let i = (mid as isize + dir * k as isize) as usize;
                 let u = U0 * ((i as f64 - mid as f64) * STEP).sinh();
                 solve_point(&values, u, t0, &mut x);
-                table[i] = [(x[3] - rest[3]) as f32, (x[2] - rest[2]) as f32];
+                let [z_non, z_inv] = output_impedances(&values, u, t0, &x);
+                table[i] = [
+                    (x[3] - rest[3]) as f32,
+                    (x[2] - rest[2]) as f32,
+                    z_non as f32,
+                    z_inv as f32,
+                ];
             }
         }
-        table[mid] = [0.0; 2];
+        table[mid][0] = 0.0;
+        table[mid][1] = 0.0;
         Self { values, table }
     }
 
@@ -130,16 +142,21 @@ impl PhaseInverter {
     /// Beyond about ±100 V the ends of the table hold.
     #[inline]
     pub fn process(&self, u: f64) -> (f64, f64) {
+        let [non, inv, _, _] = self.lookup(u);
+        (non, inv)
+    }
+
+    /// The plate swings as [`PhaseInverter::process`], then the plates' output impedances in
+    /// ohms, (non-inverting, inverting).
+    #[inline]
+    pub fn lookup(&self, u: f64) -> [f64; 4] {
         // Rest is exactly on the middle point, so silence stays silent.
         let pos = (u / U0).asinh() / STEP + (POINTS / 2) as f64;
         let pos = pos.clamp(0.0, (POINTS - 1) as f64);
         let i = (pos as usize).min(POINTS - 2);
         let f = (pos - i as f64) as f32;
         let (a, b) = (self.table[i], self.table[i + 1]);
-        (
-            (a[0] + f * (b[0] - a[0])) as f64,
-            (a[1] + f * (b[1] - a[1])) as f64,
-        )
+        std::array::from_fn(|c| (a[c] + f * (b[c] - a[c])) as f64)
     }
 }
 
@@ -192,6 +209,30 @@ fn newton(v: &InverterValues, u: f64, t0: Option<f64>, x: &mut State) {
             break;
         }
     }
+}
+
+/// Output impedance of each plate at the solved point `x`: the plate's voltage change per ampere
+/// drawn from it, from the circuit's Jacobian. (non-inverting, inverting).
+fn output_impedances(v: &InverterValues, u: f64, t0: f64, x: &State) -> [f64; 2] {
+    let f = residual(v, u, Some(t0), x);
+    let mut jac = [[0.0; 4]; 4];
+    for col in 0..4 {
+        let h = 1e-6 * x[col].abs().max(1.0);
+        let mut y = *x;
+        y[col] += h;
+        let fy = residual(v, u, Some(t0), &y);
+        for row in 0..4 {
+            jac[row][col] = (fy[row] - f[row]) / h;
+        }
+    }
+    // Drawing a current i from a plate adds `ra · i` to its residual (the plate's equation is
+    // a - (B+ - ra · i_tube)); the plate moves by -J⁻¹ times that.
+    let drawn = |row: usize, ra: f64| {
+        let mut e = [0.0; 4];
+        e[row] = -ra;
+        solve(jac, e)[row].abs()
+    };
+    [drawn(3, v.ra_non), drawn(2, v.ra_inv)]
 }
 
 fn rest(v: &InverterValues) -> State {
@@ -259,6 +300,19 @@ mod tests {
                 r[3] + n
             );
         }
+    }
+
+    #[test]
+    fn output_impedance_rises_to_the_plate_resistor_at_cutoff() {
+        let v = InverterValues::SUPER_LEAD;
+        let pi = PhaseInverter::new(v);
+        let [_, _, z_non, z_inv] = pi.lookup(0.0);
+        // Both conducting: well below the plate resistors.
+        assert!(z_inv < 0.8 * v.ra_inv && z_inv > 0.2 * v.ra_inv, "{z_inv}");
+        assert!(z_non < 0.8 * v.ra_non && z_non > 0.2 * v.ra_non, "{z_non}");
+        // Driven hard negative the inverting triode cuts off: its plate is the bare resistor.
+        let [_, _, _, z_cut] = pi.lookup(-40.0);
+        assert!((z_cut / v.ra_inv - 1.0).abs() < 0.05, "{z_cut}");
     }
 
     #[test]

@@ -234,6 +234,14 @@ impl Amp {
                 .operating_point()
                 .plate;
             self.follower = CathodeFollower::new(values, plate);
+            let last = if self.has_v4 {
+                &self.v4
+            } else if self.has_v3 {
+                &self.v3
+            } else {
+                &self.v2
+            };
+            self.follower.set_source_impedance(last.output_impedance());
         }
         self.stack.set_values(chain.stack);
         let index = Archetype::ALL
