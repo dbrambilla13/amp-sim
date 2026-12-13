@@ -1,8 +1,8 @@
 //! Which stages each archetype puts in its preamp, in which order, with which values.
 
 use crate::{
-    Archetype, FollowerValues, NormalChannel, PowerValues, StageValues, ToneStackValues,
-    VolumeValues,
+    Archetype, FollowerValues, InverterValues, NormalChannel, PowerValues, StageValues, Taper,
+    ToneStackValues, VolumeValues,
 };
 
 /// An archetype's chain: first triode, Gain pot, second triode, an optional third triode, then
@@ -205,7 +205,10 @@ impl Chain {
         volume: Some(VolumeValues::LEAD),
         stack: ToneStackValues::BRITISH_LEAD,
         stack_first: false,
-        power: PowerValues::BRITISH_CRUNCH,
+        power: PowerValues {
+            inverter: InverterValues::LEAD,
+            ..PowerValues::BRITISH_CRUNCH
+        },
         // Lower than the Crunch's 4 dB: the saturated preamp already delivers its full swing,
         // so up to Master 5 the drive comes from the preamp and the bass stays tight; above it
         // the power amp joins in, as on a 2203 with the master up.
@@ -285,8 +288,11 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         }),
         follower: Some(FollowerValues::ECC83_FOLLOWER),
+        // A flatter Gain pot than an audio taper: NAM captures of a 5150 at Gain 5 matched ours
+        // only near 7 with the usual curve, while Gain 10 already matched.
         volume: Some(VolumeValues {
             source: 38e3,
+            pot: (1e6, Taper::Curve(8.0)),
             ..VolumeValues::LEAD
         }),
         stack: ToneStackValues::MODERN_HIGH_GAIN,
