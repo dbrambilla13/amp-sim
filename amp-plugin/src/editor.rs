@@ -308,16 +308,15 @@ pub fn create(
                         if let Some(note) = note {
                             ui.label(RichText::new(note).small().color(ACCENT));
                         }
+                        // Right to left: added from the window's edge inwards.
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.horizontal(|ui| {
-                                caption(ui, "GUITAR ON");
-                                choices(
-                                    ui,
-                                    setter,
-                                    &params.input_channel,
-                                    &[(InputChannel::One, "IN 1"), (InputChannel::Two, "IN 2")],
-                                );
-                            });
+                            choices(
+                                ui,
+                                setter,
+                                &params.input_channel,
+                                &[(InputChannel::Two, "IN 2"), (InputChannel::One, "IN 1")],
+                            );
+                            caption(ui, "GUITAR ON");
                         });
                     });
                 });

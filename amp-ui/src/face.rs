@@ -1,9 +1,6 @@
-//! A module's face: its drawing and its controls, in face units. A face is [`FACE_W`] by
-//! [`FACE_H`] units; a renderer scales it to the room it has. Nothing here knows how it is drawn.
-
-/// Width and height of every face, in units.
-pub const FACE_W: f32 = 232.0;
-pub const FACE_H: f32 = 384.0;
+//! A module's face: its drawing and its controls, in face units. Each face has its own size (a
+//! pedal is tall, an amp head wide); a renderer scales them all by the same factor, so modules
+//! keep their proportions to each other. Nothing here knows how it is drawn.
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point {
@@ -57,6 +54,8 @@ pub enum Ink {
     Primary,
     /// Inner detail and secondary lettering.
     Secondary,
+    /// Texture, barely there (grille cloth).
+    Faint,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +76,12 @@ pub enum Shape {
     Circle {
         center: Point,
         radius: f32,
+        ink: Ink,
+    },
+    /// Parallel diagonal lines `spacing` apart, clipped to `rect`: grille cloth.
+    Hatch {
+        rect: Rect,
+        spacing: f32,
         ink: Ink,
     },
     /// Centred on `at`.
@@ -207,6 +212,9 @@ impl Control {
 /// A module's face.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Face {
+    /// Size in face units.
+    pub width: f32,
+    pub height: f32,
     pub drawing: &'static [Shape],
     pub controls: &'static [Control],
 }

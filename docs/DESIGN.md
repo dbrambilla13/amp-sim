@@ -718,12 +718,22 @@ Un modulo tolto dal rack è spento; i suoi parametri restano. Il rack si salva
 nel progetto (`persist = "rack"`, un `u64`, 4 bit per slot); i codici dei
 moduli non si rinumerano mai.
 
+**Due viste.** Nella vista **catena** tutti i moduli sono piccoli e in sola
+lettura: qui si sistemano gli slot (sposta, togli, aggiungi). Se la catena non sta
+nella finestra scorre sull'asse x (rotella o trascinamento). Un clic su un modulo
+fa zoomare la camera su quello: nella vista **modulo** si vede solo il modulo che
+si modifica, grande, con i controlli attivi; gli altri restano nascosti. ‹ › (o le
+frecce) scorrono al modulo vicino, Chain (o Esc) torna alla catena. La mini-mappa
+nella barra in alto dice dove si è e porta agli altri moduli.
+
 **Facce.** Ogni modulo è disegnato in modo schematico, linee bianche su nero, con
 un solo colore d'accento (ambra) per le spie e per il valore che si sta
-cambiando. Il pedale ha la sagoma di un pedale, l'ampli quella di un combo
-stilizzato (maniglia, pannello, targhetta, griglia con il cono), la cassa un cono
-nel suo riquadro. Nei controlli si segue l'originale: nomi e ordine del pannello,
-niente controlli che l'originale non ha.
+cambiando. Ogni faccia ha la sua misura e tutte usano la stessa scala, così i
+moduli restano in proporzione: il pedale è alto e stretto, l'ampli è una
+**testata** larga e bassa (maniglia, tela con la targhetta che sceglie il modello,
+pannello con ingresso, manopole in fila e spia), la cassa una 4×12 con il
+caricatore dell'IR sotto. Nei controlli si segue l'originale: nomi e ordine del
+pannello, niente controlli che l'originale non ha.
 
 | Ampli | Pannello | Fermi a ore 12 |
 | --- | --- | --- |
@@ -743,14 +753,18 @@ separate dal disegno, così cambiare toolkit vuol dire scrivere un renderer e
 basta:
 
 - `amp-ui`: il rack, i tipi di modulo e le facce come dati (forme, controlli
-  con nome originale, posizione e parametro collegato, in unità della faccia,
-  232 × 384). Nessuna libreria grafica. Il trait `Host` è ciò che un renderer
+  con nome originale, posizione e parametro collegato, in unità della faccia;
+  la testata è 600 × 260, il pedale 176 × 360). Nessuna libreria grafica. Il trait `Host` è ciò che un renderer
   legge e cambia.
-- `amp-ui-egui`: disegna il rack con egui e scala tutto allo spazio che ha.
+- `amp-ui-egui`: disegna il rack con egui: le due viste sono la stessa fila di
+  moduli vista da una camera che zooma e scorre.
   `cargo run -p amp-ui-egui --example preview` lo apre in una finestra sua, con
   valori in memoria, per lavorare sull'aspetto senza un host.
 - `amp-plugin`: implementa `Host` sui parametri dell'host e aggiunge le due
   barre (Input con Auto e canale; Speaker load e Output).
+  `cargo run -p amp-plugin --features standalone --example window -- --backend dummy`
+  apre la finestra vera del plugin senza host, per guardarla (per suonare c'è
+  l'app).
 
 I plugin commerciali di simulazione sono in gran parte C++ con JUCE e grafica a
 bitmap (fotografie o render 3D, manopole a filmstrip). Se servisse quell'aspetto
@@ -900,8 +914,8 @@ quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
 10. ✅ App standalone per Mac (`amp-sim-app`, `Amp Sim.app` dalla CI), con il suo
     pannello di configurazione audio.
 11. ✅ Cassa nel plugin e nell'app: IR scelto da una cartella, convoluzione senza
-    latenza; scelta dell'ingresso della scheda (Input 1 o 2).12. ✅ Rack del plugin: 5 slot (pedale, ampli, cassa), facce schematiche con i
-    controlli dei pannelli originali; interfaccia come dati in `amp-ui`, disegno
-    in `amp-ui-egui`.
+    latenza; scelta dell'ingresso della scheda (Input 1 o 2).12. ✅ Rack del plugin: 5 slot (pedale, ampli come testata, cassa), vista catena e
+    zoom sul modulo, facce schematiche con i controlli dei pannelli originali;
+    interfaccia come dati in `amp-ui`, disegno in `amp-ui-egui`.
 13. Volume I e II del British Crunch; la stessa finestra a rack nell'app
     standalone.

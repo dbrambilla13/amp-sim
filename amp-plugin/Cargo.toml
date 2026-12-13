@@ -13,6 +13,14 @@ crate-type = ["cdylib", "lib"]
 default = []
 # nih-plug's VST3 bindings are GPLv3: a VST3 build must be distributed under GPLv3 terms.
 vst3 = ["nih_plug/vst3"]
+# The plugin's own window outside a host, to look at it (`--backend dummy` needs no audio):
+# `cargo run -p amp-plugin --features standalone --example window -- --backend dummy`.
+# For playing, the app (`amp-app`) is the standalone.
+standalone = ["nih_plug/standalone"]
+
+[[example]]
+name = "window"
+required-features = ["standalone"]
 
 [dependencies]
 amp-core.workspace = true

@@ -4,71 +4,97 @@
 use amp_core::Archetype;
 
 use crate::face::{
-    AmpControl::*, Binding, Control, ControlKind, FACE_W, Face, Ink, Rect, Shape, TextSize, pt,
+    AmpControl::*, Binding, Control, ControlKind, Face, Ink, Rect, Shape, TextSize, pt,
 };
 use crate::rack::ModuleKind;
 
-/// An amp's face is a stylised combo: a handle, the cabinet, the control panel with the knobs in
-/// two rows of three, then the grille with the name plate (which picks the model), the speaker and
-/// the power light.
-const R: f32 = 16.0;
-const COL: [f32; 3] = [52.0, 116.0, 180.0];
-const ROW: [f32; 2] = [72.0, 138.0];
+/// An amp is a head: wide and low, a handle on top, grille cloth with the name plate (which picks
+/// the model), and below it the control panel with the input, the knobs in one row and the power
+/// light.
+pub const HEAD_W: f32 = 600.0;
+pub const HEAD_H: f32 = 260.0;
+/// The knob row: first and last centre, height, knob radius.
+const ROW_X0: f32 = 112.0;
+const ROW_X1: f32 = 476.0;
+const ROW_Y: f32 = 180.0;
+const R: f32 = 20.0;
 
-const fn amp_knob(label: &'static str, i: usize, control: crate::face::AmpControl) -> Control {
-    Control::knob(label, COL[i % 3], ROW[i / 3], R, Binding::Amp(control))
+/// Centre of item `i` of `n` in the knob row.
+const fn row_x(i: usize, n: usize) -> f32 {
+    ROW_X0 + i as f32 * (ROW_X1 - ROW_X0) / (n - 1) as f32
+}
+
+const fn head_knob(
+    label: &'static str,
+    i: usize,
+    n: usize,
+    control: crate::face::AmpControl,
+) -> Control {
+    Control::knob(label, row_x(i, n), ROW_Y, R, Binding::Amp(control))
 }
 
 /// The name plate on the grille.
 const MODEL: Control = Control::widget(
     ControlKind::ModelSelect,
     "Model",
-    Rect::new(34.0, 198.0, 198.0, 242.0),
+    Rect::new(200.0, 58.0, 400.0, 106.0),
 );
 const POWER: Control = Control::widget(
     ControlKind::Led,
     "Power",
-    Rect::new(111.5, 357.5, 120.5, 366.5),
+    Rect::new(524.0, 174.0, 536.0, 186.0),
 );
 
-static AMP_DRAWING: [Shape; 7] = [
+static HEAD_DRAWING: [Shape; 9] = [
     // Handle and cabinet.
     Shape::Rect {
-        rect: Rect::new(86.0, 8.0, 146.0, 20.0),
-        radius: 6.0,
+        rect: Rect::new(230.0, 6.0, 370.0, 20.0),
+        radius: 7.0,
         ink: Ink::Primary,
     },
     Shape::Rect {
-        rect: Rect::new(14.0, 22.0, FACE_W - 14.0, 374.0),
+        rect: Rect::new(10.0, 22.0, HEAD_W - 10.0, 252.0),
         radius: 12.0,
         ink: Ink::Primary,
     },
-    // Control panel.
+    // Grille cloth.
+    Shape::Hatch {
+        rect: Rect::new(22.0, 34.0, HEAD_W - 22.0, 130.0),
+        spacing: 24.0,
+        ink: Ink::Faint,
+    },
     Shape::Rect {
-        rect: Rect::new(24.0, 36.0, FACE_W - 24.0, 182.0),
+        rect: Rect::new(22.0, 34.0, HEAD_W - 22.0, 130.0),
         radius: 3.0,
         ink: Ink::Secondary,
     },
-    // Grille and speaker.
+    // Control panel, the input jack, the power light's name.
     Shape::Rect {
-        rect: Rect::new(24.0, 190.0, FACE_W - 24.0, 350.0),
+        rect: Rect::new(22.0, 140.0, HEAD_W - 22.0, 240.0),
         radius: 3.0,
         ink: Ink::Secondary,
     },
     Shape::Circle {
-        center: pt(116.0, 302.0),
-        radius: 40.0,
+        center: pt(50.0, ROW_Y),
+        radius: 9.0,
         ink: Ink::Primary,
     },
     Shape::Circle {
-        center: pt(116.0, 302.0),
-        radius: 30.0,
+        center: pt(50.0, ROW_Y),
+        radius: 3.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(50.0, 212.0),
+        text: "INPUT",
+        size: TextSize::Small,
         ink: Ink::Secondary,
     },
-    Shape::Circle {
-        center: pt(116.0, 302.0),
-        radius: 13.0,
-        ink: Ink::Primary,
+    Shape::Text {
+        at: pt(530.0, 212.0),
+        text: "POWER",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
     },
 ];
 
@@ -76,11 +102,11 @@ static AMP_DRAWING: [Shape; 7] = [
 /// the Cut is Presence turned round.
 static CHIME: [Control; 7] = [
     MODEL,
-    amp_knob("Volume", 0, Gain),
-    amp_knob("Treble", 1, Treble),
-    amp_knob("Bass", 2, Bass),
-    amp_knob("Cut", 3, Presence).inverted(),
-    amp_knob("Master", 4, Master),
+    head_knob("Volume", 0, 5, Gain),
+    head_knob("Treble", 1, 5, Treble),
+    head_knob("Bass", 2, 5, Bass),
+    head_knob("Cut", 3, 5, Presence).inverted(),
+    head_knob("Master", 4, 5, Master),
     POWER,
 ];
 
@@ -88,10 +114,10 @@ static CHIME: [Control; 7] = [
 /// master; reverb and vibrato are not modelled.
 static CLEAN: [Control; 6] = [
     MODEL,
-    amp_knob("Volume", 0, Gain),
-    amp_knob("Treble", 1, Treble),
-    amp_knob("Middle", 2, Mid),
-    amp_knob("Bass", 3, Bass),
+    head_knob("Volume", 0, 4, Gain),
+    head_knob("Treble", 1, 4, Treble),
+    head_knob("Middle", 2, 4, Mid),
+    head_knob("Bass", 3, 4, Bass),
     POWER,
 ];
 
@@ -99,15 +125,20 @@ static CLEAN: [Control; 6] = [
 /// jumper cable feeds the normal channel too. Volume II comes later.
 static CRUNCH: [Control; 8] = [
     MODEL,
-    amp_knob("Presence", 0, Presence),
-    amp_knob("Bass", 1, Bass),
-    amp_knob("Middle", 2, Mid),
-    amp_knob("Treble", 3, Treble),
-    amp_knob("Volume I", 4, Gain),
+    head_knob("Presence", 0, 6, Presence),
+    head_knob("Bass", 1, 6, Bass),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Treble", 3, 6, Treble),
+    head_knob("Volume I", 4, 6, Gain),
     Control::widget(
         ControlKind::Toggle,
         "Jumper",
-        Rect::new(166.0, 118.0, 194.0, 158.0),
+        Rect::new(
+            row_x(5, 6) - 14.0,
+            ROW_Y - 20.0,
+            row_x(5, 6) + 14.0,
+            ROW_Y + 20.0,
+        ),
     )
     .bound(Binding::Jumped),
     POWER,
@@ -116,24 +147,24 @@ static CRUNCH: [Control; 8] = [
 /// Reference: JCM800 2203 (Presence, Bass, Middle, Treble, Master, Pre-amp).
 static LEAD: [Control; 8] = [
     MODEL,
-    amp_knob("Presence", 0, Presence),
-    amp_knob("Bass", 1, Bass),
-    amp_knob("Middle", 2, Mid),
-    amp_knob("Treble", 3, Treble),
-    amp_knob("Master", 4, Master),
-    amp_knob("Pre-amp", 5, Gain),
+    head_knob("Presence", 0, 6, Presence),
+    head_knob("Bass", 1, 6, Bass),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Treble", 3, 6, Treble),
+    head_knob("Master", 4, 6, Master),
+    head_knob("Pre-amp", 5, 6, Gain),
     POWER,
 ];
 
 /// Reference: Trainwreck Express (Volume, Treble, Middle, Bass, Presence, Master).
 static BOUTIQUE: [Control; 8] = [
     MODEL,
-    amp_knob("Volume", 0, Gain),
-    amp_knob("Treble", 1, Treble),
-    amp_knob("Middle", 2, Mid),
-    amp_knob("Bass", 3, Bass),
-    amp_knob("Presence", 4, Presence),
-    amp_knob("Master", 5, Master),
+    head_knob("Volume", 0, 6, Gain),
+    head_knob("Treble", 1, 6, Treble),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Bass", 3, 6, Bass),
+    head_knob("Presence", 4, 6, Presence),
+    head_knob("Master", 5, 6, Master),
     POWER,
 ];
 
@@ -141,12 +172,12 @@ static BOUTIQUE: [Control; 8] = [
 /// not modelled.
 static MODERN: [Control; 8] = [
     MODEL,
-    amp_knob("Pre Gain", 0, Gain),
-    amp_knob("Low", 1, Bass),
-    amp_knob("Mid", 2, Mid),
-    amp_knob("High", 3, Treble),
-    amp_knob("Post Gain", 4, Master),
-    amp_knob("Presence", 5, Presence),
+    head_knob("Pre Gain", 0, 6, Gain),
+    head_knob("Low", 1, 6, Bass),
+    head_knob("Mid", 2, 6, Mid),
+    head_knob("High", 3, 6, Treble),
+    head_knob("Post Gain", 4, 6, Master),
+    head_knob("Presence", 5, 6, Presence),
     POWER,
 ];
 
@@ -161,7 +192,9 @@ pub fn amp(archetype: Archetype) -> Face {
         Archetype::ModernHighGain => &MODERN,
     };
     Face {
-        drawing: &AMP_DRAWING,
+        width: HEAD_W,
+        height: HEAD_H,
+        drawing: &HEAD_DRAWING,
         controls,
     }
 }
@@ -179,20 +212,23 @@ pub fn amp_subtitle(archetype: Archetype) -> &'static str {
 }
 
 /// Reference: TS808 (Overdrive, Level, Tone, the check light and the switch).
+const PEDAL_W: f32 = 176.0;
+const PEDAL_H: f32 = 360.0;
+
 static PEDAL_DRAWING: [Shape; 3] = [
     Shape::Rect {
-        rect: Rect::new(38.0, 12.0, 194.0, 368.0),
+        rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
         radius: 10.0,
         ink: Ink::Primary,
     },
     Shape::Text {
-        at: pt(136.0, 38.0),
+        at: pt(102.0, 30.0),
         text: "CHECK",
         size: TextSize::Small,
         ink: Ink::Secondary,
     },
     Shape::Text {
-        at: pt(116.0, 218.0),
+        at: pt(88.0, 214.0),
         text: "OVERDRIVE",
         size: TextSize::Title,
         ink: Ink::Primary,
@@ -200,100 +236,98 @@ static PEDAL_DRAWING: [Shape; 3] = [
 ];
 
 static PEDAL: [Control; 5] = [
-    Control::widget(
-        ControlKind::Led,
-        "Check",
-        Rect::new(98.0, 33.0, 108.0, 43.0),
-    )
-    .bound(Binding::PedalOn),
-    Control::knob("Drive", 82.0, 92.0, 20.0, Binding::PedalDrive),
-    Control::knob("Level", 150.0, 92.0, 20.0, Binding::PedalLevel),
-    Control::knob("Tone", 116.0, 164.0, 15.0, Binding::PedalTone),
+    Control::widget(ControlKind::Led, "Check", Rect::new(65.0, 25.0, 75.0, 35.0))
+        .bound(Binding::PedalOn),
+    Control::knob("Drive", 54.0, 84.0, 20.0, Binding::PedalDrive),
+    Control::knob("Level", 122.0, 84.0, 20.0, Binding::PedalLevel),
+    Control::knob("Tone", 88.0, 156.0, 15.0, Binding::PedalTone),
     Control::widget(
         ControlKind::Footswitch,
         "On",
-        Rect::new(94.0, 296.0, 138.0, 340.0),
+        Rect::new(66.0, 278.0, 110.0, 322.0),
     )
     .bound(Binding::PedalOn),
 ];
 
-static CAB_DRAWING: [Shape; 7] = [
+/// A 4x12 with the IR loader under it.
+const CAB_W: f32 = 300.0;
+const CAB_H: f32 = 356.0;
+
+const fn speaker(x: f32, y: f32, radius: f32, ink: Ink) -> Shape {
+    Shape::Circle {
+        center: pt(x, y),
+        radius,
+        ink,
+    }
+}
+
+static CAB_DRAWING: [Shape; 14] = [
     Shape::Rect {
-        rect: Rect::new(26.0, 8.0, 206.0, 188.0),
-        radius: 0.0,
+        rect: Rect::new(10.0, 8.0, CAB_W - 10.0, 234.0),
+        radius: 6.0,
         ink: Ink::Primary,
     },
-    Shape::Circle {
-        center: pt(116.0, 98.0),
-        radius: 64.0,
-        ink: Ink::Primary,
-    },
-    Shape::Circle {
-        center: pt(116.0, 98.0),
-        radius: 56.0,
+    Shape::Rect {
+        rect: Rect::new(20.0, 18.0, CAB_W - 20.0, 224.0),
+        radius: 2.0,
         ink: Ink::Secondary,
     },
-    Shape::Circle {
-        center: pt(116.0, 98.0),
-        radius: 40.0,
-        ink: Ink::Secondary,
-    },
-    Shape::Circle {
-        center: pt(116.0, 98.0),
-        radius: 18.0,
-        ink: Ink::Primary,
-    },
-    Shape::Circle {
-        center: pt(116.0, 98.0),
-        radius: 8.0,
-        ink: Ink::Secondary,
-    },
-    Shape::Text {
-        at: pt(116.0, 208.0),
-        text: "CABINET IR",
-        size: TextSize::Title,
-        ink: Ink::Primary,
-    },
+    speaker(96.0, 70.0, 46.0, Ink::Primary),
+    speaker(96.0, 70.0, 12.0, Ink::Primary),
+    speaker(204.0, 70.0, 46.0, Ink::Primary),
+    speaker(204.0, 70.0, 12.0, Ink::Primary),
+    speaker(96.0, 172.0, 46.0, Ink::Primary),
+    speaker(96.0, 172.0, 12.0, Ink::Primary),
+    speaker(204.0, 172.0, 46.0, Ink::Primary),
+    speaker(204.0, 172.0, 12.0, Ink::Primary),
+    speaker(96.0, 70.0, 34.0, Ink::Secondary),
+    speaker(204.0, 70.0, 34.0, Ink::Secondary),
+    speaker(96.0, 172.0, 34.0, Ink::Secondary),
+    speaker(204.0, 172.0, 34.0, Ink::Secondary),
 ];
 
 static CAB: [Control; 5] = [
     Control::widget(
         ControlKind::IrSelect,
         "Impulse response",
-        Rect::new(12.0, 236.0, 220.0, 266.0),
-    ),
-    Control::widget(
-        ControlKind::OpenFolder,
-        "Folder",
-        Rect::new(12.0, 274.0, 112.0, 302.0),
-    ),
-    Control::widget(
-        ControlKind::Rescan,
-        "Rescan",
-        Rect::new(120.0, 274.0, 220.0, 302.0),
-    ),
-    Control::widget(
-        ControlKind::IrStatus,
-        "",
-        Rect::new(12.0, 306.0, 220.0, 322.0),
+        Rect::new(10.0, 262.0, 242.0, 292.0),
     ),
     Control::widget(
         ControlKind::Toggle,
         "On",
-        Rect::new(102.0, 328.0, 130.0, 364.0),
+        Rect::new(256.0, 256.0, 284.0, 292.0),
     )
     .bound(Binding::CabOn),
+    Control::widget(
+        ControlKind::OpenFolder,
+        "Folder",
+        Rect::new(10.0, 304.0, 124.0, 330.0),
+    ),
+    Control::widget(
+        ControlKind::Rescan,
+        "Rescan",
+        Rect::new(130.0, 304.0, 244.0, 330.0),
+    ),
+    Control::widget(
+        ControlKind::IrStatus,
+        "",
+        Rect::new(10.0, 338.0, CAB_W - 10.0, 354.0),
+    ),
 ];
 
 /// The face of a module. For the amp, the chosen archetype's.
 pub fn face(kind: ModuleKind, archetype: Archetype) -> Face {
     match kind {
         ModuleKind::Overdrive => Face {
+            width: PEDAL_W,
+            height: PEDAL_H,
             drawing: &PEDAL_DRAWING,
             controls: &PEDAL,
         },
         ModuleKind::Amp => amp(archetype),
         ModuleKind::Cab => Face {
+            width: CAB_W,
+            height: CAB_H,
             drawing: &CAB_DRAWING,
             controls: &CAB,
         },
@@ -303,7 +337,7 @@ pub fn face(kind: ModuleKind, archetype: Archetype) -> Face {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::face::{AmpControl, FACE_H};
+    use crate::face::AmpControl;
 
     fn all_faces() -> Vec<Face> {
         let mut faces: Vec<Face> = Archetype::ALL.into_iter().map(amp).collect();
@@ -317,8 +351,8 @@ mod tests {
         for face in all_faces() {
             for c in face.controls {
                 let r = c.rect;
-                assert!(r.min.x >= 0.0 && r.max.x <= FACE_W, "{}", c.label);
-                assert!(r.min.y >= 0.0 && r.max.y <= FACE_H, "{}", c.label);
+                assert!(r.min.x >= 0.0 && r.max.x <= face.width, "{}", c.label);
+                assert!(r.min.y >= 0.0 && r.max.y <= face.height, "{}", c.label);
                 assert!(r.width() > 0.0 && r.height() > 0.0, "{}", c.label);
             }
         }
@@ -336,6 +370,14 @@ mod tests {
                     assert!(apart, "{} and {}", a.label, b.label);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn an_amp_is_a_head() {
+        for archetype in Archetype::ALL {
+            let face = amp(archetype);
+            assert!(face.width > 2.0 * face.height);
         }
     }
 
