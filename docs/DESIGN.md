@@ -56,9 +56,10 @@ rete del Gain.
 Le manopole vanno da 0 a 10. Per ogni archetipo la mappatura è calibrata perché
 con tutto a ore 12 suoni **tipico** di quell'amplificatore.
 
-Nel plugin ogni ampli mostra solo i controlli del pannello originale, con i loro
-nomi (vedi «Interfaccia»): quelli che l'originale non ha restano a ore 12, dove
-l'archetipo è tarato. Il motore resta lo stesso per tutti.
+Nel plugin ogni ampli ha tutti e sei i controlli (vedi «Interfaccia»): quelli del
+pannello originale con i loro nomi e nel loro ordine; quelli che l'originale non ha
+sono disegnati in grigio, nel posto che avrebbero su un pannello della stessa famiglia. Funzionano come gli altri:
+i progetti salvati suonano come prima. Il motore resta lo stesso per tutti.
 
 ## La sensazione al tocco
 
@@ -733,13 +734,16 @@ moduli restano in proporzione: il pedale è alto e stretto, l'ampli è una
 **testata** larga e bassa (maniglia, tela con la targhetta che sceglie il modello,
 pannello con ingresso, manopole in fila e spia), la cassa una 4×12 con il
 caricatore dell'IR sotto. Nei controlli si segue l'originale: nomi e ordine del
-pannello, niente controlli che l'originale non ha.
+pannello. I controlli che l'originale non ha restano, in grigio e nel posto che
+avrebbero su un pannello della stessa famiglia (il Mid del Chime nel tone stack, il
+Master del Crunch prima del volume come sul 2203), perché agiscono sul suono come sempre: toglierli (fermandoli a ore 12)
+cambiava il suono dei progetti già salvati.
 
-| Ampli | Pannello | Fermi a ore 12 |
+| Ampli | Pannello originale | Solo nel modello (in grigio) |
 | --- | --- | --- |
-| British Chime | Volume, Treble, Bass, Cut, Master (il Cut è Presence al contrario) | Mid |
-| American Clean | Volume, Treble, Middle, Bass | Presence, Master |
-| British Crunch | Presence, Bass, Middle, Treble, Volume I, Jumper | Master |
+| British Chime | Volume, Treble, Bass, Cut, Master (il Cut è Presence al contrario) | Mid, tra Treble e Bass |
+| American Clean | Volume, Treble, Middle, Bass | Presence e Master, dopo il Bass |
+| British Crunch | Presence, Bass, Middle, Treble, Volume I, Jumper | Master, prima del Volume I |
 | British Lead | Presence, Bass, Middle, Treble, Master, Pre-amp | |
 | Boutique Crunch | Volume, Treble, Middle, Bass, Presence, Master | |
 | Modern High Gain | Pre Gain, Low, Mid, High, Post Gain, Presence | |

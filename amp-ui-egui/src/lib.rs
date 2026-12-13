@@ -727,7 +727,7 @@ fn interact(ui: &mut Ui, d: &Draw, rect: Rect, id: Id, sense: Sense) -> Option<R
 
 /// The control's label under it, or `value` in the accent while it changes. Smaller controls get
 /// smaller lettering, so neighbours' labels do not meet.
-fn caption(d: &Draw, xf: Xf, rect: Rect, label: &str, value: Option<f32>) {
+fn caption(d: &Draw, xf: Xf, rect: Rect, label: &str, value: Option<f32>, ink: Color32) {
     let size = (rect.width() / xf.scale * 0.3).clamp(9.5, 11.0);
     let at = pos2(rect.center().x, rect.bottom() + xf.s(size + 1.0));
     match value {
@@ -743,7 +743,7 @@ fn caption(d: &Draw, xf: Xf, rect: Rect, label: &str, value: Option<f32>) {
             Align2::CENTER_CENTER,
             label.to_uppercase(),
             xf.font(size),
-            WHITE,
+            ink,
         ),
     };
 }
@@ -786,6 +786,12 @@ fn knob(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, i
         busy = response.dragged() || response.hovered();
     }
 
+    // A knob the original panel lacks is drawn a step fainter.
+    let (main, minor) = if control.added {
+        (GREY, DIM)
+    } else {
+        (WHITE, GREY)
+    };
     let p = &d.p;
     let c = rect.center();
     let r = rect.width() / 2.0;
@@ -796,19 +802,24 @@ fn knob(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, i
         let long = if i % 5 == 0 { 6.0 } else { 4.0 };
         p.line_segment(
             [at(a, r + xf.s(2.0)), at(a, r + xf.s(long))],
-            Stroke::new(xf.s(1.2), GREY),
+            Stroke::new(xf.s(1.2), minor),
         );
     }
-    let ring = if busy { ACCENT } else { WHITE };
+    let ring = if busy { ACCENT } else { main };
     p.circle_stroke(c, r, Stroke::new(xf.s(1.5), ring));
-    p.circle_stroke(c, (r - xf.s(7.0)).max(1.0), Stroke::new(xf.s(1.0), GREY));
+    p.circle_stroke(c, (r - xf.s(7.0)).max(1.0), Stroke::new(xf.s(1.0), minor));
     p.line_segment(
         [c, at(angle(shown), r - xf.s(4.0))],
-        Stroke::new(xf.s(2.0), WHITE),
+        Stroke::new(xf.s(2.0), main),
     );
-    caption(d, xf, rect, control.label, busy.then_some(shown));
+    caption(d, xf, rect, control.label, busy.then_some(shown), main);
     if let Some(response) = response {
-        response.on_hover_text("Drag up or down (Shift: finer). Double-click: back to default.");
+        let hint = "Drag up or down (Shift: finer). Double-click: back to default.";
+        if control.added {
+            response.on_hover_text(format!("Not on the original panel. {hint}"));
+        } else {
+            response.on_hover_text(hint);
+        }
     }
 }
 
@@ -843,7 +854,7 @@ fn toggle(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
         Rect::from_min_max(pos2(body.min.x, body.min.y + half), body.max)
     };
     p.rect_filled(lever.shrink(xf.s(3.0)), CornerRadius::ZERO, WHITE);
-    caption(d, xf, rect, control.label, None);
+    caption(d, xf, rect, control.label, None, WHITE);
 }
 
 fn footswitch(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {

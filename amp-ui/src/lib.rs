@@ -12,20 +12,6 @@ use amp_core::Archetype;
 pub use face::{AmpControl, Binding, Control, ControlKind, Face};
 pub use rack::{ModuleKind, Rack, SLOTS};
 
-/// Where a control the archetype's panel does not have stays: noon, where each archetype is
-/// calibrated to sound typical of its amp.
-pub const PINNED: f32 = 0.5;
-
-/// The value the DSP gets for `control` of `archetype`: the knob's if the panel has it, else
-/// [`PINNED`].
-pub fn amp_value(archetype: Archetype, control: AmpControl, knob: f32) -> f32 {
-    if faces::amp(archetype).binds(Binding::Amp(control)) {
-        knob
-    } else {
-        PINNED
-    }
-}
-
 /// What a renderer reads and changes. The plugin implements it over its host parameters.
 pub trait Host {
     /// A binding's value: knobs `0.0..=1.0`, switches 0 or 1.
@@ -51,21 +37,4 @@ pub trait Host {
     fn open_ir_folder(&self);
     /// One line on the IR: loaded, failed, or where to put files.
     fn ir_status(&self) -> String;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_controls_are_pinned() {
-        let twin = Archetype::AmericanClean;
-        assert_eq!(amp_value(twin, AmpControl::Gain, 0.9), 0.9);
-        assert_eq!(amp_value(twin, AmpControl::Master, 0.9), PINNED);
-        assert_eq!(amp_value(twin, AmpControl::Presence, 0.1), PINNED);
-        assert_eq!(
-            amp_value(Archetype::BritishChime, AmpControl::Mid, 0.0),
-            PINNED
-        );
-    }
 }

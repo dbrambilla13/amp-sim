@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use amp_core::{Amp, Archetype, Controls};
-use amp_ui::{AmpControl, ModuleKind, Rack};
+use amp_ui::{ModuleKind, Rack};
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
 
@@ -253,24 +253,21 @@ impl AmpParams {
         Rack::from_bits(self.rack.load(Ordering::Relaxed))
     }
 
-    /// Controls the chosen amp's panel does not have stay at noon ([`amp_ui::amp_value`]); a
-    /// module out of the rack is off.
+    /// A module out of the rack is off.
     fn controls(&self) -> Controls {
         let style = self.style.value();
         let archetype = Archetype::from(style);
         let k = self.knobs(style);
-        let knob = |control: AmpControl, param: &FloatParam| {
-            amp_ui::amp_value(archetype, control, param.value() / 10.0)
-        };
+        let knob = |param: &FloatParam| param.value() / 10.0;
         let rack = self.rack();
         Controls {
             archetype,
-            gain: knob(AmpControl::Gain, &k.gain),
-            bass: knob(AmpControl::Bass, &k.bass),
-            mid: knob(AmpControl::Mid, &k.mid),
-            treble: knob(AmpControl::Treble, &k.treble),
-            presence: knob(AmpControl::Presence, &k.presence),
-            master: knob(AmpControl::Master, &k.master),
+            gain: knob(&k.gain),
+            bass: knob(&k.bass),
+            mid: knob(&k.mid),
+            treble: knob(&k.treble),
+            presence: knob(&k.presence),
+            master: knob(&k.master),
             input_db: self.input_db.value(),
             output_db: k.output_db.value(),
             speaker_load: self.speaker_load.value(),

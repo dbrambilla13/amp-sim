@@ -161,6 +161,8 @@ pub struct Control {
     pub binding: Option<Binding>,
     /// The panel's knob turns the opposite way to its binding (the AC30's Cut against Presence).
     pub inverted: bool,
+    /// Only the model has it, not the original panel: a renderer draws it fainter.
+    pub added: bool,
 }
 
 impl Control {
@@ -171,12 +173,20 @@ impl Control {
             rect: Rect::around(x, y, r),
             binding: Some(binding),
             inverted: false,
+            added: false,
         }
     }
 
     pub const fn inverted(self) -> Self {
         Self {
             inverted: true,
+            ..self
+        }
+    }
+
+    pub const fn added(self) -> Self {
+        Self {
+            added: true,
             ..self
         }
     }
@@ -188,6 +198,7 @@ impl Control {
             rect,
             binding: None,
             inverted: false,
+            added: false,
         }
     }
 
