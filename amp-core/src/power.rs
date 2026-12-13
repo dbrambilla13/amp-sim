@@ -348,9 +348,12 @@ impl PowerValues {
         b_plus: 460.0,
         screen: 450.0,
         screen_r: 0.0,
-        mismatch: 0.0,
+        // Fitted to NAM captures of a 1971 Twin: its tubes are far from matched (the second
+        // pair 25% weaker, so the output carries H2) and it idles cold, about 18 mA a pair,
+        // with some crossover distortion at low levels.
+        mismatch: 0.25,
         raa: 2_000.0,
-        bias: Bias::Fixed { idle: 0.035 },
+        bias: Bias::Fixed { idle: 0.0185 },
         inverter: InverterValues::AB763,
         coupling_c: 100e-9,
         bias_r: 220e3,
@@ -1042,7 +1045,10 @@ mod tests {
             let ip = values
                 .tube_at(0, vg, values.b_plus, values.screen, values.screen)
                 .ip;
-            assert!((ip - 0.035).abs() < 1e-6, "{ip} A");
+            let Bias::Fixed { idle } = values.bias else {
+                unreachable!()
+            };
+            assert!((ip - idle).abs() < 1e-6, "{ip} A");
         }
         // AC30-style cathode bias: around 10 V on the cathode, a hot idle current.
         let values = PowerValues::BRITISH_CHIME;
@@ -1101,10 +1107,12 @@ mod tests {
             let mut amp = PowerAmp::new(values, SR);
             let soft = peak(&sine(&mut amp, 0.05, 200.0, 0.2, 0.5)[19_200..]);
             amp.reset();
-            let hard = peak(&sine(&mut amp, 50.0, 200.0, 0.2, 0.5)[19_200..]);
+            // Four thousand times the drive: the Twin's cold bias lowers its small-signal gain,
+            // so its clipping starts at about 15 V of drive, past where the others clip.
+            let hard = peak(&sine(&mut amp, 200.0, 200.0, 0.2, 0.5)[19_200..]);
             assert!(hard < values.b_plus, "{values:?}: {hard}");
-            // A thousand times the drive gives far less than a thousand times the swing.
-            assert!(hard < 200.0 * soft, "{values:?}: soft {soft}, hard {hard}");
+            // ... gives far less than four thousand times the swing.
+            assert!(hard < 800.0 * soft, "{values:?}: soft {soft}, hard {hard}");
         }
     }
 

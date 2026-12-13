@@ -267,6 +267,8 @@ pub struct Profile {
     pub loud_response: Vec<f64>,
     /// Intermodulation products ([`IMD_NAMES`]) per two-tone level, relative to f1.
     pub imd: Vec<[f64; 4]>,
+    /// Level of the lower tone at each two-tone step, dB re full scale.
+    pub imd_level: Vec<f64>,
     /// Envelope of each pluck in 10 ms frames, relative to its loudest frame.
     pub pluck: Vec<[f64; PLUCK_FRAMES]>,
     /// The long note's level at [`SAG_AT`], relative to the first window.
@@ -353,10 +355,12 @@ impl Profile {
 
         // 5. Two tones: the last 300 ms.
         let (f1, f2) = TWO_TONE;
+        let mut imd_level = Vec::new();
         let imd = (0..TWO_TONE_DB.len())
             .map(|l| {
                 let seg = at(two_tone_start(l) + n(TWO_TONE_SECS - 0.31), n(0.3));
                 let base = db(amplitude(seg, f1));
+                imd_level.push(base);
                 [f2 - f1, 2.0 * f1 - f2, 2.0 * f2 - f1, f1 + f2]
                     .map(|f| (db(amplitude(seg, f)) - base).max(-80.0))
             })
@@ -396,6 +400,7 @@ impl Profile {
             recovery,
             loud_response,
             imd,
+            imd_level,
             pluck,
             sag,
         })
@@ -436,16 +441,24 @@ impl Profile {
                 .filter(|p| p.1 > floor)
                 .map(|p| p.0 - offset - p.1),
         );
+        // Harmonics count only where the reference's harmonic itself is above the same floor:
+        // more than 60 dB below the loudest output it is inaudible, and a NAM capture there
+        // holds its own noise (a second harmonic louder than its fundamental at -72 dBFS).
         let harmonics = mean_abs(
             &mut [(&self.h2, &reference.h2), (&self.h3, &reference.h3)]
                 .into_iter()
                 .flat_map(|(a, b)| {
-                    a.iter().zip(b.iter()).flat_map(|(x, y)| {
-                        x.iter()
-                            .zip(y.iter())
-                            .map(|(p, q)| p - q)
-                            .collect::<Vec<_>>()
-                    })
+                    a.iter()
+                        .zip(b.iter())
+                        .zip(&reference.fundamental)
+                        .flat_map(|((x, y), f)| {
+                            x.iter()
+                                .zip(y.iter())
+                                .zip(f.iter())
+                                .filter(|((_, q), level)| *level + *q > floor)
+                                .map(|((p, q), _)| p - q)
+                                .collect::<Vec<_>>()
+                        })
                 }),
         );
         let recovery = mean_abs(
@@ -463,7 +476,21 @@ impl Profile {
             sum / count.max(1) as f64
         };
         let loud_response = pairwise(&self.loud_response, &reference.loud_response);
-        let imd = pairwise(&self.imd.concat(), &reference.imd.concat());
+        // As the harmonics: products below the floor in the reference do not count.
+        let imd = mean_abs(
+            &mut self
+                .imd
+                .iter()
+                .zip(&reference.imd)
+                .zip(&reference.imd_level)
+                .flat_map(|((a, b), level)| {
+                    a.iter()
+                        .zip(b)
+                        .filter(|(_, y)| level + *y > floor)
+                        .map(|(x, y)| x - y)
+                        .collect::<Vec<_>>()
+                }),
+        );
         // Frames where the reference has faded below −40 dB do not count.
         let (mut sum, mut count) = (0.0, 0);
         for (a, b) in self.pluck.iter().zip(&reference.pluck) {
@@ -675,6 +702,23 @@ mod tests {
             let top = env.iter().position(|&e| e == 0.0).unwrap_or(99);
             assert!(top < 2 && (env[39] + 8.5).abs() < 1.0, "{env:?}");
         }
+    }
+
+    #[test]
+    fn harmonics_far_below_the_loudest_output_do_not_count() {
+        let wire = Profile::analyse(&signal()).unwrap();
+        // A capture whose second harmonic at the quietest step is as loud as the tone: noise
+        // 72 dB below full scale, not distortion.
+        let mut noisy = Profile::analyse(&signal()).unwrap();
+        for h in &mut noisy.h2 {
+            h[0] = 0.0;
+        }
+        assert!(wire.distance(&noisy).harmonics < 0.1);
+        // The same at full level is real distortion and counts.
+        for h in &mut noisy.h2 {
+            h[STEP_LEVELS - 1] = 0.0;
+        }
+        assert!(wire.distance(&noisy).harmonics > 1.0);
     }
 
     #[test]

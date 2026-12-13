@@ -56,6 +56,8 @@ pub struct Amp {
     stack_first: bool,
     stack_trim: f64,
     /// The archetype's drive into the power amp and output level, as gains.
+    /// The current archetype's [`Chain::gain_taper`].
+    gain_taper: f32,
     drive_trim: f64,
     level_trim: f64,
     knobs: [Smoothed; 3],
@@ -97,7 +99,11 @@ impl Amp {
             v1_output_impedance: 0.0,
             follower: CathodeFollower::new(FollowerValues::ECC83_FOLLOWER, 0.0),
             has_follower: false,
-            gain: Smoothed::new(gain_taper(controls.gain), SMOOTHING_MS, sample_rate * 4.0),
+            gain: Smoothed::new(
+                gain_taper(DEFAULT_GAIN_TAPER, controls.gain),
+                SMOOTHING_MS,
+                sample_rate * 4.0,
+            ),
             volume: Volume::new(
                 VolumeValues::SUPER_LEAD,
                 controls.gain as f64,
@@ -108,6 +114,7 @@ impl Amp {
             stack: ToneStack::new(chain.stack, sample_rate as f64 * 4.0),
             stack_first: false,
             stack_trim: 1.0,
+            gain_taper: DEFAULT_GAIN_TAPER,
             drive_trim: 1.0,
             level_trim: 1.0,
             knobs: [controls.bass, controls.mid, controls.treble]
@@ -247,6 +254,9 @@ impl Amp {
         self.power = PowerAmp::with(chain.power, self.inverters[index].clone(), rate);
         self.power.set_speaker_load(self.controls.speaker_load);
         self.stack_first = chain.stack_first;
+        self.gain_taper = chain.gain_taper as f32;
+        self.gain
+            .set_target(gain_taper(self.gain_taper, self.gain_knob.target()));
         self.drive_trim = 10f64.powf(chain.drive_db / 20.0);
         self.level_trim = 10f64.powf(chain.level_db / 20.0);
         self.stack_trim = if self.stack_first {
@@ -287,7 +297,8 @@ impl Amp {
         }
         self.master.set_target(master_taper(controls.master));
         self.presence.set_target(controls.presence);
-        self.gain.set_target(gain_taper(controls.gain));
+        self.gain
+            .set_target(gain_taper(self.gain_taper, controls.gain));
         self.gain_knob.set_target(controls.gain);
         self.input_gain.set_target(db_to_gain(controls.input_db));
         self.output_gain.set_target(db_to_gain(controls.output_db));
@@ -468,9 +479,16 @@ fn db_to_gain(db: f32) -> f32 {
     10f32.powf(db / 20.0)
 }
 
-/// An audio-taper pot as a voltage divider: about -21 dB at noon, 0 dB at 10, silence at 0.
-fn gain_taper(knob: f32) -> f32 {
-    (100f32.powf(knob) - 1.0) / 99.0
+/// [`Chain::gain_taper`] of an audio-taper pot.
+const DEFAULT_GAIN_TAPER: f32 = 100.0;
+
+/// The Gain pot as a voltage divider, `base` setting its curve ([`Chain::gain_taper`]): 100 is
+/// an audio taper, about -21 dB at noon, 1 a linear one; 0 dB at 10, silence at 0.
+fn gain_taper(base: f32, knob: f32) -> f32 {
+    if (base - 1.0).abs() < 1e-3 {
+        return knob;
+    }
+    (base.powf(knob) - 1.0) / (base - 1.0)
 }
 
 /// One-pole DC blocker.
@@ -732,16 +750,15 @@ mod tests {
     }
 
     #[test]
-    fn british_lead_keeps_the_bass_tighter_than_the_crunch() {
-        // With the master below halfway the Lead's drive comes from its preamp, and the low end
-        // swells less than on the Crunch at the same settings.
-        for master in [0.3, 0.5] {
-            let lead = bass_swell(Archetype::BritishLead, 0.7, master);
-            let crunch = bass_swell(Archetype::BritishCrunch, 0.7, master);
-            assert!(
-                lead < crunch - 0.5,
-                "master {master}: lead {lead}, crunch {crunch}"
-            );
+    fn british_lead_keeps_the_bass_tight_until_the_master_is_up() {
+        // With the master up to halfway the Lead's drive comes from its preamp and the low end
+        // barely swells; above it the power amp joins in and the lows bloom. (It used to be
+        // compared with the Crunch, but NAM captures of a 1959 made the Crunch as tight.)
+        let low = [0.3, 0.5].map(|master| bass_swell(Archetype::BritishLead, 0.7, master));
+        let high = bass_swell(Archetype::BritishLead, 0.7, 0.7);
+        for swell in low {
+            assert!(swell < 1.0, "{low:?}");
+            assert!(high > swell + 0.5, "{low:?} {high}");
         }
     }
 
@@ -849,13 +866,15 @@ mod tests {
     #[test]
     fn american_clean_stays_cleaner_than_british_crunch() {
         // The Twin's tone stack sits between the stages and its loss keeps the second one clean.
+        // At a strummed level: NAM captures of a Twin at Volume 6 stay clean up to about 20 dB
+        // below where a Plexi's start to clip, and both clip hard at louder inputs.
         let at = |archetype| {
             let controls = Controls {
                 archetype,
                 gain: 0.7,
                 ..Controls::default()
             };
-            thd(&render(controls, 0.3))
+            thd(&render(controls, 0.02))
         };
         let (clean, crunch) = (at(Archetype::AmericanClean), at(Archetype::BritishCrunch));
         assert!(clean * 3.0 < crunch, "clean {clean}, crunch {crunch}");
@@ -989,9 +1008,9 @@ mod tests {
 
     #[test]
     fn taper_ends() {
-        assert_eq!(gain_taper(0.0), 0.0);
-        assert!((gain_taper(1.0) - 1.0).abs() < 1e-6);
-        assert!((20.0 * gain_taper(0.5).log10() + 20.8).abs() < 0.5);
+        assert_eq!(gain_taper(100.0, 0.0), 0.0);
+        assert!((gain_taper(100.0, 1.0) - 1.0).abs() < 1e-6);
+        assert!((20.0 * gain_taper(100.0, 0.5).log10() + 20.8).abs() < 0.5);
     }
 
     #[test]

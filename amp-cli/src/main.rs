@@ -14,7 +14,7 @@ mod synth;
 
 use std::path::{Path, PathBuf};
 
-use amp_core::{Amp, Archetype, Controls, Factor, OverdriveControls};
+use amp_core::{Amp, Archetype, Chain, Controls, Factor, OverdriveControls};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -135,6 +135,13 @@ struct Args {
     /// Load the power amp with a resistor instead of a simulated loudspeaker.
     #[arg(long)]
     no_speaker_load: bool,
+    /// For calibration against a capture made into a load box: the load's resonance peak
+    /// above the voice coil, in ohms, in place of the archetype's speaker.
+    #[arg(long)]
+    speaker_peak: Option<f64>,
+    /// ...and the load's voice-coil inductance, in mH.
+    #[arg(long)]
+    speaker_coil: Option<f64>,
     /// Jump the inputs: the guitar feeds both channels (British Crunch).
     #[arg(long)]
     jumped: bool,
@@ -359,6 +366,17 @@ fn render(args: Args) -> Result<()> {
 
     let mut amp = Amp::new(sample_rate as f32);
     amp.set_oversampling(Factor::from_ratio(args.oversampling).expect("validated by clap"));
+    if args.speaker_peak.is_some() || args.speaker_coil.is_some() {
+        let archetype = args.archetype.into();
+        let mut chain = Chain::for_archetype(archetype);
+        if let Some(ohms) = args.speaker_peak {
+            chain.power.speaker = chain.power.speaker.with_peak(ohms);
+        }
+        if let Some(mh) = args.speaker_coil {
+            chain.power.speaker.le = mh * 1e-3;
+        }
+        amp.set_tuning(archetype, Some(chain));
+    }
     amp.set_controls(Controls {
         archetype: args.archetype.into(),
         gain: args.gain / 10.0,

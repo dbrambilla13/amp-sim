@@ -102,6 +102,14 @@ impl ToneStackValues {
         load: 1e6,
     };
 
+    /// Reference: JCM800 2203: the Marshall values with the 25k mid pot linear, as on the
+    /// drawings. With an audio-taper mid the stack at noon scooped about 9 dB deeper than NAM
+    /// captures of the real amp at every Gain.
+    pub const BRITISH_LEAD: Self = Self {
+        mid: (25e3, Taper::Linear),
+        ..Self::BRITISH_CRUNCH
+    };
+
     /// Reference: Trainwreck Express. Marshall caps with 250k treble and bass pots and a 50k mid,
     /// driven straight by the first triode's plate (100k) instead of a cathode follower. The
     /// bass and mid pots come from fits against captures of the real amp: with the Marshall's 1M
@@ -125,7 +133,8 @@ impl ToneStackValues {
     pub fn for_archetype(archetype: Archetype) -> Self {
         match archetype {
             Archetype::AmericanClean => Self::AMERICAN_CLEAN,
-            Archetype::BritishCrunch | Archetype::BritishLead => Self::BRITISH_CRUNCH,
+            Archetype::BritishCrunch => Self::BRITISH_CRUNCH,
+            Archetype::BritishLead => Self::BRITISH_LEAD,
             Archetype::BritishChime => Self::BRITISH_CHIME,
             Archetype::BoutiqueCrunch => Self::BOUTIQUE_CRUNCH,
             Archetype::ModernHighGain => Self::MODERN_HIGH_GAIN,
