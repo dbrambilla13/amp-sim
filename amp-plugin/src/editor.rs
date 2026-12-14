@@ -61,6 +61,7 @@ fn reveal(dir: &std::path::Path) {
 fn calibration_message(result: Calibration) -> String {
     match result {
         Calibration::InputDb(db) => format!("Input set to {db:+.1} dB"),
+        Calibration::OutputChangeDb(db) => format!("Output changed by {db:+.1} dB"),
         Calibration::Silent => "No signal: check the input and play during the count".into(),
     }
 }
@@ -244,10 +245,20 @@ pub fn create(
         move |ctx, setter, gui| {
             shared.collect();
             if let Some(result) = levels.take_calibration() {
-                if let Calibration::InputDb(db) = result {
-                    setter.begin_set_parameter(&params.input_db);
-                    setter.set_parameter(&params.input_db, db);
-                    setter.end_set_parameter(&params.input_db);
+                match result {
+                    Calibration::InputDb(db) => {
+                        setter.begin_set_parameter(&params.input_db);
+                        setter.set_parameter(&params.input_db, db);
+                        setter.end_set_parameter(&params.input_db);
+                    }
+                    Calibration::OutputChangeDb(db) => {
+                        let output = &params.knobs(params.style.value()).output_db;
+                        let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
+                        setter.begin_set_parameter(output);
+                        setter.set_parameter(output, (output.value() + db).clamp(lo, hi));
+                        setter.end_set_parameter(output);
+                    }
+                    Calibration::Silent => {}
                 }
                 gui.message = Some((calibration_message(result), Instant::now()));
             }
@@ -255,7 +266,11 @@ pub fn create(
                 CalibrationState::Listening(progress) => Some(progress),
                 _ => None,
             };
-            if listening.is_some() {
+            let listening_out = match levels.output_state() {
+                CalibrationState::Listening(progress) => Some(progress),
+                _ => None,
+            };
+            if listening.is_some() || listening_out.is_some() {
                 ctx.request_repaint();
             }
             let frame = egui::Frame::new()
@@ -343,6 +358,24 @@ pub fn create(
                         ui.add(
                             ParamSlider::for_param(&k.output_db, setter).with_width(SLIDER_WIDTH),
                         );
+                        let label = match listening_out {
+                            Some(progress) => RichText::new(format!(
+                                "Play! {:.0} s",
+                                amp_core::CALIBRATION_SECONDS * (1.0 - progress)
+                            )),
+                            None => RichText::new("AUTO"),
+                        };
+                        if ui
+                            .button(label.color(ACCENT))
+                            .on_hover_text(
+                                "Listen for a few seconds and set Output to the common level: \
+                                 play as you will play",
+                            )
+                            .clicked()
+                        {
+                            gui.message = None;
+                            levels.start_output_calibration();
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             caption(
                                 ui,

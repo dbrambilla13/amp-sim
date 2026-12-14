@@ -32,7 +32,8 @@ pub use follower::{CathodeFollower, FollowerValues};
 pub use inverter::{InverterValues, PhaseInverter};
 pub use levels::{
     CALIBRATION_SECONDS, CALIBRATION_TARGET_VOLTS, Calibration, INPUT_DB_RANGE, InputCalibrator,
-    calibration_for_peak,
+    Loudness, OUTPUT_DB_RANGE, OUTPUT_TARGET_LUFS, OutputCalibrator, calibration_for_peak,
+    output_change_for,
 };
 pub use overdrive::{Overdrive, OverdriveControls, OverdriveValues};
 pub use oversample::{Factor, Oversampler};
