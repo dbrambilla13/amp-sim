@@ -3,16 +3,22 @@
 # cabinet IRs. By default it builds them here from the source of `main` (macOS minutes on
 # GitHub Actions count ten times on a private repository, so we do not spend them); `--ci`
 # takes the latest green build of the "macOS VST3" workflow instead; `--source DIR` builds a
-# copy of the source that is already on this Mac, with no GitHub at all.
+# copy of the source that is already on this Mac, with no GitHub at all. `--release` installs
+# the latest published version (GitHub Releases) and `--bundles DIR` the built plugin and app
+# in DIR: neither compiles anything nor needs `gh`.
 #
-# The repository is private, so without `--source` it goes through the GitHub CLI (`gh`),
-# signed in to an account that can read it. Usage:
+# Building from GitHub and `--ci` go through the GitHub CLI (`gh`), signed in. Usage:
 #
 #   bash install.sh                    # build main here: plugin, app and IRs
 #   bash install.sh --branch NAME      # build a branch (a pull request) to try it first
 #   bash install.sh --ci               # download main's build from GitHub Actions
 #   bash install.sh --source DIR       # build the source in DIR (a package from pack.sh)
+#   bash install.sh --release          # download and install the latest released version
+#   bash install.sh --bundles DIR      # install Amp Sim.vst3 and Amp Sim.app found in DIR
 #   bash install.sh --no-app           # also --no-vst3, --no-irs
+#
+# The release zip (Amp-Sim-macOS.zip) holds this script and an "Install Amp Sim.command" that
+# runs it with `--bundles` on the folder it is in.
 #
 # A package made by `packaging/macos/pack.sh` holds the source and an "Installa Amp Sim.command"
 # that runs this script with `--source`: no GitHub account is needed. Its builds share one
@@ -35,7 +41,7 @@ IR_DIR="$HOME/Music/Amp Sim/IR"
 
 SRC="$HOME/Library/Caches/amp-sim/src"
 
-want_vst3=1 want_app=1 want_irs=1 from_ci=0 branch=main source_dir=""
+want_vst3=1 want_app=1 want_irs=1 from_ci=0 branch=main source_dir="" bundles_dir="" from_release=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-vst3) want_vst3=0 ;;
@@ -47,12 +53,18 @@ while [ $# -gt 0 ]; do
       source_dir="$2"
       shift
       ;;
+    --bundles)
+      [ $# -ge 2 ] || { echo "--bundles vuole la cartella con plugin e app" >&2; exit 2; }
+      bundles_dir="$2"
+      shift
+      ;;
+    --release) from_release=1 ;;
     --branch)
       [ $# -ge 2 ] || { echo "--branch vuole il nome del branch" >&2; exit 2; }
       branch="$2"
       shift
       ;;
-    -h | --help) echo "Opzioni: --branch NOME, --ci, --source CARTELLA, --no-vst3, --no-app, --no-irs"; exit 0 ;;
+    -h | --help) echo "Opzioni: --branch NOME, --ci, --source CARTELLA, --release, --bundles CARTELLA, --no-vst3, --no-app, --no-irs"; exit 0 ;;
     *) echo "Opzione sconosciuta: $1 (vedi --help)" >&2; exit 2 ;;
   esac
   shift
@@ -63,14 +75,26 @@ if [ -n "$source_dir" ]; then
   [ -f "$source_dir/Cargo.toml" ] || { echo "In $source_dir non c'è il codice di Amp Sim" >&2; exit 2; }
   source_dir="$(cd "$source_dir" && pwd)"
 fi
+if [ -n "$bundles_dir" ] || [ "$from_release" = 1 ]; then
+  [ "$from_ci" = 0 ] && [ "$branch" = main ] && [ -z "$source_dir" ] \
+    || { echo "--release e --bundles non vanno con --ci, --branch o --source" >&2; exit 2; }
+  [ -z "$bundles_dir" ] || [ "$from_release" = 0 ] || { echo "--release o --bundles, non tutti e due" >&2; exit 2; }
+fi
+if [ -n "$bundles_dir" ]; then
+  [ -d "$bundles_dir" ] || { echo "Cartella non trovata: $bundles_dir" >&2; exit 2; }
+  bundles_dir="$(cd "$bundles_dir" && pwd)"
+fi
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 fail() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)" = Darwin ] || fail "Questo script è per macOS."
 
-# --- GitHub CLI (not with --source, nor for the IRs alone) ----------------------------------
-needs_gh() { [ -z "$source_dir" ] && { [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; }; }
+# --- GitHub CLI (not with --source, --release or --bundles, nor for the IRs alone) ---------
+needs_gh() {
+  [ -z "$source_dir" ] && [ -z "$bundles_dir" ] && [ "$from_release" = 0 ] \
+    && { [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; }
+}
 if needs_gh && ! command -v gh >/dev/null; then
   if command -v brew >/dev/null; then
     say "Installo la GitHub CLI (gh) con Homebrew…"
@@ -97,8 +121,30 @@ authorize() {
 }
 
 # Each source puts the bundles in $work/vst3/Amp Sim.vst3 and $work/app/Amp Sim.app.
+if [ "$from_release" = 1 ] && { [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; }; then
+  # --- Download the latest release: public, no gh --------------------------------------------
+  say "Scarico l'ultima versione pubblicata…"
+  curl -fsSL -o "$work/release.zip" "https://github.com/$REPO/releases/latest/download/Amp-Sim-macOS.zip" \
+    || fail "Download fallito: https://github.com/$REPO/releases/latest"
+  ditto -x -k "$work/release.zip" "$work/release"
+  bundles_dir="$work/release/Amp Sim"
+  [ ! -f "$bundles_dir/VERSIONE" ] || echo "Versione $(cat "$bundles_dir/VERSIONE")"
+fi
+
 if [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; then
-  if [ "$from_ci" = 1 ]; then
+  if [ -n "$bundles_dir" ]; then
+    # --- Built bundles already here (a release) ----------------------------------------------
+    if [ "$want_vst3" = 1 ]; then
+      [ -d "$bundles_dir/Amp Sim.vst3" ] || fail "In $bundles_dir non c'è Amp Sim.vst3"
+      mkdir -p "$work/vst3"
+      ditto "$bundles_dir/Amp Sim.vst3" "$work/vst3/Amp Sim.vst3"
+    fi
+    if [ "$want_app" = 1 ]; then
+      [ -d "$bundles_dir/Amp Sim.app" ] || fail "In $bundles_dir non c'è Amp Sim.app"
+      mkdir -p "$work/app"
+      ditto "$bundles_dir/Amp Sim.app" "$work/app/Amp Sim.app"
+    fi
+  elif [ "$from_ci" = 1 ]; then
     # --- Download from GitHub Actions --------------------------------------------------------
     say "Cerco l'ultima build verde di main…"
     run_id="$(gh run list -R "$REPO" --workflow "$WORKFLOW" --branch main --status success \

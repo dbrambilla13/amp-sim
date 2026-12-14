@@ -1,0 +1,29 @@
+Amp Sim per Mac (Intel e Apple Silicon)            English: README.txt
+=======================================
+
+Plugin VST3 e app standalone. Software libero sotto licenza GPLv3 (LICENSE.txt):
+il codice è su https://github.com/dbrambilla13/amp-sim
+
+Installazione
+-------------
+Doppio clic su «Install Amp Sim.command». Si apre il Terminale e:
+- mette il plugin in ~/Library/Audio/Plug-Ins/VST3;
+- mette l'app in Applicazioni;
+- scarica quattro IR gratuiti di casse in Musica › Amp Sim › IR.
+
+Se il Mac non lo apre («sviluppatore non identificato»): apri il Terminale, scrivi bash
+seguito da uno spazio, trascina dentro il file «Install Amp Sim.command» e premi Invio.
+Plugin e app non sono firmati da Apple: lo script toglie la quarantena e li firma su questo
+Mac, così macOS li accetta.
+
+In Reaper: Settings › Plug-ins › VST › Re-scan, poi FX › «VST3: Amp Sim».
+L'app: la prima volta consenti l'accesso al microfono, poi scegli la scheda audio in
+«Audio settings».
+
+Aggiornare
+----------
+Scarica la versione nuova dal sito e rifai il doppio clic. Oppure, nel Terminale:
+  bash "/percorso/di/questa/cartella/install.sh" --release
+scarica e installa l'ultima versione pubblicata.
+
+Guida completa: https://github.com/dbrambilla13/amp-sim/blob/main/docs/MAC.md

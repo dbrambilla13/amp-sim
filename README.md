@@ -7,7 +7,7 @@ decisioni sono in [`docs/DESIGN.md`](docs/DESIGN.md). Come confrontare e tarare 
 > Stato: il modello è completo per i quattro archetipi (triodi 12AX7, cathode
 > follower, tone stack, finale push-pull con controreazione e presence, sag
 > dell'alimentazione e carico di altoparlante; le parti validate con ngspice).
-> Plugin VST3 con finestra, pronto per il live in Reaper, e app standalone per Mac
+> Plugin VST3 con finestra, pronto per il live in Reaper, e app standalone per Mac e Windows
 > (vedi [`docs/MAC.md`](docs/MAC.md)). Resta la calibrazione all'ascolto con DI
 > vere (vedi il piano nel documento).
 
@@ -30,6 +30,11 @@ cargo run --release -p amp-core --example realtime   # costo per blocco in tempo
 ```
 
 `spice/` contiene le netlist ngspice usate per validare gli stadi.
+
+**Scarica** plugin e app per Mac e Windows dal sito, https://dbrambilla13.github.io/amp-sim/,
+o dalle [release](https://github.com/dbrambilla13/amp-sim/releases). Novità: [`CHANGELOG.md`](CHANGELOG.md).
+Come si pubblica una versione: «Rilasci e sito» in [`docs/DESIGN.md`](docs/DESIGN.md).
+Licenza: [GPLv3](LICENSE).
 
 Per provare il plugin in Reaper su Mac, o l'app standalone: [`docs/MAC.md`](docs/MAC.md). `packaging/macos/install.sh` li compila sul Mac
 e li installa con gli IR; `packaging/macos/pack.sh` ne fa un pacchetto zip da installare senza GitHub; il workflow macOS della CI, che li verifica, gira solo a mano.

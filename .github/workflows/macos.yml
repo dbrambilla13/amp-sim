@@ -2,17 +2,21 @@ name: macOS VST3
 
 # Builds the VST3 and the standalone app for Intel and Apple Silicon Macs, checks the VST3 with
 # Steinberg's validator, starts the app to check its window opens, and uploads both as
-# downloadable artifacts. Install steps: docs/MAC.md.
+# downloadable artifacts, and the two together as the release package (Amp-Sim-macOS). Install
+# steps: docs/MAC.md.
 #
-# macOS minutes count ten times on a private repository and used up the free allowance, so
-# this runs only by hand (Actions › macOS VST3 › Run workflow). install.sh builds on the Mac
-# itself by default; pull requests get the Linux CI. One job, the validator cached.
+# It runs by hand (Actions › macOS VST3 › Run workflow) and from release.yml, never on every
+# merge: install.sh builds main on the Mac itself, and pull requests get the Linux CI. One job,
+# the validator cached.
 
 on:
   workflow_dispatch:
+  workflow_call:
 
+# github.workflow is the caller's name when release.yml calls this: a manual run never cancels a
+# release's build.
 concurrency:
-  group: macos-${{ github.ref }}
+  group: macos-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -98,4 +102,11 @@ jobs:
         with:
           name: Amp-Sim-App-macOS
           path: Amp-Sim-App-macOS.zip
+          retention-days: 30
+      - name: Release package (plugin, app, installer, readme, licence)
+        run: bash packaging/macos/package-release.sh "target/bundled/Amp Sim.vst3" "Amp Sim.app" Amp-Sim-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Amp-Sim-macOS
+          path: Amp-Sim-macOS.zip
           retention-days: 30

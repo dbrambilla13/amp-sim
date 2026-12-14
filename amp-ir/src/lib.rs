@@ -17,15 +17,34 @@ use amp_core::{Cabinet, MAX_IR_SECONDS, Smoothed, prepare_ir};
 pub mod levels;
 pub use levels::{CalibrationState, LevelShared, LevelStage};
 
-/// The folder the IR list is read from: `~/Music/Amp Sim/IR`, or `AMP_SIM_IR_DIR` if set.
+/// The user's home folder: `HOME`, or `USERPROFILE` on Windows, where `HOME` is usually unset.
+pub fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+/// The folder the IR list is read from: `~/Music/Amp Sim/IR` (on Windows
+/// `%USERPROFILE%\Music\Amp Sim\IR`), or `AMP_SIM_IR_DIR` if set.
 pub fn ir_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("AMP_SIM_IR_DIR") {
         return PathBuf::from(dir);
     }
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    home.join("Music").join("Amp Sim").join("IR")
+    home_dir().join("Music").join("Amp Sim").join("IR")
+}
+
+/// Open `dir` in the Finder, the Explorer or the desktop's file manager. Errors are ignored:
+/// the window shows the folder's path anyway.
+pub fn reveal(dir: &Path) {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(opener).arg(dir).spawn();
 }
 
 /// The `.wav` files in `dir`, sorted by name. Creates the folder if it is missing, so that it is

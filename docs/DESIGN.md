@@ -831,19 +831,23 @@ quello del Chime 17 ms (un'eco di stanza).
 `packaging/macos/install.sh` compila plugin e app sul Mac stesso dal codice di `main` (o di
 un branch con `--branch`, per provare una PR prima del merge) e scarica gli IR. La prima
 volta installa Rust con rustup; il codice resta in `~/Library/Caches/amp-sim/src`, così le
-volte dopo si ricompila solo quello che è cambiato. Il repository è privato, quindi git
-passa dalla GitHub CLI (`gh`) autenticata, senza toccare la configurazione globale di git;
+volte dopo si ricompila solo quello che è cambiato. Per scaricare da GitHub git passa dalla
+GitHub CLI (`gh`) autenticata (era nato per un repository privato), senza toccare la
+configurazione globale di git;
 gli IR arrivano dalla copia pubblica e se ne verifica l'hash. Con `--ci` scarica invece
-l'ultima build verde del workflow macOS. La CI lo controlla con `shellcheck`.
+l'ultima build verde del workflow macOS; con `--release` scarica e installa l'ultima versione
+pubblicata, con `--bundles DIR` installa plugin e app già compilati che trova in `DIR` (è
+quello che fa il pacchetto della release, vedi «Rilasci e sito»). La CI lo controlla con
+`shellcheck`.
 
 Compila sul Mac perché a dicembre 2026 le build macOS su GitHub Actions avevano esaurito i
 minuti gratuiti del mese: su un repository privato i minuti macOS contano dieci volte, e
 pagare non è un'opzione. Il VST3 compilato così è solo per l'architettura del Mac che lo
 compila (non universale) e non passa dal validatore Steinberg.
 
-`.github/workflows/macos.yml` quindi gira solo a mano (**Run workflow**), per esempio prima di
-dare il plugin a qualcuno con un altro Mac. Le PR hanno la CI Linux, che compila anche il
-VST3 e consuma i minuti a tariffa normale. Un solo job:
+`.github/workflows/macos.yml` quindi non gira a ogni PR né a ogni merge: si lancia a mano
+(**Run workflow**) e lo chiama il workflow **Release**. Le PR hanno la CI Linux, che compila
+anche il VST3. Un solo job:
 
 1. compila il VST3 universale (Intel e Apple Silicon) con
    `cargo xtask bundle-universal amp-plugin --release --features vst3`;
@@ -863,6 +867,9 @@ Poi, nello stesso job, l'app:
 3. avvia l'app per 10 secondi (il runner non ha una scheda audio: la finestra lo
    dice) e fallisce se esce o va in panic. Carica lo screenshot
    (`Amp-Sim-App-window`) e l'app zippata (`Amp-Sim-App-macOS`).
+
+Infine `packaging/macos/package-release.sh` mette insieme il pacchetto della release,
+`Amp-Sim-macOS` (vedi «Rilasci e sito»).
 
 ## App standalone
 
@@ -900,9 +907,12 @@ quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
 
 ## Licenze
 
-- **VST3**: è l'unico formato che si consegna (scelta dell'utente: Reaper su
-  Mac). I binding usati da nih-plug sono GPLv3: una build VST3 (feature `vst3`)
-  va distribuita rispettando la GPLv3. Per uso personale non conta.
+- **Progetto**: GPLv3 o successiva (`LICENSE`, `license` in `Cargo.toml`), con il
+  codice pubblico. Scelta di dicembre 2026 per distribuire plugin e app a chiunque: i
+  binding VST3 usati da nih-plug sono GPLv3, quindi chi riceve il VST3 deve poter avere
+  il codice con la stessa licenza. Le release di GitHub allegano anche il sorgente.
+- **VST3**: è l'unico formato che si consegna, per Mac e Windows (scelta dell'utente:
+  Reaper).
 - **CLAP**: resta nel codice e nella CI, ma non si consegna. Il plugin passa
   `clap-validator` 0.4.1 tranne due test sullo stato (`state-invalid-random` e
   `state-reproducibility-*`). Sono limiti di nih-plug alla revisione fissata:
@@ -911,7 +921,51 @@ quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
   non li incontra.
 - **AU** (Logic, GarageBand): non supportato direttamente; si può aggiungere con
   `clap-wrapper` in un secondo momento.
-- La licenza del progetto è ancora da scegliere.
+
+## Rilasci e sito
+
+Si pubblicano solo versioni numerate, mai ogni merge su `main`: per provare `main` (o una PR)
+sul Mac si compila con `packaging/macos/install.sh`, come prima.
+
+**Versione e novità.** La versione è quella del workspace in `Cargo.toml` (la legge
+`packaging/version.sh`); il plugin la dichiara all'host. `CHANGELOG.md` ha una sezione
+`## X.Y.Z` per versione, per chi suona, in inglese e poi in italiano (`### English`,
+`### Italiano`); `packaging/release-notes.sh` la estrae. La CI fallisce se manca la sezione
+della versione corrente, così non si alza la versione senza scrivere le novità.
+
+**Pubblicare.** Una PR alza `version` e aggiunge la sezione al changelog; dopo il merge,
+**Actions › Release › Run workflow** su `main` (`.github/workflows/release.yml`):
+
+1. controlla di essere su `main`, che il tag `vX.Y.Z` non esista e che ci siano le note;
+2. chiama `macos.yml` e `windows.yml`, che compilano, validano con il validatore Steinberg
+   e provano ad avviare l'app;
+3. crea la release `vX.Y.Z` con il tag, le note del changelog e due file dal nome fisso:
+   `Amp-Sim-macOS.zip` e `Amp-Sim-Windows.zip`.
+
+Nomi fissi perché il sito scarica sempre da `releases/latest/download/<nome>`.
+
+**Pacchetti.** Mac: la cartella `Amp Sim` con `Amp Sim.vst3`, `Amp Sim.app` (universali, firma
+ad hoc), `install.sh` e `Install Amp Sim.command`, che lancia `install.sh --bundles` sulla
+cartella: installa, toglie la quarantena, rifirma se serve e scarica gli IR. Windows: la
+cartella `Amp Sim` con `Amp Sim.vst3` (x86_64), `Amp Sim.exe` (senza console) e le
+istruzioni. Tutti e due hanno `README.txt` (inglese), `LEGGIMI.txt` (italiano),
+`LICENSE.txt` e `VERSIONE`. Gli IR non entrano mai nei pacchetti (licenza).
+
+Non firmati con certificati (Apple Developer ID, Authenticode): macOS e SmartScreen
+avvisano, e le istruzioni dicono come passare. Si potranno aggiungere con un account
+sviluppatore Apple e un certificato Windows.
+
+**Windows.** L'app usa WASAPI tramite cpal (niente ASIO); impostazioni in
+`%APPDATA%\Amp Sim\settings.json`, IR in `%USERPROFILE%\Music\Amp Sim\IR`. La CI Linux
+controlla che l'app compili per Windows (`x86_64-pc-windows-gnu`); il plugin si compila
+solo nel workflow Windows, perché il controllo delle allocazioni di nih-plug rifiuta quel
+target.
+
+**Sito.** `site/index.html` è una pagina statica in inglese e italiano (sceglie la lingua del
+browser, con un selettore EN/IT), pubblicata su GitHub Pages da `.github/workflows/pages.yml`
+quando `site/` cambia su `main`: https://dbrambilla13.github.io/amp-sim/. Legge versione, data
+e note dell'ultima release dall'API di GitHub, quindi una release non richiede di toccarla.
+Lo screenshot `site/rack.png` viene dall'esempio `amp-ui-egui --example preview`.
 
 ## Piano
 

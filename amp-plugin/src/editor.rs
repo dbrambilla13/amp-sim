@@ -47,16 +47,6 @@ impl Gui {
     }
 }
 
-/// Open `dir` in the Finder (or the desktop's file manager).
-fn reveal(dir: &std::path::Path) {
-    let opener = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    let _ = std::process::Command::new(opener).arg(dir).spawn();
-}
-
 /// What the window says about a finished calibration.
 fn calibration_message(result: Calibration) -> String {
     match result {
@@ -192,7 +182,7 @@ impl Host for PluginHost<'_> {
     }
 
     fn open_ir_folder(&self) {
-        reveal(&self.gui.dir);
+        cab::reveal(&self.gui.dir);
     }
 
     fn ir_status(&self) -> String {

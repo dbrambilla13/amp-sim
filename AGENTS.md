@@ -12,6 +12,10 @@ no cabinet or reverb) and the build order. Update it in the same change when a d
 - Plugin parameter ids (`#[id = …]`) are saved in hosts' projects: never rename them.
 - Cabinet IRs never enter git (`irs/` is ignored); note source and licence in `irs/README.md`.
 - Docs for the musician are in Italian; code, comments and commit messages in English.
+  Public material (the website, release packages' readmes, `CHANGELOG.md`) is in English and
+  Italian.
+- Releases are numbered and published only by the Release workflow, never on merge; see
+  "Rilasci e sito" in `docs/DESIGN.md`. Raising `version` needs its `CHANGELOG.md` section.
 
 Pull requests: the session that opens one follows it to green CI, then reviews, fixes, squash-merges
 and deletes the branch under the rules in `docs/AUTOMATION.md`.

@@ -1,6 +1,6 @@
 //! What the app remembers between runs: the audio setup and the amp's controls, as JSON in
-//! `~/Library/Application Support/Amp Sim/settings.json` (`~/.config/amp-sim` elsewhere;
-//! `AMP_SIM_SETTINGS` names another file).
+//! `~/Library/Application Support/Amp Sim/settings.json` (`%APPDATA%\Amp Sim` on Windows,
+//! `~/.config/amp-sim` elsewhere; `AMP_SIM_SETTINGS` names another file).
 
 use std::path::PathBuf;
 
@@ -228,11 +228,15 @@ pub fn path() -> PathBuf {
     if let Some(p) = std::env::var_os("AMP_SIM_SETTINGS") {
         return PathBuf::from(p);
     }
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let home = amp_ir::home_dir();
     if cfg!(target_os = "macos") {
         home.join("Library/Application Support/Amp Sim/settings.json")
+    } else if cfg!(windows) {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData").join("Roaming"))
+            .join("Amp Sim")
+            .join("settings.json")
     } else {
         std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)

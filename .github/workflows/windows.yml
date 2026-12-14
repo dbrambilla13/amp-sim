@@ -1,0 +1,80 @@
+name: Windows
+
+# Builds the VST3 and the standalone app for 64-bit Windows, checks the VST3 with Steinberg's
+# validator, starts the app to check it keeps running, and uploads the release package
+# (Amp-Sim-Windows: plugin, app, readme in English and Italian, licence). Install steps:
+# packaging/windows/README.txt.
+#
+# It runs by hand (Actions › Windows › Run workflow) and from release.yml, never on every merge.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  VST3_SDK_TAG: v3.8.1_build_84
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the VST3
+        run: cargo xtask bundle amp-plugin --release --features vst3
+      - uses: actions/cache@v4
+        id: validator
+        with:
+          path: ${{ runner.temp }}/validator
+          key: vst3-validator-${{ env.VST3_SDK_TAG }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Build Steinberg's VST3 validator
+        if: steps.validator.outputs.cache-hit != 'true'
+        run: |
+          sdk="$RUNNER_TEMP/vst3sdk"
+          git clone -q --depth 1 --branch "$VST3_SDK_TAG" --recursive --shallow-submodules \
+            https://github.com/steinbergmedia/vst3sdk.git "$sdk"
+          cmake -S "$sdk" -B "$sdk/build" \
+            -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF \
+            -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF -DSMTG_RUN_VST_VALIDATOR=OFF \
+            -DSMTG_CREATE_PLUGIN_LINK=OFF
+          cmake --build "$sdk/build" --config Release --target validator -j 4
+          mkdir -p "$RUNNER_TEMP/validator"
+          cp "$(find "$sdk/build" -name validator.exe -type f | head -1)" "$RUNNER_TEMP/validator/validator.exe"
+      - name: Validate the VST3
+        run: '"$RUNNER_TEMP/validator/validator.exe" "target/bundled/Amp Sim.vst3"'
+      - name: Build the app
+        run: cargo build --release -p amp-app
+      - name: Start the app and check it keeps running
+        # Release builds have no console: a panic shows only as the process exiting.
+        run: |
+          export AMP_SIM_SETTINGS="$RUNNER_TEMP/settings.json"
+          ./target/release/amp-sim-app.exe &
+          pid=$!
+          sleep 10
+          if ! kill -0 "$pid" 2>/dev/null; then echo "The app exited"; exit 1; fi
+          kill "$pid" || true
+      - name: Release package
+        run: |
+          dir="dist/Amp Sim"
+          mkdir -p "$dir"
+          cp -r "target/bundled/Amp Sim.vst3" "$dir/"
+          cp target/release/amp-sim-app.exe "$dir/Amp Sim.exe"
+          cp packaging/windows/README.txt packaging/windows/LEGGIMI.txt "$dir/"
+          cp LICENSE "$dir/LICENSE.txt"
+          bash packaging/version.sh > "$dir/VERSIONE"
+          (cd dist && 7z a -tzip -bso0 ../Amp-Sim-Windows.zip "Amp Sim")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Amp-Sim-Windows
+          path: Amp-Sim-Windows.zip
+          retention-days: 30
