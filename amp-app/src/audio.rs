@@ -402,6 +402,7 @@ impl OutputState {
             self.levels.before(mono, &self.shared.levels);
             self.amp.process(mono);
             self.cab.process(mono, self.cab_on);
+            self.levels.after(mono, &self.shared.levels);
             let out = &mut data[done * self.channels..(done + n) * self.channels];
             for (frame, &v) in out.chunks_exact_mut(self.channels).zip(mono.iter()) {
                 peak = peak.max(v.abs());

@@ -667,39 +667,6 @@ mod tests {
         }
     }
 
-    /// With everything at noon the archetypes come out at a similar loudness.
-    #[test]
-    fn archetypes_match_in_level_at_noon() {
-        let level = |archetype| {
-            let mut amp = Amp::new(48_000.0);
-            amp.set_controls(Controls {
-                archetype,
-                ..Controls::default()
-            });
-            amp.reset();
-            // A struck, decaying open chord at a guitar's level (0.5 V peaks).
-            let freqs = [82.4f32, 110.0, 146.8, 196.0, 246.9, 329.6];
-            let mut x: Vec<f32> = (0..96_000)
-                .map(|i| {
-                    let t = i as f32 / 48_000.0;
-                    0.09 * (-t * 2.0).exp() * freqs.iter().map(|f| (TAU * f * t).sin()).sum::<f32>()
-                })
-                .collect();
-            amp.process(&mut x);
-            20.0 * rms(&x[4_800..]).log10()
-        };
-        let levels = [
-            Archetype::AmericanClean,
-            Archetype::BritishChime,
-            Archetype::BritishCrunch,
-            Archetype::BritishLead,
-        ]
-        .map(level);
-        let spread = levels.iter().cloned().fold(f32::MIN, f32::max)
-            - levels.iter().cloned().fold(f32::MAX, f32::min);
-        assert!(spread < 6.0, "{levels:?}");
-    }
-
     /// How much the low end of a palm-muted low E swells after the attack, against the highs:
     /// (attack over 40–80 ms) of the band above 600 Hz minus the same for the band below
     /// 120 Hz, in dB. Higher is spongier.

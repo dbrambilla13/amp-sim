@@ -145,13 +145,18 @@ plugin (con **Cabinet** spento): **Add › File**, solo **Wet**, **ZL** attivo.
    Se l'ampli satura poco alza Input; se rompe troppo presto, abbassalo.
 
 Ogni stile ricorda le sue manopole e il suo Output: passando da uno stile all'altro
-ritrovi le regolazioni di ciascuno. Output parte da 0 dB, British Crunch, British Lead, Boutique Crunch e Modern High Gain da −12 dB.
+ritrovi le regolazioni di ciascuno. Output parte da 0 dB per tutti: a ore 12 gli stili
+escono allo stesso volume.
+
+Se cambi Gain, Master o cassa e il volume cambia molto, premi **Auto** accanto a
+**Output** e suona per sei secondi come suonerai: Output si regola perché il suono arrivi
+al volume comune a tutti gli stili (−18 LUFS). Agisce solo quando lo premi.
 
 ## Live
 
-- **Livelli**: con tutte le manopole a ore 12 i tre stili escono a un volume simile,
-  circa −20 dBFS RMS. Alzando il Master il volume cresce come su un ampli vero: sul
-  Clean fino a 20 dB. Usa **Output** per rimettere a posto il livello, e tieni
+- **Livelli**: con tutte le manopole a ore 12 gli stili escono allo stesso volume,
+  circa −18 LUFS. Alzando il Master il volume cresce come su un ampli vero: sul
+  Clean fino a 20 dB. Usa **Output** (o il suo **Auto**) per rimettere a posto il livello, e tieni
   d'occhio il meter del master di Reaper (sopra 0 dBFS la scheda distorce).
 - **CPU**: per blocco il plugin usa in media il 20–35% di un core di un computer recente
   (misura su Linux; un Mac Apple Silicon di solito è più veloce), con picchi entro il

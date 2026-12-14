@@ -33,7 +33,8 @@ pub struct Chain {
     /// Gain between the Master pot and the power amp, in dB: sets how hard the power amp is
     /// driven with everything at noon. Calibrated by ear and measurement, not copied.
     pub drive_db: f64,
-    /// Output level, in dB: brings the three archetypes to a similar loudness at noon.
+    /// Output level, in dB: brings every archetype to [`crate::OUTPUT_TARGET_LUFS`] at noon
+    /// (a guitar peaking at 1 V, through a cabinet IR of unit energy).
     pub level_db: f64,
 }
 
@@ -74,7 +75,7 @@ impl Chain {
         // power amp is driven much harder into its clipping.
         gain_taper: 1.0,
         drive_db: 34.0,
-        level_db: -5.9,
+        level_db: -9.3,
     };
 
     /// Reference: 1959 Super Lead, high-treble input (July 1970 drawing). The first cathode is
@@ -129,7 +130,7 @@ impl Chain {
         power: PowerValues::BRITISH_CRUNCH,
         gain_taper: 100.0,
         drive_db: 22.0,
-        level_db: -6.3,
+        level_db: -15.6,
     };
 
     /// Reference: AC30 with the Top Boost: a gain stage and a cathode follower before the tone
@@ -166,7 +167,7 @@ impl Chain {
         // the preamp.
         gain_taper: 3.5,
         drive_db: -18.0,
-        level_db: -8.1,
+        level_db: -14.1,
     };
 
     /// Reference: Marshall JCM800 2203. The 1959's two stages plus a cold clipper: the input
@@ -214,7 +215,7 @@ impl Chain {
         // the power amp joins in, as on a 2203 with the master up.
         gain_taper: 100.0,
         drive_db: -4.0,
-        level_db: 3.5,
+        level_db: -11.4,
     };
 
     /// Reference: Trainwreck Express. The first triode drives the tone stack straight from its
@@ -250,7 +251,7 @@ impl Chain {
         power: PowerValues::BOUTIQUE_CRUNCH,
         gain_taper: 100.0,
         drive_db: 0.0,
-        level_db: 0.0,
+        level_db: -13.3,
     };
 
     /// Reference: Peavey 5150, lead channel. The input stage, the lead Gain pot behind a mixer
@@ -300,7 +301,7 @@ impl Chain {
         power: PowerValues::MODERN_HIGH_GAIN,
         gain_taper: 100.0,
         drive_db: -25.0,
-        level_db: 22.0,
+        level_db: 21.0,
     };
 
     /// The stage whose plate drives the follower or the stack: the last one.

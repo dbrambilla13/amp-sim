@@ -364,6 +364,15 @@ impl App {
                     self.settings.amp.input_db = (db * 10.0).round() / 10.0;
                     format!("Input set to {db:+.1} dB")
                 }
+                Calibration::OutputChangeDb(db) => {
+                    let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
+                    let k = self.settings.amp.knobs_mut();
+                    k.output_db = ((k.output_db + db) * 10.0)
+                        .round()
+                        .clamp(lo * 10.0, hi * 10.0)
+                        / 10.0;
+                    format!("Output changed by {db:+.1} dB")
+                }
                 Calibration::Silent => {
                     "No signal: check the input and play during the count".to_string()
                 }
@@ -430,7 +439,6 @@ impl App {
                     levels.start_calibration();
                 }
                 ui.end_row();
-                let default_output = amp.style.default_output_db();
                 let k = amp.knobs_mut();
                 for (name, value) in [
                     ("Gain", &mut k.gain),
@@ -447,10 +455,28 @@ impl App {
                     ui,
                     "Output",
                     &mut k.output_db,
-                    -24.0..=12.0,
-                    default_output,
+                    amp_core::OUTPUT_DB_RANGE.0..=amp_core::OUTPUT_DB_RANGE.1,
+                    0.0,
                     " dB",
                 );
+                let label = match levels.output_state() {
+                    CalibrationState::Listening(progress) => format!(
+                        "Play! {:.0} s",
+                        amp_core::CALIBRATION_SECONDS * (1.0 - progress)
+                    ),
+                    _ => "Auto".to_string(),
+                };
+                if ui
+                    .button(label)
+                    .on_hover_text(
+                        "Listen for a few seconds and set Output to the common level: \
+                         play as you will play",
+                    )
+                    .clicked()
+                {
+                    *message = None;
+                    levels.start_output_calibration();
+                }
                 ui.end_row();
             });
         let note = match &*message {

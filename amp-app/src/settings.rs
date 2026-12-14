@@ -58,15 +58,6 @@ impl Style {
         (Style::Lead, "British Lead"),
     ];
 
-    /// Output level the style starts from, in dB: the British Crunch and Lead are the loudest
-    /// at noon.
-    pub fn default_output_db(self) -> f32 {
-        match self {
-            Style::Crunch | Style::Lead => -12.0,
-            Style::Chime | Style::Clean => 0.0,
-        }
-    }
-
     pub fn archetype(self) -> Archetype {
         match self {
             Style::Chime => Archetype::BritishChime,
@@ -104,24 +95,9 @@ impl Knobs {
             output_db,
         }
     }
-
-    fn clean() -> Self {
-        Self::noon(Style::Clean.default_output_db())
-    }
-
-    fn crunch() -> Self {
-        Self::noon(Style::Crunch.default_output_db())
-    }
-
-    fn lead() -> Self {
-        Self::noon(Style::Lead.default_output_db())
-    }
-
-    fn chime() -> Self {
-        Self::noon(Style::Chime.default_output_db())
-    }
 }
 
+/// Every style starts at the same Output: the archetypes match in level at noon.
 impl Default for Knobs {
     fn default() -> Self {
         Self::noon(0.0)
@@ -155,13 +131,9 @@ impl Default for Pedal {
 pub struct Amp {
     pub style: Style,
     pub input_db: f32,
-    #[serde(default = "Knobs::clean")]
     pub clean: Knobs,
-    #[serde(default = "Knobs::crunch")]
     pub crunch: Knobs,
-    #[serde(default = "Knobs::lead")]
     pub lead: Knobs,
-    #[serde(default = "Knobs::chime")]
     pub chime: Knobs,
     pub speaker_load: bool,
     /// The Crunch's inputs jumped.
@@ -180,10 +152,10 @@ impl Default for Amp {
         Self {
             style: Style::Clean,
             input_db: DEFAULT_INPUT_DB,
-            clean: Knobs::clean(),
-            crunch: Knobs::crunch(),
-            lead: Knobs::lead(),
-            chime: Knobs::chime(),
+            clean: Knobs::default(),
+            crunch: Knobs::default(),
+            lead: Knobs::default(),
+            chime: Knobs::default(),
             speaker_load: true,
             jumped: false,
             pedal: Pedal::default(),
@@ -305,7 +277,7 @@ mod tests {
         assert_eq!(partial.amp.crunch.gain, 3.0);
         assert_eq!(partial.amp.chime, Knobs::noon(0.0));
         // Settings saved before the British Lead existed start it at noon.
-        assert_eq!(partial.amp.lead, Knobs::noon(-12.0));
+        assert_eq!(partial.amp.lead, Knobs::noon(0.0));
         assert_eq!(partial.audio.buffer, DEFAULT_BUFFER);
         assert_eq!(partial.amp.input_db, DEFAULT_INPUT_DB);
     }
@@ -322,7 +294,7 @@ mod tests {
     #[test]
     fn each_style_keeps_its_own_knobs() {
         let mut amp = Amp::default();
-        assert_eq!(amp.crunch.output_db, -12.0);
+        assert_eq!(amp.crunch.output_db, 0.0);
         amp.style = Style::Crunch;
         amp.knobs_mut().gain = 8.0;
         assert_eq!(amp.controls().gain, 0.8);

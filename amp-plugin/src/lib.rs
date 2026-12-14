@@ -94,7 +94,7 @@ struct AmpKnobs {
 }
 
 impl AmpKnobs {
-    fn new(output_db: f32) -> Self {
+    fn new() -> Self {
         Self {
             gain: knob("Gain"),
             bass: knob("Bass"),
@@ -104,10 +104,10 @@ impl AmpKnobs {
             master: knob("Master"),
             output_db: FloatParam::new(
                 "Output",
-                output_db,
+                DEFAULT_OUTPUT_DB,
                 FloatRange::Linear {
-                    min: -24.0,
-                    max: 12.0,
+                    min: amp_core::OUTPUT_DB_RANGE.0,
+                    max: amp_core::OUTPUT_DB_RANGE.1,
                 },
             )
             .with_step_size(0.1)
@@ -117,14 +117,9 @@ impl AmpKnobs {
     }
 }
 
-/// Output level each style starts from, in dB: the British Crunch and Lead are the loudest at
-/// noon.
-fn default_output_db(style: Style) -> f32 {
-    match style {
-        Style::Crunch | Style::Lead | Style::Boutique | Style::Modern => -12.0,
-        Style::Chime | Style::Clean => 0.0,
-    }
-}
+/// Output level every style starts from, in dB: each archetype's own output level
+/// ([`amp_core::Chain::level_db`]) already brings it to [`amp_core::OUTPUT_TARGET_LUFS`] at noon.
+const DEFAULT_OUTPUT_DB: f32 = 0.0;
 
 /// Parameter ids are stored in hosts' projects: never rename them. American Clean keeps the
 /// ids every style shared before each had its own set.
@@ -196,12 +191,12 @@ impl Default for AmpParams {
         Self {
             editor_state: editor::default_state(),
             style: EnumParam::new("Style", Style::Clean),
-            clean: AmpKnobs::new(default_output_db(Style::Clean)),
-            crunch: AmpKnobs::new(default_output_db(Style::Crunch)),
-            chime: AmpKnobs::new(default_output_db(Style::Chime)),
-            lead: AmpKnobs::new(default_output_db(Style::Lead)),
-            boutique: AmpKnobs::new(default_output_db(Style::Boutique)),
-            modern: AmpKnobs::new(default_output_db(Style::Modern)),
+            clean: AmpKnobs::new(),
+            crunch: AmpKnobs::new(),
+            chime: AmpKnobs::new(),
+            lead: AmpKnobs::new(),
+            boutique: AmpKnobs::new(),
+            modern: AmpKnobs::new(),
             input_channel: EnumParam::new("Input channel", InputChannel::One),
             // An interface's instrument input reaches 0 dBFS at about 3-5 V: with the strongest
             // strums peaking near -12 dBFS, +12 dB puts about 1 V into the amp, like a guitar.
@@ -384,6 +379,7 @@ impl Plugin for AmpPlugin {
             self.amp.process(first);
             let cab_on = self.params.cab.value() && self.params.rack().contains(ModuleKind::Cab);
             self.cab.process(first, cab_on);
+            self.levels.after(first, &self.level_shared);
             for other in rest {
                 other.copy_from_slice(first);
             }
@@ -483,9 +479,17 @@ mod tests {
     #[test]
     fn each_style_keeps_its_own_settings() {
         let p = AmpParams::default();
-        assert_eq!(p.crunch.output_db.value(), -12.0);
-        assert_eq!(p.clean.output_db.value(), 0.0);
-        assert_eq!(p.lead.output_db.value(), -12.0);
+        // Every style starts at the same Output: the archetypes match in level at noon.
+        for k in [
+            &p.clean,
+            &p.crunch,
+            &p.chime,
+            &p.lead,
+            &p.boutique,
+            &p.modern,
+        ] {
+            assert_eq!(k.output_db.value(), 0.0);
+        }
         // Ids: American Clean keeps the old ones, the others are prefixed.
         let ids: Vec<String> = p.param_map().into_iter().map(|(id, _, _)| id).collect();
         for id in [

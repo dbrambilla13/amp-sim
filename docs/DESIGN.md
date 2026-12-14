@@ -573,9 +573,18 @@ Nel plugin c'è un gruppo di parametri per stile: American Clean tiene gli id di
 con il prefisso `crunch_`, `chime_`, `lead_`, `boutique_` e `modern_`.
 Un progetto salvato prima ritrova le sue manopole sull'American Clean.
 
-Output parte da 0 dB, tranne il British Crunch che parte da −12 dB: a ore 12 è il più
-forte, e −12 dB è il valore scelto ascoltando. British Lead, Boutique Crunch e Modern High Gain, tarati allo stesso volume del
-Crunch, partono anche loro da −12 dB.
+Output parte da 0 dB per tutti gli stili: il livello proprio di ogni archetipo
+(`Chain::level_db`) li porta già allo stesso volume a ore 12, −18 LUFS
+(`OUTPUT_TARGET_LUFS`). La misura: chitarra sintetica a singolo e humbucker con Input come
+lo mette Input Auto (picco a 1 V), manopole a ore 12, cassa 4x12 (IR a energia unitaria,
+come nel plugin), loudness BS.1770. Gli stili restano entro ±1 dB; con le casse proprie di
+ogni stile pure, salvo IR molto scure (una del Twin è 7 dB sotto: lì serve Output Auto).
+−18 LUFS lascia al Clean, che ha i picchi più alti, una pennata forte sotto 0 dBFS.
+`archetypes_come_out_at_the_same_loudness_at_noon` (amp-cli) lo verifica con una cassa
+approssimata da filtri.
+
+Un progetto salvato prima tiene l'Output che aveva (−12 dB su Crunch, Lead, Boutique e
+Modern): lì il volume cambia, e Output Auto lo rimette a posto.
 
 ## Livelli automatici
 
@@ -589,11 +598,15 @@ Crunch, partono anche loro da −12 dB.
   parametro dalla finestra, come un gesto dell'utente: l'host lo registra e lo salva.
   Una calibrazione e non un adattamento continuo, perché il livello d'ingresso è parte
   del suono: una regolazione continua farebbe da compressore davanti all'ampli.
-- **Output Auto**: c'era (un guadagno dopo la cassa che portava l'RMS d'uscita a quello
-  della chitarra grezza) ed è stato tolto: all'ascolto non funzionava. Inseguendo il
-  volume della chitarra pulita cambiava il livello mentre si suonava e annullava la
-  differenza di volume tra Master e Gain, che fa parte del suono. Il parametro `autoout`
-  non esiste più: un progetto che lo aveva lo ignora.
+- **Output Auto**: come Input Auto, una calibrazione su richiesta e non un adattamento
+  continuo. L'audio ascolta l'uscita (dopo Output e cassa) per 6 s e ne misura la loudness
+  (BS.1770: pesatura K, blocchi di 400 ms, gate assoluto a −70 LUFS e relativo a −10 LU,
+  così le pause non contano). Output cambia di quanto serve per arrivare a −18 LUFS, nei
+  limiti del parametro (−24…+12 dB). Serve dopo aver cambiato Gain, Master o cassa.
+  Prima c'era un Output automatico continuo (un guadagno che inseguiva l'RMS della
+  chitarra grezza) ed è stato tolto: cambiava il livello mentre si suonava e annullava la
+  differenza di volume tra Master e Gain. Questo invece agisce solo quando lo si preme. Il
+  parametro `autoout` non esiste più: un progetto che lo aveva lo ignora.
 
 Origine: il musicista suonava con Input a +9 dB e la sua DI ha i picchi a −3,4 dBFS,
 cioè circa 2 V all'ampli, il doppio del riferimento.
