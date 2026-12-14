@@ -2,15 +2,22 @@
 # Install (or update) Amp Sim on a Mac: the VST3 plugin, the standalone app and four free
 # cabinet IRs. By default it builds them here from the source of `main` (macOS minutes on
 # GitHub Actions count ten times on a private repository, so we do not spend them); `--ci`
-# takes the latest green build of the "macOS VST3" workflow instead.
+# takes the latest green build of the "macOS VST3" workflow instead; `--source DIR` builds a
+# copy of the source that is already on this Mac, with no GitHub at all.
 #
-# The repository is private, so it goes through the GitHub CLI (`gh`), signed in to an
-# account that can read it. Usage:
+# The repository is private, so without `--source` it goes through the GitHub CLI (`gh`),
+# signed in to an account that can read it. Usage:
 #
 #   bash install.sh                    # build main here: plugin, app and IRs
 #   bash install.sh --branch NAME      # build a branch (a pull request) to try it first
 #   bash install.sh --ci               # download main's build from GitHub Actions
+#   bash install.sh --source DIR       # build the source in DIR (a package from pack.sh)
 #   bash install.sh --no-app           # also --no-vst3, --no-irs
+#
+# A package made by `packaging/macos/pack.sh` holds the source and an "Installa Amp Sim.command"
+# that runs this script with `--source`: no GitHub account is needed. Its builds share one
+# target directory in ~/Library/Caches/amp-sim/target, so a newer package rebuilds only what
+# changed.
 #
 # Or straight from GitHub, without downloading this file first (once gh is signed in):
 #
@@ -28,32 +35,43 @@ IR_DIR="$HOME/Music/Amp Sim/IR"
 
 SRC="$HOME/Library/Caches/amp-sim/src"
 
-want_vst3=1 want_app=1 want_irs=1 from_ci=0 branch=main
+want_vst3=1 want_app=1 want_irs=1 from_ci=0 branch=main source_dir=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-vst3) want_vst3=0 ;;
     --no-app) want_app=0 ;;
     --no-irs) want_irs=0 ;;
     --ci) from_ci=1 ;;
+    --source)
+      [ $# -ge 2 ] || { echo "--source vuole la cartella del codice" >&2; exit 2; }
+      source_dir="$2"
+      shift
+      ;;
     --branch)
       [ $# -ge 2 ] || { echo "--branch vuole il nome del branch" >&2; exit 2; }
       branch="$2"
       shift
       ;;
-    -h | --help) echo "Opzioni: --branch NOME, --ci, --no-vst3, --no-app, --no-irs"; exit 0 ;;
+    -h | --help) echo "Opzioni: --branch NOME, --ci, --source CARTELLA, --no-vst3, --no-app, --no-irs"; exit 0 ;;
     *) echo "Opzione sconosciuta: $1 (vedi --help)" >&2; exit 2 ;;
   esac
   shift
 done
 [ "$from_ci" = 0 ] || [ "$branch" = main ] || { echo "--ci prende solo le build di main" >&2; exit 2; }
+if [ -n "$source_dir" ]; then
+  [ "$from_ci" = 0 ] && [ "$branch" = main ] || { echo "--source non va con --ci o --branch" >&2; exit 2; }
+  [ -f "$source_dir/Cargo.toml" ] || { echo "In $source_dir non c'è il codice di Amp Sim" >&2; exit 2; }
+  source_dir="$(cd "$source_dir" && pwd)"
+fi
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 fail() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)" = Darwin ] || fail "Questo script è per macOS."
 
-# --- GitHub CLI ---------------------------------------------------------------------------
-if ! command -v gh >/dev/null; then
+# --- GitHub CLI (not with --source, nor for the IRs alone) ----------------------------------
+needs_gh() { [ -z "$source_dir" ] && { [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; }; }
+if needs_gh && ! command -v gh >/dev/null; then
   if command -v brew >/dev/null; then
     say "Installo la GitHub CLI (gh) con Homebrew…"
     brew install gh
@@ -61,7 +79,7 @@ if ! command -v gh >/dev/null; then
     fail "Serve la GitHub CLI (gh). Scarica l'installer per macOS da https://cli.github.com, installalo e rilancia questo script."
   fi
 fi
-if ! gh auth status >/dev/null 2>&1; then
+if needs_gh && ! gh auth status >/dev/null 2>&1; then
   say "Accedi a GitHub (si apre il browser):"
   gh auth login --hostname github.com --git-protocol https --web
 fi
@@ -110,30 +128,40 @@ if [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; then
       curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
       export PATH="$HOME/.cargo/bin:$PATH"
     fi
-    # git signs in through gh, without touching the global git configuration.
-    git_gh() { git -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"; }
-    if [ ! -d "$SRC/.git" ]; then
-      say "Scarico il codice…"
-      mkdir -p "$(dirname "$SRC")"
-      git_gh clone -q "https://github.com/$REPO.git" "$SRC"
+    if [ -n "$source_dir" ]; then
+      src="$source_dir"
+      export CARGO_TARGET_DIR="$HOME/Library/Caches/amp-sim/target"
+      target="$CARGO_TARGET_DIR"
+      say "Compilo il codice in $src"
+      [ ! -f "$src/COMMIT" ] || echo "Commit $(cat "$src/COMMIT")"
+    else
+      src="$SRC"
+      target="$SRC/target"
+      # git signs in through gh, without touching the global git configuration.
+      git_gh() { git -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"; }
+      if [ ! -d "$SRC/.git" ]; then
+        say "Scarico il codice…"
+        mkdir -p "$(dirname "$SRC")"
+        git_gh clone -q "https://github.com/$REPO.git" "$SRC"
+      fi
+      say "Aggiorno il codice al branch $branch…"
+      git_gh -C "$SRC" fetch -q origin "$branch" || fail "Branch $branch non trovato su GitHub."
+      git -C "$SRC" checkout -q --force --detach FETCH_HEAD
+      git -C "$SRC" log -1 --format='Commit %h: %s'
     fi
-    say "Aggiorno il codice al branch $branch…"
-    git_gh -C "$SRC" fetch -q origin "$branch" || fail "Branch $branch non trovato su GitHub."
-    git -C "$SRC" checkout -q --force --detach FETCH_HEAD
-    git -C "$SRC" log -1 --format='Commit %h: %s'
     if [ "$want_vst3" = 1 ]; then
       say "Compilo il plugin VST3 (la prima volta qualche minuto)…"
-      (cd "$SRC" && cargo xtask bundle amp-plugin --release --features vst3)
+      (cd "$src" && cargo xtask bundle amp-plugin --release --features vst3)
       mkdir -p "$work/vst3"
-      ditto "$SRC/target/bundled/Amp Sim.vst3" "$work/vst3/Amp Sim.vst3"
+      ditto "$target/bundled/Amp Sim.vst3" "$work/vst3/Amp Sim.vst3"
       codesign --force --deep --sign - "$work/vst3/Amp Sim.vst3"
     fi
     if [ "$want_app" = 1 ]; then
       say "Compilo l'app…"
-      (cd "$SRC" && cargo build --release -p amp-app)
+      (cd "$src" && cargo build --release -p amp-app)
       mkdir -p "$work/app/Amp Sim.app/Contents/MacOS"
-      cp "$SRC/packaging/macos/Info.plist" "$work/app/Amp Sim.app/Contents/Info.plist"
-      cp "$SRC/target/release/amp-sim-app" "$work/app/Amp Sim.app/Contents/MacOS/amp-sim-app"
+      cp "$src/packaging/macos/Info.plist" "$work/app/Amp Sim.app/Contents/Info.plist"
+      cp "$target/release/amp-sim-app" "$work/app/Amp Sim.app/Contents/MacOS/amp-sim-app"
       codesign --force --deep --sign - "$work/app/Amp Sim.app"
     fi
   fi
