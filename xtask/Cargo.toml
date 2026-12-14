@@ -4,6 +4,7 @@ description = "Bundles the plugin: `cargo xtask bundle amp-plugin --release`."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 nih_plug_xtask.workspace = true

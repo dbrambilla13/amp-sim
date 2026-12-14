@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amp Sim: circuit-modelled guitar amp, VST3 and app</title>
+<meta name="description" content="A guitar amplifier simulated from the circuit, in real time. Free VST3 plugin and standalone app for Mac and Windows. · Amplificatore per chitarra simulato dal circuito: plugin VST3 e app gratuiti per Mac e Windows.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M16 16 L16 8' stroke='%23f2b33d' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #000;
+    --panel: #0d0d0d;
+    --line: #2a2a2a;
+    --text: #f2f2f2;
+    --muted: #9a9a9a;
+    --amber: #f2b33d;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); color: var(--text); font: 17px/1.6 var(--sans); }
+  body { margin: 0; }
+  a { color: var(--text); text-underline-offset: 3px; }
+  a:hover { color: var(--amber); }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  /* One language at a time: <html data-lang> picks which [lang] elements show. */
+  html[data-lang="en"] [lang="it"]:not(html),
+  html[data-lang="it"] [lang="en"]:not(html) { display: none !important; }
+
+  header.top { display: flex; justify-content: space-between; align-items: center; padding: 20px 0; }
+  .brand { font-family: var(--mono); letter-spacing: .08em; font-size: 14px; color: var(--muted); }
+  .brand b { color: var(--text); font-weight: 600; }
+  .langs { display: flex; gap: 4px; }
+  .langs button {
+    font: 13px var(--mono); color: var(--muted); background: none; cursor: pointer;
+    border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px;
+  }
+  .langs button[aria-pressed="true"] { color: var(--bg); background: var(--text); border-color: var(--text); }
+
+  .hero { padding: 56px 0 32px; }
+  .hero h1 { font-size: clamp(36px, 6vw, 64px); line-height: 1.05; margin: 0 0 18px; font-weight: 650; letter-spacing: -.02em; }
+  .hero h1 .dot { color: var(--amber); }
+  .hero p.lead { font-size: 20px; color: #cfcfcf; max-width: 640px; margin: 0 0 32px; }
+
+  .downloads { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .btn {
+    display: inline-flex; flex-direction: column; text-decoration: none; min-width: 210px;
+    border: 1.5px solid var(--text); border-radius: 10px; padding: 12px 20px;
+  }
+  .btn strong { font-size: 17px; }
+  .btn small { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .btn.primary { background: var(--text); color: var(--bg); }
+  .btn.primary small { color: #555; }
+  .btn:hover { border-color: var(--amber); color: inherit; }
+  .btn.primary:hover { background: var(--amber); color: var(--bg); }
+  .version { font-family: var(--mono); font-size: 13px; color: var(--muted); margin-top: 14px; }
+  .version a { color: var(--muted); }
+
+  figure.shot { margin: 48px 0 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #000; }
+  figure.shot img { display: block; width: 100%; height: auto; }
+  figure.shot figcaption { font-family: var(--mono); font-size: 12px; color: var(--muted); padding: 10px 16px; border-top: 1px solid var(--line); }
+
+  section { padding: 64px 0 0; }
+  h2 { font-family: var(--mono); font-weight: 500; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0 0 20px; }
+  h2 span.n { color: var(--amber); margin-right: 10px; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; }
+  .card p { margin: 0; color: #c4c4c4; font-size: 15.5px; }
+
+  .styles { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .styles span { font-family: var(--mono); font-size: 13px; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; }
+
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .steps ol { margin: 8px 0 0; padding-left: 20px; color: #c4c4c4; font-size: 15.5px; }
+  .steps li { margin: 4px 0; }
+  code { font-family: var(--mono); font-size: .88em; background: #1a1a1a; border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
+
+  #notes .card { max-width: 760px; }
+  #notes ul { margin: 6px 0 0; padding-left: 20px; color: #c4c4c4; }
+  #notes li { margin: 4px 0; }
+  #notes .when { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+
+  footer { margin: 80px 0 0; padding: 28px 0 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  footer p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <div class="brand"><b>AMP SIM</b> · VST3 · APP</div>
+  <div class="langs" role="group" aria-label="Language / Lingua">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="it" aria-pressed="false">IT</button>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <h1 lang="en">A guitar amp, simulated from its circuit<span class="dot">.</span></h1>
+    <h1 lang="it">Un ampli per chitarra, simulato dal suo circuito<span class="dot">.</span></h1>
+    <p class="lead" lang="en">Tubes, tone stack, power amp and speaker load, modelled stage by stage and run in real time. It feels like an amp under your fingers: it cleans up when you play softly and breaks up when you dig in.</p>
+    <p class="lead" lang="it">Valvole, tone stack, finale e carico dell'altoparlante, modellati stadio per stadio e calcolati in tempo reale. Sotto le dita risponde come un ampli: pulisce quando suoni piano e rompe quando attacchi forte.</p>
+
+    <div class="downloads">
+      <a class="btn" id="dl-mac" href="https://github.com/dbrambilla13/amp-sim/releases/latest/download/Amp-Sim-macOS.zip">
+        <strong lang="en">Download for Mac</strong><strong lang="it">Scarica per Mac</strong>
+        <small>Intel · Apple Silicon · VST3 + app</small>
+      </a>
+      <a class="btn" id="dl-win" href="https://github.com/dbrambilla13/amp-sim/releases/latest/download/Amp-Sim-Windows.zip">
+        <strong lang="en">Download for Windows</strong><strong lang="it">Scarica per Windows</strong>
+        <small>64-bit · VST3 + app</small>
+      </a>
+    </div>
+    <div class="version" id="version">
+      <span lang="en">Free and open source · <a href="https://github.com/dbrambilla13/amp-sim/releases">all versions</a></span>
+      <span lang="it">Gratuito e open source · <a href="https://github.com/dbrambilla13/amp-sim/releases">tutte le versioni</a></span>
+    </div>
+
+    <figure class="shot">
+      <img src="rack.png" width="1600" height="426" alt="Amp Sim's window: a pedal, the amp head and a 4x12 cabinet in a five-slot chain">
+      <figcaption lang="en">The plugin window: pedal, amp, cabinet, in a chain of five slots.</figcaption>
+      <figcaption lang="it">La finestra del plugin: pedale, testata e cassa, in una catena di cinque slot.</figcaption>
+    </figure>
+  </div>
+
+  <section id="features">
+    <h2><span class="n">01</span><span lang="en">What's inside</span><span lang="it">Cosa c'è</span></h2>
+    <div class="grid">
+      <div class="card">
+        <h3 lang="en">Six amp styles</h3><h3 lang="it">Sei stili d'ampli</h3>
+        <p lang="en">From glassy chime to modern high gain, each with its own preamp, tone stack and power amp.</p>
+        <p lang="it">Dal chime cristallino all'high gain moderno, ognuno con il suo preamplificatore, tone stack e finale.</p>
+        <div class="styles"><span>British Chime</span><span>American Clean</span><span>British Crunch</span><span>British Lead</span><span>Boutique Crunch</span><span>Modern High Gain</span></div>
+      </div>
+      <div class="card">
+        <h3 lang="en">Touch first</h3><h3 lang="it">Prima di tutto il tocco</h3>
+        <p lang="en">Power-supply sag, a power amp with negative feedback and presence, and a simulated speaker load: the dynamics come from the circuit, not from a curve.</p>
+        <p lang="it">Sag dell'alimentazione, finale con controreazione e presence, carico di altoparlante simulato: la dinamica viene dal circuito, non da una curva.</p>
+      </div>
+      <div class="card">
+        <h3 lang="en">Plugin and app</h3><h3 lang="it">Plugin e app</h3>
+        <p lang="en">A VST3 for Reaper and other hosts, with no added latency, plus a standalone app with its own audio settings for playing without a DAW.</p>
+        <p lang="it">Un VST3 per Reaper e gli altri host, senza latenza aggiunta, e un'app standalone con la sua configurazione audio per suonare senza DAW.</p>
+      </div>
+      <div class="card">
+        <h3 lang="en">Levels that look after themselves</h3><h3 lang="it">Livelli che si regolano da soli</h3>
+        <p lang="en"><b>Auto</b> sets the input from how you play, and brings every style to the same loudness.</p>
+        <p lang="it"><b>Auto</b> regola l'ingresso da come suoni e porta tutti gli stili allo stesso volume.</p>
+      </div>
+      <div class="card">
+        <h3 lang="en">Your cabinet</h3><h3 lang="it">La tua cassa</h3>
+        <p lang="en">Load any impulse response (<code>.wav</code>). On Mac the installer fetches four free ones to start with.</p>
+        <p lang="it">Carica l'impulse response che vuoi (<code>.wav</code>). Su Mac l'installer ne scarica quattro gratuite per iniziare.</p>
+      </div>
+      <div class="card">
+        <h3 lang="en">Free software</h3><h3 lang="it">Software libero</h3>
+        <p lang="en">GPLv3, written in Rust. Read the code, change it, share it: <a href="https://github.com/dbrambilla13/amp-sim">github.com/dbrambilla13/amp-sim</a>.</p>
+        <p lang="it">GPLv3, scritto in Rust. Leggi il codice, modificalo, condividilo: <a href="https://github.com/dbrambilla13/amp-sim">github.com/dbrambilla13/amp-sim</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2><span class="n">02</span><span lang="en">Install</span><span lang="it">Installazione</span></h2>
+    <div class="steps">
+      <div class="card">
+        <h3>Mac</h3>
+        <ol lang="en">
+          <li>Download and open the zip.</li>
+          <li>Double-click <b>Install Amp Sim.command</b>: it installs the plugin and the app and downloads four cabinet IRs.</li>
+          <li>If macOS refuses (“unidentified developer”): in the Terminal type <code>bash </code>, drag the file in and press Return.</li>
+          <li>Reaper: <i>Settings › Plug-ins › VST › Re-scan</i>, then add <b>VST3: Amp Sim</b>.</li>
+        </ol>
+        <ol lang="it">
+          <li>Scarica e apri lo zip.</li>
+          <li>Doppio clic su <b>Install Amp Sim.command</b>: installa plugin e app e scarica quattro IR di casse.</li>
+          <li>Se macOS lo rifiuta («sviluppatore non identificato»): nel Terminale scrivi <code>bash </code>, trascina dentro il file e premi Invio.</li>
+          <li>Reaper: <i>Settings › Plug-ins › VST › Re-scan</i>, poi aggiungi <b>VST3: Amp Sim</b>.</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h3>Windows</h3>
+        <ol lang="en">
+          <li>Download and unzip.</li>
+          <li>Copy the <b>Amp Sim.vst3</b> folder into <code>C:\Program Files\Common Files\VST3</code>.</li>
+          <li><b>Amp Sim.exe</b> is the app: no installation. If SmartScreen warns, click <i>More info › Run anyway</i>.</li>
+          <li>Put cabinet IRs in <code>Music\Amp Sim\IR</code>: the README in the zip says where to find free ones.</li>
+        </ol>
+        <ol lang="it">
+          <li>Scarica e decomprimi.</li>
+          <li>Copia la cartella <b>Amp Sim.vst3</b> in <code>C:\Program Files\Common Files\VST3</code>.</li>
+          <li><b>Amp Sim.exe</b> è l'app: nessuna installazione. Se SmartScreen avvisa, premi <i>Ulteriori informazioni › Esegui comunque</i>.</li>
+          <li>Metti gli IR delle casse in <code>Musica\Amp Sim\IR</code>: il LEGGIMI nello zip dice dove trovarne di gratuiti.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section id="notes">
+    <h2><span class="n">03</span><span lang="en">What's new</span><span lang="it">Novità</span></h2>
+    <div class="card" id="notes-body">
+      <p lang="en">The release notes are on <a href="https://github.com/dbrambilla13/amp-sim/releases">GitHub</a>.</p>
+      <p lang="it">Le note di versione sono su <a href="https://github.com/dbrambilla13/amp-sim/releases">GitHub</a>.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p lang="en">Amp Sim is free software under the <a href="https://github.com/dbrambilla13/amp-sim/blob/main/LICENSE">GNU GPL v3</a>.</p>
+  <p lang="it">Amp Sim è software libero sotto licenza <a href="https://github.com/dbrambilla13/amp-sim/blob/main/LICENSE">GNU GPL v3</a>.</p>
+  <p><a href="https://github.com/dbrambilla13/amp-sim">Source</a> · <a href="https://github.com/dbrambilla13/amp-sim/releases">Releases</a> · <a href="https://github.com/dbrambilla13/amp-sim/issues" lang="en">Report a problem</a><a href="https://github.com/dbrambilla13/amp-sim/issues" lang="it">Segnala un problema</a></p>
+</footer>
+
+</div>
+
+<script>
+(() => {
+  const REPO = "dbrambilla13/amp-sim";
+  const root = document.documentElement;
+
+  // Language: saved choice, else the browser's, else English.
+  const saved = localStorage.getItem("lang");
+  setLang(saved || ((navigator.language || "").toLowerCase().startsWith("it") ? "it" : "en"));
+  document.querySelectorAll("[data-set-lang]").forEach((b) =>
+    b.addEventListener("click", () => { setLang(b.dataset.setLang); localStorage.setItem("lang", b.dataset.setLang); }));
+
+  function setLang(lang) {
+    root.dataset.lang = lang;
+    root.lang = lang;
+    document.querySelectorAll("[data-set-lang]").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.setLang === lang)));
+  }
+
+  // Put the visitor's platform first.
+  const ua = navigator.userAgent;
+  const win = /Windows/.test(ua);
+  const first = document.getElementById(win ? "dl-win" : "dl-mac");
+  first.classList.add("primary");
+  first.parentNode.prepend(first);
+
+  // The latest release: version, date and notes. Without it (offline, no release yet) the page
+  // keeps its static links.
+  fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } })
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then(showRelease)
+    .catch(() => {});
+
+  function showRelease(rel) {
+    const date = new Date(rel.published_at);
+    const fmt = (lang) => date.toLocaleDateString(lang === "it" ? "it-IT" : "en-GB", { day: "numeric", month: "long", year: "numeric" });
+    const v = escapeHtml(rel.tag_name);
+    const url = escapeAttr(rel.html_url);
+    document.getElementById("version").innerHTML =
+      `<span lang="en">Version ${v} · ${fmt("en")} · free and open source · <a href="https://github.com/${REPO}/releases">all versions</a></span>` +
+      `<span lang="it">Versione ${v} · ${fmt("it")} · gratuito e open source · <a href="https://github.com/${REPO}/releases">tutte le versioni</a></span>`;
+
+    const parts = splitByLanguage(rel.body || "");
+    const body = (lang) => (parts[lang] || parts.en || parts.it || "");
+    document.getElementById("notes-body").innerHTML = ["en", "it"].map((lang) =>
+      `<div lang="${lang}"><p class="when">${v} · ${fmt(lang)}</p>${markdown(body(lang))}` +
+      `<p><a href="${url}">${lang === "it" ? "Tutti i dettagli della versione" : "Full release details"}</a></p></div>`).join("");
+  }
+
+  // CHANGELOG sections hold "### English" and "### Italiano".
+  function splitByLanguage(md) {
+    const out = {};
+    let cur = null;
+    for (const line of md.split(/\r?\n/)) {
+      const h = line.match(/^###\s+(English|Italiano)\s*$/i);
+      if (h) { cur = h[1].toLowerCase() === "english" ? "en" : "it"; out[cur] = ""; continue; }
+      if (cur) out[cur] += line + "\n";
+    }
+    if (!cur) out.en = md;
+    return out;
+  }
+
+  // Enough Markdown for release notes: paragraphs, "- " lists (with indented continuation
+  // lines), **bold** and `code`.
+  function markdown(md) {
+    const inline = (s) => escapeHtml(s)
+      .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>");
+    const blocks = []; // {type: "p" | "li", text}
+    for (const raw of md.split("\n")) {
+      const line = raw.trimEnd();
+      const last = blocks[blocks.length - 1];
+      const item = line.match(/^\s*[-*]\s+(.*)$/);
+      if (item) blocks.push({ type: "li", text: item[1] });
+      else if (line.trim() === "") blocks.push({ type: "gap" });
+      else if (last && last.type !== "gap") last.text += " " + line.trim();
+      else blocks.push({ type: "p", text: line.trim() });
+    }
+    let html = "", list = false;
+    for (const b of blocks) {
+      if (b.type === "li" && !list) { html += "<ul>"; list = true; }
+      if (b.type !== "li" && list) { html += "</ul>"; list = false; }
+      if (b.type === "li") html += `<li>${inline(b.text)}</li>`;
+      if (b.type === "p") html += `<p>${inline(b.text)}</p>`;
+    }
+    if (list) html += "</ul>";
+    return html;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function escapeAttr(s) {
+    const u = String(s);
+    return /^https:\/\/github\.com\//.test(u) ? escapeHtml(u) : `https://github.com/${REPO}/releases`;
+  }
+})();
+</script>
+</body>
+</html>

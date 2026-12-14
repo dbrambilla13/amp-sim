@@ -1,0 +1,38 @@
+name: Pages
+
+# Publishes the website in site/ (a static page in English and Italian) to GitHub Pages:
+# https://dbrambilla13.github.io/amp-sim/. Its download buttons point at the latest release and
+# it reads the version and notes from GitHub's API, so a release needs no new deploy: this runs
+# only when site/ changes on main, or by hand.
+#
+# Needs Settings › Pages › Build and deployment › Source: "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

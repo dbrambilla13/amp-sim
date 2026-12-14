@@ -3,7 +3,10 @@
 //! rate, buffer), as amp simulator apps have. Settings are saved and reopened at start.
 //!
 //! The sound is the plugin's: `amp_core::Amp` and the cabinet from `amp_ir`. The window is egui
-//! (eframe), the audio CoreAudio through cpal (see `audio.rs`).
+//! (eframe), the audio CoreAudio (WASAPI on Windows) through cpal (see `audio.rs`).
+
+// No console window behind the app on Windows (release builds; debug ones keep it for logs).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod audio;
 mod settings;
@@ -556,12 +559,7 @@ impl App {
                 .on_hover_text("Open the IR folder")
                 .clicked()
             {
-                let opener = if cfg!(target_os = "macos") {
-                    "open"
-                } else {
-                    "xdg-open"
-                };
-                let _ = std::process::Command::new(opener).arg(&self.ir_dir).spawn();
+                amp_ir::reveal(&self.ir_dir);
             }
         });
         let hint = if self.irs.is_empty() {

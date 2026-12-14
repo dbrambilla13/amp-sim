@@ -1,0 +1,76 @@
+name: Release
+
+# Publishes a version for Mac and Windows: the VST3 plugin and the standalone app, as a GitHub
+# Release tagged vX.Y.Z with the notes from CHANGELOG.md. The website's download buttons point
+# at the latest release, so publishing here updates the site.
+#
+# Runs only by hand, on main: Actions › Release › Run workflow. Merges to main publish nothing;
+# to try main, build it on the Mac with packaging/macos/install.sh. Before running it, a pull
+# request raises `version` in Cargo.toml and adds its `## X.Y.Z` section to CHANGELOG.md.
+# Steps: docs/DESIGN.md, "Rilasci".
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version, tag and notes
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Releases are made from main only."
+            exit 1
+          fi
+          version="$(bash packaging/version.sh)"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1; then
+            echo "::error::v$version is already released: raise the version in Cargo.toml first."
+            exit 1
+          fi
+          bash packaging/release-notes.sh "$version" > notes.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: notes.md
+          retention-days: 7
+
+  macos:
+    needs: prepare
+    uses: ./.github/workflows/macos.yml
+
+  windows:
+    needs: prepare
+    uses: ./.github/workflows/windows.yml
+
+  publish:
+    needs: [prepare, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "{Amp-Sim-macOS,Amp-Sim-Windows,release-notes}"
+          merge-multiple: true
+      - name: Create the release and its tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Amp Sim $VERSION" --notes-file notes.md \
+            Amp-Sim-macOS.zip Amp-Sim-Windows.zip

@@ -3,6 +3,23 @@
 Il plugin è un VST3 per Mac Intel e Apple Silicon. Non è firmato da Apple: il passo 3
 serve a farlo accettare dal Mac. C'è anche un'app standalone: vedi in fondo.
 
+## Installazione da una versione pubblicata
+
+Il modo più semplice: scarica **Amp-Sim-macOS.zip** dal sito
+(https://dbrambilla13.github.io/amp-sim/) o dalle release su GitHub, aprilo e fai doppio clic
+su **Install Amp Sim.command**. Installa plugin e app già compilati, toglie la quarantena e
+scarica i quattro IR: niente Rust, niente account. Se il Mac non lo apre, nel Terminale
+scrivi `bash ` (con lo spazio), trascina dentro il file e premi Invio.
+
+Per aggiornare all'ultima versione pubblicata, dal Terminale:
+
+```sh
+bash <(curl -fsSL https://raw.githubusercontent.com/dbrambilla13/amp-sim/main/packaging/macos/install.sh) --release
+```
+
+Le versioni pubblicate escono di tanto in tanto; per provare `main` o una PR prima, usa i
+metodi qui sotto, che compilano sul Mac.
+
 ## Installazione senza GitHub (pacchetto)
 
 Non serve un account GitHub: basta un pacchetto zip con il codice, per esempio
@@ -179,8 +196,7 @@ al volume comune a tutti gli stili (−18 LUFS). Agisce solo quando lo premi.
 - **Guitar on: Input 1 / Input 2** sceglie su quale dei due canali di una traccia
   stereo (o della scheda, nell'app) c'è la chitarra. L'ampli è mono: l'altro canale
   non si usa.
-- Licenza: i binding VST3 sono GPLv3. Per uso personale non cambia nulla; per distribuire
-  il plugin a terzi va rispettata la GPLv3.
+- Licenza: GPLv3, software libero (vedi `LICENSE`).
 
 ## App standalone
 
