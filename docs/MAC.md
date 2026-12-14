@@ -3,7 +3,28 @@
 Il plugin è un VST3 per Mac Intel e Apple Silicon. Non è firmato da Apple: il passo 3
 serve a farlo accettare dal Mac. C'è anche un'app standalone: vedi in fondo.
 
-## Installazione con lo script (consigliata)
+## Installazione senza GitHub (pacchetto)
+
+Non serve un account GitHub: basta un pacchetto zip con il codice, per esempio
+`amp-sim-e3eb59f.zip` (il numero è il commit). Te lo prepara Claude, o chi ha il
+repository, con `bash packaging/macos/pack.sh`, e lo mette per esempio su Google Drive.
+
+1. Scarica lo zip e aprilo: esce la cartella `amp-sim-…`.
+2. Doppio clic su **Installa Amp Sim.command**. Si apre il Terminale e fa tutto: la
+   prima volta installa Rust e gli strumenti di Xcode, poi compila plugin e app sul tuo
+   Mac, li installa e scarica i quattro IR.
+3. Se il Mac non lo apre («sviluppatore non identificato»): apri il Terminale, scrivi
+   `bash ` (con lo spazio), trascina dentro il file **Installa Amp Sim.command** e premi
+   Invio.
+
+Per aggiornare: scarica il pacchetto nuovo e rifai il doppio clic. Le compilazioni
+restano in `~/Library/Caches/amp-sim/target`, quindi le volte dopo si ricompila solo
+quello che è cambiato. La cartella dei pacchetti vecchi si può cancellare.
+
+Serve la connessione a internet: Rust, le librerie e gli IR si scaricano da indirizzi
+pubblici, senza accesso.
+
+## Installazione con lo script e GitHub
 
 `packaging/macos/install.sh` installa o aggiorna in un colpo il plugin, l'app e i quattro IR
 gratuiti. Compila plugin e app sul tuo Mac dal codice di `main`: la prima volta installa
