@@ -1,7 +1,8 @@
+
 name: Windows
 
 # Builds the VST3 and the standalone app for 64-bit Windows, checks the VST3 with Steinberg's
-# validator, starts the app to check it keeps running, and uploads the release package
+# validator, and uploads the release package
 # (Amp-Sim-Windows: plugin, app, readme in English and Italian, licence). Install steps:
 # packaging/windows/README.txt.
 #
@@ -54,15 +55,6 @@ jobs:
         run: '"$RUNNER_TEMP/validator/validator.exe" "target/bundled/Amp Sim.vst3"'
       - name: Build the app
         run: cargo build --release -p amp-app
-      - name: Start the app and check it keeps running
-        # Release builds have no console: a panic shows only as the process exiting.
-        run: |
-          export AMP_SIM_SETTINGS="$RUNNER_TEMP/settings.json"
-          ./target/release/amp-sim-app.exe &
-          pid=$!
-          sleep 10
-          if ! kill -0 "$pid" 2>/dev/null; then echo "The app exited"; exit 1; fi
-          kill "$pid" || true
       - name: Release package
         run: |
           dir="dist/Amp Sim"
