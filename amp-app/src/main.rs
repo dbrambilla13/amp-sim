@@ -35,6 +35,8 @@ const MARGIN: f32 = 16.0;
 const SLIDER_WIDTH: f32 = 180.0;
 /// How long the calibration's result stays on screen.
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
+/// Pause after stopping audio streams before reopening them, so CoreAudio/drivers settle.
+const RESTART_DELAY: Duration = Duration::from_secs(2);
 
 fn main() -> eframe::Result {
     let rack = amp_ui_egui::natural_size();
@@ -72,6 +74,8 @@ struct App {
     ir_dir: PathBuf,
     irs: Vec<String>,
     show_audio: bool,
+    /// When to reopen the audio streams after stopping them on a settings change.
+    pending_restart: Option<Instant>,
     /// Meter readings in dBFS, falling slowly.
     meters: (f32, f32),
 }
@@ -93,6 +97,7 @@ impl App {
             irs: amp_ir::list_irs(&ir_dir),
             ir_dir,
             show_audio: false,
+            pending_restart: None,
             meters: (-90.0, -90.0),
         };
         if app.settings.amp.cab_ir.is_empty() {
@@ -101,7 +106,7 @@ impl App {
             }
         }
         app.rescan();
-        app.restart();
+        app.start_engine();
         // Without working audio the settings are the first thing to see.
         app.show_audio = app.engine.is_none();
         app
@@ -112,13 +117,21 @@ impl App {
         self.outputs = audio::outputs();
     }
 
-    /// Stop the streams and open them again with the current audio settings, then load the IR
-    /// for the (possibly new) sample rate.
-    fn restart(&mut self) {
+    fn stop_engine(&mut self) {
         self.engine = None;
+        self.engine_error = None;
+        self.shared
+            .dropouts
+            .store(0, std::sync::atomic::Ordering::Relaxed);
         if let Ok(mut e) = self.shared.error.lock() {
             *e = None;
         }
+    }
+
+    /// Stop the streams and open them again with the current audio settings, then load the IR
+    /// for the (possibly new) sample rate.
+    fn start_engine(&mut self) {
+        self.stop_engine();
         match Engine::start(&self.settings.audio, self.shared.clone()) {
             Ok(engine) => {
                 self.engine = Some(engine);
@@ -133,13 +146,18 @@ impl App {
         self.settings.save();
     }
 
+    /// Stop the running streams now and schedule reopening them after `RESTART_DELAY`,
+    /// debouncing rapid changes and giving the audio driver time to settle.
+    fn schedule_restart(&mut self) {
+        self.stop_engine();
+        self.pending_restart = Some(Instant::now() + RESTART_DELAY);
+        self.applied = self.settings.clone();
+        self.settings.save();
+    }
+
     /// Hand the window's changes to the audio thread and save them.
     fn apply(&mut self) {
         if self.settings == self.applied {
-            return;
-        }
-        if self.settings.audio != self.applied.audio {
-            self.restart();
             return;
         }
         if self.settings.amp.cab_ir != self.applied.amp.cab_ir {
@@ -149,6 +167,10 @@ impl App {
         }
         if let Ok(mut c) = self.shared.controls.lock() {
             *c = self.settings.amp.live();
+        }
+        if self.settings.audio != self.applied.audio {
+            self.schedule_restart();
+            return;
         }
         self.applied = self.settings.clone();
         self.settings.save();
@@ -208,6 +230,9 @@ impl App {
                 }
                 (_, Some(err)) => {
                     ui.label(RichText::new(format!("No audio: {err}")).small().color(RED));
+                }
+                (None, None) if self.pending_restart.is_some() => {
+                    ui.label(RichText::new("Restarting audio…").small().color(GREY));
                 }
                 (None, None) => {}
             }
@@ -346,7 +371,7 @@ impl App {
                 self.rescan();
             }
             if ui.button("Restart audio").clicked() {
-                self.restart();
+                self.schedule_restart();
             }
             ui.add_space(8.0);
             ui.label(
@@ -673,6 +698,15 @@ impl eframe::App for App {
             .show(ctx, |ui| amp_ui_egui::rack(ui, self));
 
         self.apply();
+        if let Some(at) = self.pending_restart {
+            let now = Instant::now();
+            if now >= at {
+                self.pending_restart = None;
+                self.start_engine();
+            } else {
+                ctx.request_repaint_after(at - now);
+            }
+        }
         ctx.request_repaint_after(Duration::from_millis(50));
     }
 }
@@ -697,6 +731,7 @@ mod tests {
             ir_dir: PathBuf::from("."),
             irs: vec!["cab.wav".to_owned()],
             show_audio: false,
+            pending_restart: None,
             meters: (-90.0, -90.0),
         }
     }
