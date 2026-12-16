@@ -14,6 +14,8 @@ path = "src/main.rs"
 [dependencies]
 amp-core.workspace = true
 amp-ir.workspace = true
+amp-ui.workspace = true
+amp-ui-egui.workspace = true
 cpal = "0.15"
 # The same egui as the plugin window (nih_plug_egui), so the workspace builds one copy.
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11"] }
