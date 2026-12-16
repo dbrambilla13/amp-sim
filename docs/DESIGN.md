@@ -782,6 +782,10 @@ basta:
   `cargo run -p amp-plugin --features standalone --example window -- --backend dummy`
   apre la finestra vera del plugin senza host, per guardarla (per suonare c'è
   l'app).
+- `amp-app`: implementa `Host` sulle impostazioni salvate in `settings.json`
+  e usa lo stesso rack e le stesse barre del plugin, con in più i misuratori
+  d'ingresso e d'uscita, la barra di stato dell'audio e il pannello apribile
+  **Audio settings**.
 
 I plugin commerciali di simulazione sono in gran parte C++ con JUCE e grafica a
 bitmap (fotografie o render 3D, manopole a filmstrip). Se servisse quell'aspetto
@@ -893,8 +897,9 @@ prove su un Mac sono rimaste mute per questo. L'app ha invece un pannello
 - misuratori di picco d'ingresso e d'uscita e lo stato dell'audio (o l'errore)
   in cima alla finestra, così si vede subito se arriva segnale.
 
-I controlli sono quelli del plugin, con gli stessi valori di partenza; la cassa
-e la cartella degli IR sono le stesse (`amp-ir`).
+I controlli, tutti e sei gli stili e il rack sono quelli del plugin (con i moduli
+fuori dal rack spenti e gli stessi valori di partenza); la cassa e la cartella
+degli IR sono le stesse (`amp-ir`), e tutto si salva in `settings.json`.
 
 **Finestra del plugin**: egui tramite `nih_plug_egui`, su OpenGL. Ogni widget è
 un parametro dell'host, quindi automazione e vista generica restano allineate. Su
@@ -985,8 +990,10 @@ Lo screenshot `site/rack.png` viene dall'esempio `amp-ui-egui --example preview`
 10. ✅ App standalone per Mac (`amp-sim-app`, `Amp Sim.app` dalla CI), con il suo
     pannello di configurazione audio.
 11. ✅ Cassa nel plugin e nell'app: IR scelto da una cartella, convoluzione senza
-    latenza; scelta dell'ingresso della scheda (Input 1 o 2).12. ✅ Rack del plugin: 5 slot (pedale, ampli come testata, cassa), vista catena e
+    latenza; scelta dell'ingresso della scheda (Input 1 o 2).
+12. ✅ Rack del plugin: 5 slot (pedale, ampli come testata, cassa), vista catena e
     zoom sul modulo, facce schematiche con i controlli dei pannelli originali;
     interfaccia come dati in `amp-ui`, disegno in `amp-ui-egui`.
-13. Volume I e II del British Crunch; la stessa finestra a rack nell'app
-    standalone.
+13. ✅ La stessa finestra a rack nell'app standalone (con tutti e sei gli stili e il
+    rack salvato in `settings.json`).
+14. Volume I e II del British Crunch.

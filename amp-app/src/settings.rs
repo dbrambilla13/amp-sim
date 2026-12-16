@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use amp_core::{Archetype, Controls};
+use amp_ui::{ModuleKind, Rack};
 
 use crate::audio::Live;
 use serde::{Deserialize, Serialize};
@@ -48,22 +49,32 @@ pub enum Style {
     Clean,
     Crunch,
     Lead,
+    Boutique,
+    Modern,
 }
 
 impl Style {
-    pub const ALL: [(Style, &'static str); 4] = [
-        (Style::Chime, "British Chime"),
-        (Style::Clean, "American Clean"),
-        (Style::Crunch, "British Crunch"),
-        (Style::Lead, "British Lead"),
-    ];
-
     pub fn archetype(self) -> Archetype {
         match self {
             Style::Chime => Archetype::BritishChime,
             Style::Clean => Archetype::AmericanClean,
             Style::Crunch => Archetype::BritishCrunch,
             Style::Lead => Archetype::BritishLead,
+            Style::Boutique => Archetype::BoutiqueCrunch,
+            Style::Modern => Archetype::ModernHighGain,
+        }
+    }
+}
+
+impl From<Archetype> for Style {
+    fn from(archetype: Archetype) -> Self {
+        match archetype {
+            Archetype::BritishChime => Style::Chime,
+            Archetype::AmericanClean => Style::Clean,
+            Archetype::BritishCrunch => Style::Crunch,
+            Archetype::BritishLead => Style::Lead,
+            Archetype::BoutiqueCrunch => Style::Boutique,
+            Archetype::ModernHighGain => Style::Modern,
         }
     }
 }
@@ -135,6 +146,8 @@ pub struct Amp {
     pub crunch: Knobs,
     pub lead: Knobs,
     pub chime: Knobs,
+    pub boutique: Knobs,
+    pub modern: Knobs,
     pub speaker_load: bool,
     /// The Crunch's inputs jumped.
     #[serde(default)]
@@ -145,6 +158,8 @@ pub struct Amp {
     pub cab: bool,
     /// The IR's file name in `amp_ir::ir_dir()`; empty for none.
     pub cab_ir: String,
+    /// The rack's slots (`Rack::to_bits`).
+    pub rack: u64,
 }
 
 impl Default for Amp {
@@ -156,11 +171,14 @@ impl Default for Amp {
             crunch: Knobs::default(),
             lead: Knobs::default(),
             chime: Knobs::default(),
+            boutique: Knobs::default(),
+            modern: Knobs::default(),
             speaker_load: true,
             jumped: false,
             pedal: Pedal::default(),
             cab: true,
             cab_ir: String::new(),
+            rack: Rack::default().to_bits(),
         }
     }
 }
@@ -173,6 +191,8 @@ impl Amp {
             Style::Clean => &self.clean,
             Style::Crunch => &self.crunch,
             Style::Lead => &self.lead,
+            Style::Boutique => &self.boutique,
+            Style::Modern => &self.modern,
         }
     }
 
@@ -182,11 +202,18 @@ impl Amp {
             Style::Clean => &mut self.clean,
             Style::Crunch => &mut self.crunch,
             Style::Lead => &mut self.lead,
+            Style::Boutique => &mut self.boutique,
+            Style::Modern => &mut self.modern,
         }
+    }
+
+    pub fn rack(&self) -> Rack {
+        Rack::from_bits(self.rack)
     }
 
     pub fn controls(&self) -> Controls {
         let k = self.knobs();
+        let rack = self.rack();
         Controls {
             archetype: self.style.archetype(),
             gain: k.gain / 10.0,
@@ -200,7 +227,7 @@ impl Amp {
             speaker_load: self.speaker_load,
             jumped: self.jumped,
             overdrive: amp_core::OverdriveControls {
-                on: self.pedal.on,
+                on: self.pedal.on && rack.contains(ModuleKind::Overdrive),
                 drive: self.pedal.drive / 10.0,
                 tone: self.pedal.tone / 10.0,
                 level: self.pedal.level / 10.0,
@@ -212,7 +239,7 @@ impl Amp {
     pub fn live(&self) -> Live {
         Live {
             controls: self.controls(),
-            cab: self.cab,
+            cab: self.cab && self.rack().contains(ModuleKind::Cab),
         }
     }
 }
@@ -280,10 +307,29 @@ mod tests {
         let partial: Settings = serde_json::from_str(r#"{"amp":{"crunch":{"gain":3.0}}}"#).unwrap();
         assert_eq!(partial.amp.crunch.gain, 3.0);
         assert_eq!(partial.amp.chime, Knobs::noon(0.0));
-        // Settings saved before the British Lead existed start it at noon.
+        // Settings saved before newer styles or the rack existed start at noon / default rack.
         assert_eq!(partial.amp.lead, Knobs::noon(0.0));
+        assert_eq!(partial.amp.boutique, Knobs::noon(0.0));
+        assert_eq!(partial.amp.modern, Knobs::noon(0.0));
+        assert_eq!(partial.amp.rack(), Rack::default());
         assert_eq!(partial.audio.buffer, DEFAULT_BUFFER);
         assert_eq!(partial.amp.input_db, DEFAULT_INPUT_DB);
+    }
+
+    #[test]
+    fn removing_modules_from_rack_bypasses_them() {
+        let mut amp = Amp::default();
+        amp.pedal.on = true;
+        assert!(amp.live().controls.overdrive.on);
+        assert!(amp.live().cab);
+
+        let mut rack = amp.rack();
+        assert!(rack.remove(0));
+        assert!(rack.remove(2));
+        amp.rack = rack.to_bits();
+
+        assert!(!amp.live().controls.overdrive.on);
+        assert!(!amp.live().cab);
     }
 
     #[test]

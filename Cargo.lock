@@ -96,6 +96,8 @@ version = "0.1.0"
 dependencies = [
  "amp-core",
  "amp-ir",
+ "amp-ui",
+ "amp-ui-egui",
  "cpal",
  "eframe",
  "rtrb",

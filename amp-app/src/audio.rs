@@ -226,11 +226,8 @@ impl Engine {
         let buffer = audio.buffer.max(16);
         let prime = buffer as usize;
         shared.cab.sample_rate.store(rate, Ordering::Relaxed);
-        let controls = shared
-            .controls
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .controls;
+        let live = *shared.controls.lock().unwrap_or_else(|e| e.into_inner());
+        let controls = live.controls;
 
         // Fresh state for each attempt: a fixed buffer size first, then the device's own.
         let states = || {
@@ -250,7 +247,7 @@ impl Engine {
             let output = OutputState {
                 amp,
                 cab: CabStage::new(rate as f32, BLOCK),
-                cab_on: true,
+                cab_on: live.cab,
                 levels: LevelStage::new(rate as f32),
                 consumer,
                 mono: vec![0.0; BLOCK],
