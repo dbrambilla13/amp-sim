@@ -8,6 +8,30 @@ Ogni versione pubblicata ha qui la sua sezione, `## X.Y.Z`, uguale alla versione
 `Cargo.toml`: il workflow **Release** la copia nelle note della release e non parte se manca.
 Si scrive per chi suona, in inglese e poi in italiano.
 
+## 0.2.0
+
+### English
+
+- **Rack interface in the standalone app**: the app now shares the plugin's five-slot rack
+  window (overdrive pedal, amp head and cabinet IR), with the chain overview, zoom-in module
+  view and schematic faceplates matching the original panels.
+- **All six styles in the standalone app**: added **Boutique Crunch** and **Modern High Gain**,
+  plus rack layout persistence in `settings.json` (modules removed from the rack are bypassed).
+- **Refined standalone layout**: top and bottom Input/Output bars with **Auto** calibration,
+  `IN`/`OUT` meters, audio status bar and collapsible **Audio settings**.
+
+### Italiano
+
+- **Interfaccia a rack nell'app standalone**: l'app usa ora la stessa finestra a cinque slot del
+  plugin (pedale overdrive, testata e cassa IR), con vista catena, zoom sul singolo modulo e
+  pannelli schematici fedeli agli originali.
+- **Tutti e sei gli stili nell'app standalone**: aggiunti **Boutique Crunch** e **Modern High
+  Gain**, oltre al salvataggio della disposizione del rack in `settings.json` (i moduli tolti
+  dal rack vengono esclusi).
+- **Layout aggiornato per l'app**: barre superiore e inferiore con calibrazione **Auto** su Input
+  e Output, misuratori `IN`/`OUT`, barra di stato dell'audio e pannello apribile **Audio
+  settings**.
+
 ## 0.1.0
 
 ### English
