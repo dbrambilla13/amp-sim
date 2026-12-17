@@ -418,6 +418,8 @@ mod level_tests {
             Archetype::BritishLead,
             Archetype::BoutiqueCrunch,
             Archetype::ModernHighGain,
+            Archetype::AmericanLead,
+            Archetype::BoutiqueLead,
         ];
         let loudness = |archetype: Archetype, di: &[f32]| {
             let peak = di.iter().fold(0.0f32, |m, v| m.max(v.abs()));

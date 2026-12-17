@@ -189,6 +189,32 @@ static MODERN: [Control; 8] = [
     POWER,
 ];
 
+/// Reference: SLO-100, overdrive channel (Preamp, Bass, Middle, Treble, Master, Presence).
+/// Depth is not modelled.
+static AMERICAN_LEAD: [Control; 8] = [
+    MODEL,
+    head_knob("Preamp", 0, 6, Gain),
+    head_knob("Bass", 1, 6, Bass),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Treble", 3, 6, Treble),
+    head_knob("Master", 4, 6, Master),
+    head_knob("Presence", 5, 6, Presence),
+    POWER,
+];
+
+/// Reference: Small Box, channel 2 (Presence, Bass, Middle, Treble, Volume, Gain). Thump and
+/// the bright switch are not modelled.
+static BOUTIQUE_LEAD: [Control; 8] = [
+    MODEL,
+    head_knob("Presence", 0, 6, Presence),
+    head_knob("Bass", 1, 6, Bass),
+    head_knob("Middle", 2, 6, Mid),
+    head_knob("Treble", 3, 6, Treble),
+    head_knob("Volume", 4, 6, Master),
+    head_knob("Gain", 5, 6, Gain),
+    POWER,
+];
+
 /// The face of `archetype`'s amp.
 pub fn amp(archetype: Archetype) -> Face {
     let controls: &'static [Control] = match archetype {
@@ -198,6 +224,8 @@ pub fn amp(archetype: Archetype) -> Face {
         Archetype::BritishLead => &LEAD,
         Archetype::BoutiqueCrunch => &BOUTIQUE,
         Archetype::ModernHighGain => &MODERN,
+        Archetype::AmericanLead => &AMERICAN_LEAD,
+        Archetype::BoutiqueLead => &BOUTIQUE_LEAD,
     };
     Face {
         width: HEAD_W,
@@ -217,6 +245,8 @@ pub fn amp_subtitle(archetype: Archetype) -> &'static str {
         Archetype::BritishLead => "Master Lead · EL34",
         Archetype::BoutiqueCrunch => "Express · EL34",
         Archetype::ModernHighGain => "Lead channel · 6L6",
+        Archetype::AmericanLead => "Overdrive channel · 6L6",
+        Archetype::BoutiqueLead => "Channel 2 · EL34",
     }
 }
 
@@ -723,6 +753,8 @@ mod tests {
             Archetype::BritishLead,
             Archetype::BoutiqueCrunch,
             Archetype::ModernHighGain,
+            Archetype::AmericanLead,
+            Archetype::BoutiqueLead,
         ] {
             assert!(added(a).is_empty(), "{a:?}");
         }

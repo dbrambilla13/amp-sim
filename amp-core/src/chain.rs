@@ -299,6 +299,101 @@ impl Chain {
         level_db: 21.0,
     };
 
+    /// Reference: Soldano SLO-100, overdrive channel, after Rob Robinette's annotated schematic.
+    /// V1a (220k plate, 1.8k ∥ 1 µF) through 20 nF and a 470k ∥ 2 nF mixer into the 500k OD
+    /// Gain pot (1 nF bright cap), then V1b (100k plate) through 20 nF into a 470k / 1M divider
+    /// and the cold clipper V2a (39k unbypassed, 1 nF across its plate resistor), then V2b
+    /// (220k grid stopper and plate, 1.8k ∥ 1 µF), the cathode follower into the stack, the
+    /// master and the power amp. The effects loop between the two followers (about −2 dB net)
+    /// is left out.
+    pub const AMERICAN_LEAD: Self = Self {
+        v1: StageValues {
+            ra: 220e3,
+            rk: 1.8e3,
+            ck: 1e-6,
+            cin: INPUT_CIN,
+            ..StageValues::ECC83_PREAMP
+        },
+        jumped: None,
+        v2: StageValues {
+            rk: 1.8e3,
+            ck: 1e-6,
+            r_stopper: 470e3,
+            ..StageValues::ECC83_PREAMP
+        },
+        // The divider's Thevenin equivalent: 1M / 1.47M of the signal through 470k ∥ 1M.
+        v3: Some(StageValues {
+            rk: 39e3,
+            ck: 0.0,
+            cin: 20e-9,
+            r_leak: 1.47e6,
+            r_stopper: 320e3,
+            divider: 1e6 / 1.47e6,
+            c_plate: 1e-9,
+            ..StageValues::ECC83_PREAMP
+        }),
+        v4: Some(StageValues {
+            ra: 220e3,
+            rk: 1.8e3,
+            ck: 1e-6,
+            cin: 20e-9,
+            r_stopper: 220e3,
+            ..StageValues::ECC83_PREAMP
+        }),
+        follower: Some(FollowerValues::ECC83_FOLLOWER),
+        volume: Some(VolumeValues {
+            c_couple: 20e-9,
+            pot: (500e3, Taper::Log),
+            c_bright: 1e-9,
+            c_mix: 2e-9,
+            ..VolumeValues::LEAD
+        }),
+        stack: ToneStackValues::AMERICAN_LEAD,
+        stack_first: false,
+        power: PowerValues::AMERICAN_LEAD,
+        gain_taper: 100.0,
+        drive_db: -1.0,
+        level_db: -6.9,
+    };
+
+    /// Reference: Friedman Small Box, channel 2. No published schematic: the topology is the
+    /// one forum traces and the BE-100 drawing share, a JCM800-style cascade where the second
+    /// stage keeps the cold bias (10k) but is fully bypassed (0.68 µF), so it clips hard and
+    /// lopsided with all its gain; 4.7 nF into the third stage (where the traced drawing says
+    /// 2.2 nF, the amp has 4.7 nF), the cathode follower, the Marshall stack, the master and
+    /// two EL34s. Typical values, to be checked against captures.
+    pub const BOUTIQUE_LEAD: Self = Self {
+        v1: StageValues {
+            ra: 220e3,
+            rk: 2.7e3,
+            ck: 0.68e-6,
+            cin: INPUT_CIN,
+            ..StageValues::ECC83_PREAMP
+        },
+        jumped: None,
+        v2: StageValues {
+            rk: 10e3,
+            ck: 0.68e-6,
+            ..StageValues::ECC83_PREAMP
+        },
+        v3: Some(StageValues {
+            rk: 820.0,
+            ck: 0.0,
+            cin: 4.7e-9,
+            r_leak: 470e3,
+            ..StageValues::ECC83_PREAMP
+        }),
+        v4: None,
+        follower: Some(FollowerValues::ECC83_FOLLOWER),
+        volume: Some(VolumeValues::LEAD),
+        stack: ToneStackValues::BRITISH_LEAD,
+        stack_first: false,
+        power: PowerValues::BOUTIQUE_LEAD,
+        gain_taper: 100.0,
+        drive_db: -1.0,
+        level_db: -12.5,
+    };
+
     /// The stage whose plate drives the follower or the stack: the last one.
     pub fn last_stage(&self) -> StageValues {
         self.v4.or(self.v3).unwrap_or(self.v2)
@@ -312,6 +407,8 @@ impl Chain {
             Archetype::BritishLead => Self::BRITISH_LEAD,
             Archetype::BoutiqueCrunch => Self::BOUTIQUE_CRUNCH,
             Archetype::ModernHighGain => Self::MODERN_HIGH_GAIN,
+            Archetype::AmericanLead => Self::AMERICAN_LEAD,
+            Archetype::BoutiqueLead => Self::BOUTIQUE_LEAD,
         }
     }
 }
@@ -333,9 +430,9 @@ mod tests {
             {
                 let op = TriodeStage::new(values, 192_000.0).operating_point();
                 // A cold clipper (large unbypassed cathode resistor) idles near cutoff on
-                // purpose; every other stage sits mid-swing.
+                // purpose (the SLO's 39k nearest of all); every other stage sits mid-swing.
                 let range = if values.rk >= 5e3 {
-                    0.85..0.95
+                    0.85..0.98
                 } else {
                     0.3..0.85
                 };

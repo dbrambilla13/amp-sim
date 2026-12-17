@@ -142,6 +142,10 @@ pub struct StageValues {
     /// Capacitor across the plate resistor, zero for none: it cuts the stage's highs above
     /// 1 / (2π ra c), as high-gain preamps do on almost every stage to tame fizz.
     pub c_plate: f64,
+    /// Fraction of the coupled signal that reaches the grid: a series resistor with a grid leak
+    /// after it (the SLO's 470k into 1M) as its Thevenin equivalent, with `r_leak` and
+    /// `r_stopper` set to the divider's total and parallel resistances. 1 for none.
+    pub divider: f64,
 }
 
 impl StageValues {
@@ -158,6 +162,7 @@ impl StageValues {
         r_stopper: 68e3,
         c_stopper: 0.0,
         c_plate: 0.0,
+        divider: 1.0,
     };
 }
 
@@ -345,7 +350,7 @@ impl TriodeStage {
         let ys = self.y_stopper() + self.gs;
         let d = 1.0 / v.r_leak + ys + self.gc;
         (
-            (self.gc * vin - self.hist_c + self.g * ys + self.hs) / d,
+            (self.gc * vin * v.divider - self.hist_c + self.g * ys + self.hs) / d,
             ys / d,
         )
     }
@@ -435,7 +440,7 @@ impl TriodeStage {
         }
         // Update the capacitor histories from the converged voltages.
         let va = self.node_a(vin);
-        let vc = vin - va;
+        let vc = vin * self.v.divider - va;
         let ic = self.gc * vc - self.hist_c;
         self.hist_c = self.gc * vc + ic;
         let vs = va - self.g;

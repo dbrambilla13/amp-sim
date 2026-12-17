@@ -35,6 +35,8 @@ sono marchi registrati e restano solo come riferimento tecnico.
 | British Lead | Marshall JCM800 2203 | tre triodi 12AX7 in cascata, il secondo è un cold clipper; cathode follower | come il Crunch | come il Crunch; il Master è il master volume | nel preamplificatore; il finale entra sopra Master 5 |
 | Boutique Crunch | Trainwreck Express | tre triodi 12AX7 in cascata, tone stack subito dopo il primo, nessun cathode follower | FMV con condensatori Marshall, Bass da 250k e Mid da 50k, pilotato dalla placca: Treble e Mid decidono quanto spingono gli stadi dopo | 2× EL34 su 3,4k, poca controreazione (4 dB), presence e master | nel preamplificatore; dal country rock pulito-crunch al lead |
 | Modern High Gain | Peavey 5150 (canale lead) | quattro triodi 12AX7 in cascata, il secondo è un cold clipper; condensatori piccoli tra gli stadi e sulle placche; cathode follower | FMV dopo il cathode follower, slope 47k | 4× 6L6 con controreazione e presence; il Master è il post gain | tutto nel preamplificatore |
+| American Lead | Soldano SLO-100 (canale Overdrive) | quattro triodi 12AX7 in cascata, il terzo è un cold clipper da 39k dietro un partitore 470k / 1M; cathode follower | come il Lead, slope 47k | 4× 6L6 su 2,2k con controreazione forte (14 dB) e presence | tutto nel preamplificatore |
+| Boutique Lead | Friedman Small Box (canale 2) | tre triodi 12AX7 in cascata, il secondo polarizzato freddo (10k) ma bypassato; cathode follower | come il Lead | 2× EL34 su 3,4k con controreazione e presence | tutto nel preamplificatore |
 
 Un archetipo è una **configurazione** di moduli comuni (quali, in che ordine, con
 quali valori), non un motore a parte. Il British Lead è stato aggiunto così: una
@@ -239,14 +241,14 @@ A ±80 V la cima sale di 61 V e il fondo scende di 79 V.
 
 `amp-core/src/chain.rs`: un archetipo sceglie gli stadi, l'ordine e i valori.
 
-| | American Clean | British Crunch | British Chime | British Lead | Boutique Crunch | Modern High Gain |
-| --- | --- | --- | --- | --- | --- | --- |
-| Primo triodo | 100k, 1,5k ∥ 25 µF | 100k, 2,7k ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 220k, 2,7k ∥ 0,68 µF | 100k, 1,5k ∥ 0,68 µF | 100k, 1,5k ∥ 0,68 µF, 470 pF sulla placca |
-| Poi | tone stack, Gain | Gain | Gain | Gain (mixer prima del pot) | tone stack (dalla placca), Gain | Gain (mixer prima del pot) |
-| Secondo triodo | 100k, 1,5k ∥ 25 µF | 100k, 820 Ω ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 100k, 10k senza bypass (cold clipper) | 100k, 1,5k ∥ 0,68 µF | 100k, 10k senza bypass (cold clipper), 1 nF sulla placca |
-| Terzo triodo | — | — | — | 100k, 820 Ω senza bypass, fuga 470k | 100k, 820 Ω senza bypass, fuga 470k | 1 nF d'ingresso, 1,5k ∥ 1 µF, fuga 470k, 1 nF sulla placca |
-| Quarto triodo | — | — | — | — | — | 2,2 nF d'ingresso, 1,5k senza bypass, fuga 470k, 2,2 nF sulla placca |
-| Poi | — | cathode follower, tone stack | cathode follower (150k in serie), tone stack | cathode follower, tone stack | — | cathode follower, tone stack |
+| | American Clean | British Crunch | British Chime | British Lead | Boutique Crunch | Modern High Gain | American Lead | Boutique Lead |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Primo triodo | 100k, 1,5k ∥ 25 µF | 100k, 2,7k ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 220k, 2,7k ∥ 0,68 µF | 100k, 1,5k ∥ 0,68 µF | 100k, 1,5k ∥ 0,68 µF, 470 pF sulla placca |220k, 1,8k ∥ 1 µF | 220k, 2,7k ∥ 0,68 µF |
+| Poi | tone stack, Gain | Gain | Gain | Gain (mixer prima del pot) | tone stack (dalla placca), Gain | Gain (mixer prima del pot) |Gain (mixer 470k ∥ 2 nF prima del pot da 500k) | Gain (mixer prima del pot) |
+| Secondo triodo | 100k, 1,5k ∥ 25 µF | 100k, 820 Ω ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 100k, 10k senza bypass (cold clipper) | 100k, 1,5k ∥ 0,68 µF | 100k, 10k senza bypass (cold clipper), 1 nF sulla placca |100k, 1,8k ∥ 1 µF, 470k di griglia | 100k, 10k ∥ 0,68 µF (freddo ma bypassato) |
+| Terzo triodo | — | — | — | 100k, 820 Ω senza bypass, fuga 470k | 100k, 820 Ω senza bypass, fuga 470k | 1 nF d'ingresso, 1,5k ∥ 1 µF, fuga 470k, 1 nF sulla placca |20 nF in un partitore 470k / 1M, 39k senza bypass (cold clipper), 1 nF sulla placca | 4,7 nF d'ingresso, 820 Ω senza bypass, fuga 470k |
+| Quarto triodo | — | — | — | — | — | 2,2 nF d'ingresso, 1,5k senza bypass, fuga 470k, 2,2 nF sulla placca |20 nF, 220k di griglia, 220k, 1,8k ∥ 1 µF | — |
+| Poi | — | cathode follower, tone stack | cathode follower (150k in serie), tone stack | cathode follower, tone stack | — | cathode follower, tone stack |cathode follower, tone stack | cathode follower, tone stack |
 
 Il primo stadio prende la chitarra senza condensatore di accoppiamento.
 
@@ -293,6 +295,16 @@ Il primo stadio prende la chitarra senza condensatore di accoppiamento.
   distanza media per bande scende da 0,92 a 0,62 dB. Resta un'opzione perché cambia il
   carattere dei bassi: l'attacco del Mi basso non cresce più col master come sul canale
   high treble da solo.
+- **American Lead**: dallo schema dell'SLO-100 annotato da Rob Robinette, senza riferimenti
+  audio (DBR-233). Il partitore 470k / 1M davanti al cold clipper è il suo equivalente di
+  Thevenin (`StageValues::divider`: due terzi del segnale attraverso 320k). Il loop effetti
+  tra i due cathode follower (circa −2 dB netti) non c'è. Drive come il Lead; il livello
+  porta l'archetipo al volume degli altri a ore 12. Da tarare sulle catture.
+- **Boutique Lead**: Friedman non pubblica lo schema (DBR-234). La topologia è quella dei
+  tracciati in giro e dello schema del BE-100: una cascata come il 2203, ma il secondo stadio
+  tiene la polarizzazione fredda (10k) con il bypass da 0,68 µF, quindi satura forte e
+  asimmetrico con tutto il guadagno; 4,7 nF nel terzo stadio, dove il tracciato dice 2,2 nF
+  (nota di Fractal Audio sull'ampli vero). Valori tipici, da verificare sulle catture.
 - **Lead**: lo schema del 2203. Il Gain ha il mixer 470k ∥ 470 pF **prima** del pot da
   1M (bright da 470 pF): al massimo i bassi passano circa 3,5 dB sotto gli acuti, e il pot
   pilota direttamente la griglia del secondo stadio. Il secondo stadio, con 10k di catodo
@@ -865,9 +877,11 @@ cambiava il suono dei progetti già salvati.
 | British Lead | Presence, Bass, Middle, Treble, Master, Pre-amp | |
 | Boutique Crunch | Volume, Treble, Middle, Bass, Presence, Master | |
 | Modern High Gain | Pre Gain, Low, Mid, High, Post Gain, Presence | |
+| American Lead | Preamp, Bass, Middle, Treble, Master, Presence | |
+| Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain | |
 
 Non ci sono ancora: il Volume II del 1959 (due volumi al posto di Gain più
-Jumper: tocca la rete del volume nel DSP), il Resonance del 5150, il vibrato del Twin
+Jumper: tocca la rete del volume nel DSP), il Resonance del 5150, il Depth dell'SLO, il Thump e il Bright dello Small Box, il vibrato del Twin
 (fuori dal progetto); il riverbero è un blocco a sé.
 
 **Griglia.** Il rack di 5 slot è diventato una griglia di blocchi tra un

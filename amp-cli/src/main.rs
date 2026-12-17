@@ -290,6 +290,10 @@ enum Style {
     Boutique,
     /// Modern High Gain (reference: 5150, lead channel).
     Modern,
+    /// American Lead (reference: Soldano SLO-100, overdrive channel).
+    AmericanLead,
+    /// Boutique Lead (reference: Friedman Small Box, channel 2).
+    BoutiqueLead,
 }
 
 impl Style {
@@ -301,7 +305,7 @@ impl Style {
             Style::Crunch => "crunch",
             Style::Lead => "lead",
             Style::Boutique => "crunch",
-            Style::Modern => "lead",
+            Style::Modern | Style::AmericanLead | Style::BoutiqueLead => "lead",
         };
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../irs")
@@ -318,6 +322,8 @@ impl From<Style> for Archetype {
             Style::Lead => Archetype::BritishLead,
             Style::Boutique => Archetype::BoutiqueCrunch,
             Style::Modern => Archetype::ModernHighGain,
+            Style::AmericanLead => Archetype::AmericanLead,
+            Style::BoutiqueLead => Archetype::BoutiqueLead,
         }
     }
 }
