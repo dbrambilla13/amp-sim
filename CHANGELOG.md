@@ -18,6 +18,10 @@ Pre-release, with everything in 0.3.0-beta.1: the website still offers 0.2.0.
   sample rate, buffer size) or pressing **Restart audio** stops the streams and waits two seconds
   before reopening them, so CoreAudio and USB drivers can settle without clicks or artefacts.
   Several changes in a row restart only once, and the status bar says **Restarting audio…**.
+- **Two new amps**: **American Lead**, inspired by the overdrive channel of a classic
+  Californian high-gain head (four preamp stages with a cold clipper, four 6L6s), and
+  **Boutique Lead**, inspired by a modern hot-rodded British 50 W (a tight, aggressive cascade,
+  two EL34s). Both are modelled from their circuits.
 
 ### Italiano
 
@@ -28,6 +32,10 @@ Pre-release, con tutto quello della 0.3.0-beta.1: il sito offre ancora la 0.2.0.
   stream e aspetta due secondi prima di riaprirli, così CoreAudio e i driver USB si assestano
   senza click né artefatti. Più modifiche di fila fanno un solo riavvio, e la barra di stato dice
   **Restarting audio…**.
+- **Due nuovi ampli**: **American Lead**, ispirato al canale overdrive di una classica testata
+  californiana ad alto guadagno (quattro stadi di preamplificatore con un cold clipper, quattro
+  6L6), e **Boutique Lead**, ispirato a un moderno 50 W britannico modificato (una cascata
+  compatta e aggressiva, due EL34). Tutti e due sono modellati a partire dal circuito.
 
 ## 0.3.0-beta.1
 
