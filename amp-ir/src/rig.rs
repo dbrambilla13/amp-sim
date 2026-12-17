@@ -3,8 +3,8 @@
 //! and pan. The plugin and the app share it.
 
 use amp_core::{
-    Amp, Controls, Delay, DelayControls, Fader, FilterControls, NoiseGate, OutFilters,
-    PathControls, Pedal, Reverb, ReverbControls,
+    Amp, Controls, Delay, DelayControls, Fader, FilterControls, GateControls, NoiseGate,
+    OutFilters, OverdriveControls, PathControls, Pedal, Reverb, ReverbControls,
 };
 use amp_ui::{BlockKind, Grid, Step, grid::MAX_ROWS};
 
@@ -13,12 +13,24 @@ use crate::CabStage;
 /// The rig works in chunks of at most this many samples.
 pub const RIG_BLOCK: usize = 512;
 
-/// Everything the rig's blocks are set to, as the audio thread needs it.
+/// Copies of each kind of block the rig holds ([`BlockKind::copies`]).
+pub const PEDALS: usize = BlockKind::Overdrive.copies() as usize;
+pub const AMPS: usize = BlockKind::Amp.copies() as usize;
+pub const CABS: usize = BlockKind::Cab.copies() as usize;
+
+/// Everything the rig's blocks are set to, as the audio thread needs it. Each copy of a block
+/// has its own controls, indexed by [`amp_ui::BlockId::copy`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RigControls {
-    /// The amp's controls; also the gate's and the pedal's.
-    pub controls: Controls,
-    pub cab_on: bool,
+    /// The In block's noise gate, before every block.
+    pub gate: GateControls,
+    /// Input trim in dB, shared by every pedal and amp: brings the interface to a guitar's
+    /// volts.
+    pub input_db: f32,
+    pub pedals: [OverdriveControls; PEDALS],
+    /// Each amp's controls. Their gate, overdrive and Input are not read: the rig's own count.
+    pub amps: [Controls; AMPS],
+    pub cabs_on: [bool; CABS],
     pub delay: DelayControls,
     pub reverb: ReverbControls,
     pub filters: FilterControls,
@@ -29,8 +41,11 @@ pub struct RigControls {
 impl Default for RigControls {
     fn default() -> Self {
         Self {
-            controls: Controls::default(),
-            cab_on: true,
+            gate: GateControls::default(),
+            input_db: Controls::default().input_db,
+            pedals: [OverdriveControls::default(); PEDALS],
+            amps: [Controls::default(); AMPS],
+            cabs_on: [true; CABS],
             delay: DelayControls::default(),
             reverb: ReverbControls::default(),
             filters: FilterControls::default(),
@@ -41,12 +56,13 @@ impl Default for RigControls {
 
 pub struct Rig {
     pub gate: NoiseGate,
-    pub pedal: Pedal,
-    pub amp: Amp,
-    pub cab: CabStage,
+    pub pedals: [Pedal; PEDALS],
+    pub amps: [Amp; AMPS],
+    /// Each cabinet's convolver; the caller loads their IRs.
+    pub cabs: [CabStage; CABS],
     pub delay: Delay,
     pub reverb: Reverb,
-    cab_on: bool,
+    cabs_on: [bool; CABS],
     /// The Out block's filters, left and right.
     out_filters: [OutFilters; 2],
     faders: [Fader; MAX_ROWS],
@@ -61,12 +77,12 @@ impl Rig {
     pub fn new(sample_rate: f32) -> Self {
         let mut rig = Self {
             gate: NoiseGate::new(sample_rate),
-            pedal: Pedal::new(sample_rate),
-            amp: Amp::new(sample_rate),
-            cab: CabStage::new(sample_rate, RIG_BLOCK),
+            pedals: std::array::from_fn(|_| Pedal::new(sample_rate)),
+            amps: std::array::from_fn(|_| Amp::new(sample_rate)),
+            cabs: std::array::from_fn(|_| CabStage::new(sample_rate, RIG_BLOCK)),
             delay: Delay::new(sample_rate),
             reverb: Reverb::new(sample_rate),
-            cab_on: true,
+            cabs_on: [true; CABS],
             out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
             faders: std::array::from_fn(|_| Fader::new(sample_rate)),
             branches: std::array::from_fn(|_| vec![0.0; RIG_BLOCK]),
@@ -76,12 +92,17 @@ impl Rig {
         rig
     }
 
-    /// Off the audio thread. Keeps the cabinet, which the caller loads for the rate.
+    /// Off the audio thread. Keeps the cabinets, which the caller loads for the rate.
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         self.gate.set_sample_rate(sample_rate);
-        self.amp.set_sample_rate(sample_rate);
-        self.pedal.set_sample_rate(sample_rate);
-        self.pedal.set_oversampling(self.amp.oversampling());
+        for amp in &mut self.amps {
+            amp.set_sample_rate(sample_rate);
+        }
+        let factor = self.amps[0].oversampling();
+        for pedal in &mut self.pedals {
+            pedal.set_sample_rate(sample_rate);
+            pedal.set_oversampling(factor);
+        }
         self.delay.set_sample_rate(sample_rate);
         self.reverb.set_sample_rate(sample_rate);
         for f in &mut self.out_filters {
@@ -95,11 +116,17 @@ impl Rig {
 
     /// Real-time safe.
     pub fn set_controls(&mut self, rig: &RigControls) {
-        let c = rig.controls;
-        self.gate.set_controls(c.gate);
-        self.pedal.set_controls(c.overdrive, c.input_db);
-        self.amp.set_controls(c);
-        self.cab_on = rig.cab_on;
+        self.gate.set_controls(rig.gate);
+        for (pedal, c) in self.pedals.iter_mut().zip(rig.pedals) {
+            pedal.set_controls(c, rig.input_db);
+        }
+        for (amp, c) in self.amps.iter_mut().zip(rig.amps) {
+            amp.set_controls(Controls {
+                input_db: rig.input_db,
+                ..c
+            });
+        }
+        self.cabs_on = rig.cabs_on;
         self.delay.set_controls(rig.delay);
         self.reverb.set_controls(rig.reverb);
         for f in &mut self.out_filters {
@@ -113,9 +140,15 @@ impl Rig {
     /// Clear all state. Real-time safe.
     pub fn reset(&mut self) {
         self.gate.reset();
-        self.pedal.reset();
-        self.amp.reset();
-        self.cab.reset();
+        for pedal in &mut self.pedals {
+            pedal.reset();
+        }
+        for amp in &mut self.amps {
+            amp.reset();
+        }
+        for cab in &mut self.cabs {
+            cab.reset();
+        }
         self.delay.reset();
         self.reverb.reset();
         for f in &mut self.out_filters {
@@ -143,12 +176,12 @@ impl Rig {
         let n = main.len();
         self.gate.process(main);
         let Self {
-            pedal,
-            amp,
-            cab,
+            pedals,
+            amps,
+            cabs,
             delay,
             reverb,
-            cab_on,
+            cabs_on,
             faders,
             branches,
             out,
@@ -168,10 +201,11 @@ impl Rig {
                 } else {
                     &mut branches[row][..n]
                 };
+                let copy = usize::from(id.copy);
                 match id.kind {
-                    BlockKind::Overdrive => pedal.process(buf),
-                    BlockKind::Amp => amp.process(buf),
-                    BlockKind::Cab => cab.process(buf, *cab_on),
+                    BlockKind::Overdrive => pedals[copy].process(buf),
+                    BlockKind::Amp => amps[copy].process(buf),
+                    BlockKind::Cab => cabs[copy].process(buf, cabs_on[copy]),
                     BlockKind::Delay => delay.process(buf),
                     // The grid keeps the reverb last on the main row, after every merge.
                     BlockKind::Reverb if row == 0 && stereo => {
@@ -219,7 +253,6 @@ impl Rig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use amp_core::OverdriveControls;
     use amp_ui::{BlockId, Span};
 
     fn sine(n: usize) -> Vec<f32> {
@@ -227,11 +260,12 @@ mod tests {
     }
 
     fn controls() -> RigControls {
+        let amp = Controls {
+            amp_on: false,
+            ..Controls::default()
+        };
         RigControls {
-            controls: Controls {
-                amp_on: false,
-                ..Controls::default()
-            },
+            amps: [amp; AMPS],
             ..RigControls::default()
         }
     }
@@ -262,7 +296,7 @@ mod tests {
     fn branches_to_out_pan_apart() {
         let mut rig = Rig::new(48_000.0);
         let mut c = controls();
-        c.controls.overdrive = OverdriveControls {
+        c.pedals[0] = OverdriveControls {
             on: true,
             drive: 1.0,
             ..OverdriveControls::default()
@@ -287,6 +321,39 @@ mod tests {
         assert!(tail.clone().all(|i| (l[i] - sq2 * x[i]).abs() < 1e-4));
         let diff: f32 = tail.map(|i| (r[i] - sq2 * x[i]).abs()).sum();
         assert!(diff > 1.0, "the branch was not driven: {diff}");
+    }
+
+    /// Two copies of the pedal are two pedals: each runs with its own controls.
+    #[test]
+    fn each_copy_has_its_own_controls() {
+        let run = |second_on: bool| {
+            let mut rig = Rig::new(48_000.0);
+            let mut c = controls();
+            c.pedals[0] = OverdriveControls {
+                on: true,
+                drive: 0.2,
+                ..OverdriveControls::default()
+            };
+            c.pedals[1] = OverdriveControls {
+                on: second_on,
+                drive: 1.0,
+                ..OverdriveControls::default()
+            };
+            rig.set_controls(&c);
+            rig.reset();
+            let mut grid = Grid::default();
+            for col in 0..3 {
+                assert!(grid.remove(0, col));
+            }
+            assert!(grid.place(BlockId::new(BlockKind::Overdrive, 0), 0, 0));
+            assert!(grid.place(BlockId::new(BlockKind::Overdrive, 1), 0, 1));
+            let mut l = sine(4096);
+            rig.process(&grid, &mut l, None);
+            l
+        };
+        let (one, two) = (run(false), run(true));
+        let diff: f32 = (2048..4096).map(|i| (one[i] - two[i]).abs()).sum();
+        assert!(diff > 1.0, "the second pedal changed nothing: {diff}");
     }
 
     /// A branch merging before the end is mixed back into the main row in mono.

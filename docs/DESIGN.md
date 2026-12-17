@@ -806,7 +806,7 @@ che va da sinistra (In) a destra (Out). Ogni cella è vuota oppure contiene un b
 
 | Regola | Perché |
 | --- | --- |
-| per ora una copia per tipo | il suono ha un pedale, un ampli, una cassa, un delay e un riverbero; le altre copie arrivano con il routing |
+| fino a 4 pedali, 2 ampli e 2 casse; un delay e un riverbero | ogni copia ha i suoi parametri nell'host, che devono essere fissi; il delay e il riverbero stanno a fine catena |
 | rami paralleli dove si vuole, blocchi in qualsiasi ordine; il riverbero sulla riga principale, per ultimo, dopo che tutti i rami si sono uniti | ogni blocco è indipendente e il DSP li fa girare come sono disegnati; il riverbero rende il segnale stereo, e gli altri blocchi sono mono |
 | ogni blocco si toglie, anche l'ampli | un blocco fuori dalla griglia è in bypass; i suoi parametri restano |
 
@@ -886,6 +886,18 @@ suo pan (a potenza costante, il centro a guadagno unitario su ogni lato), e l'us
 Con il riverbero il pan della riga principale bilancia i due lati del suo segnale stereo. Su
 un'uscita mono tutto si somma. Parametri nuovi dell'host: `row0_lvl`…`row3_lvl`,
 `row0_pan`…`row3_pan` (riga 0 la principale).
+
+**Copie** (`Host::select`). Ogni copia di un blocco è un blocco a sé, con i suoi parametri: la
+prima tiene gli id di prima (`style`, `gain`…, `od_on`…, `cab`, `amp_on`, `jumped`, IR in
+`cab-ir`), le altre li hanno nuovi con un prefisso: `amp2_…` per il secondo ampli (stile,
+manopole di ogni stile, `amp2_jumped`, `amp2_amp_on`), `od2_…`, `od3_…`, `od4_…` per i pedali,
+`cab2` e l'IR in `cab2-ir` per la seconda cassa. Le facce non sanno quale copia mostrano: prima
+di disegnare una piastrella o una faccia il renderer chiama `Host::select` con il blocco, e i
+binding, il modello d'ampli e l'IR si riferiscono a quella copia. Tra un frame e l'altro resta
+la prima copia di ogni tipo, o il blocco aperto nella vista modulo: l'Output della barra in basso
+è di quell'ampli. Input, gate, carico del cono e filtri restano uno solo per tutti. Il «+» di
+una cella vuota aggiunge la prima copia libera; le piastrelle delle copie dopo la prima hanno il
+numero nel nome («OVERDRIVE 2», «BRITISH LEAD 2»).
 
 **In, Out e bypass** (`amp_core::gate`, `amp_core::filters`). Il blocco In ha un **noise
 gate**, spento di default: un inseguitore di picco sulla chitarra, prima di ogni blocco,

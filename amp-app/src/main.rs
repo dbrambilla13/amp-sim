@@ -18,8 +18,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use amp_core::{Archetype, Calibration};
-use amp_ir::CalibrationState;
-use amp_ui::{AmpControl, Binding, Grid, Host, face};
+use amp_ir::{CABS, CalibrationState};
+use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
 use eframe::egui::{self, RichText};
 
@@ -80,6 +80,18 @@ struct App {
     show_audio: bool,
     /// Meter readings in dBFS, falling slowly.
     meters: (f32, f32),
+    /// Which copy of each block bindings refer to.
+    selected: Selected,
+}
+
+/// Which copy of each block bindings refer to ([`Host::select`]). Between frames the chain
+/// leaves it on the first copies, or on the block open in the module view: the bottom bar's
+/// Output is that amp's.
+#[derive(Debug, Default, Clone, Copy)]
+struct Selected {
+    pedal: usize,
+    amp: usize,
+    cab: usize,
 }
 
 impl App {
@@ -100,10 +112,13 @@ impl App {
             ir_dir,
             show_audio: false,
             meters: (-90.0, -90.0),
+            selected: Selected::default(),
         };
-        if app.settings.amp.cab_ir.is_empty() {
-            if let Some(first) = app.irs.first() {
-                app.settings.amp.cab_ir = first.clone();
+        for copy in 0..CABS {
+            if app.settings.amp.cab(copy).1.is_empty() {
+                if let Some(first) = app.irs.first() {
+                    *app.settings.amp.cab_ir_mut(copy) = first.clone();
+                }
             }
         }
         app.rescan();
@@ -132,9 +147,9 @@ impl App {
             }
             Err(err) => self.engine_error = Some(err),
         }
-        self.shared
-            .cab
-            .select(&self.ir_dir, &self.settings.amp.cab_ir);
+        for (copy, cab) in self.shared.cabs.iter().enumerate() {
+            cab.select(&self.ir_dir, self.settings.amp.cab(copy).1);
+        }
         self.applied = self.settings.clone();
         self.settings.save();
     }
@@ -148,10 +163,11 @@ impl App {
             self.restart();
             return;
         }
-        if self.settings.amp.cab_ir != self.applied.amp.cab_ir {
-            self.shared
-                .cab
-                .select(&self.ir_dir, &self.settings.amp.cab_ir);
+        for (copy, cab) in self.shared.cabs.iter().enumerate() {
+            let ir = self.settings.amp.cab(copy).1;
+            if ir != self.applied.amp.cab(copy).1 {
+                cab.select(&self.ir_dir, ir);
+            }
         }
         if let Ok(mut c) = self.shared.controls.lock() {
             *c = self.settings.amp.live();
@@ -381,7 +397,7 @@ impl App {
                 }
                 Calibration::OutputChangeDb(db) => {
                     let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
-                    let k = self.settings.amp.knobs_mut();
+                    let k = self.settings.amp.model_mut(self.selected.amp).knobs_mut();
                     k.output_db = ((k.output_db + db) * 10.0)
                         .round()
                         .clamp(lo * 10.0, hi * 10.0)
@@ -400,7 +416,10 @@ impl App {
 impl Host for App {
     fn value(&self, binding: Binding) -> f32 {
         let amp = &self.settings.amp;
-        let k = amp.knobs();
+        let sel = self.selected;
+        let model = amp.model(sel.amp);
+        let k = model.knobs();
+        let pedal = amp.pedal(sel.pedal);
         match binding {
             Binding::Amp(control) => match control {
                 AmpControl::Gain => k.gain / 10.0,
@@ -410,13 +429,13 @@ impl Host for App {
                 AmpControl::Presence => k.presence / 10.0,
                 AmpControl::Master => k.master / 10.0,
             },
-            Binding::Jumped => f32::from(u8::from(amp.jumped)),
-            Binding::PedalOn => f32::from(u8::from(amp.pedal.on)),
-            Binding::PedalDrive => amp.pedal.drive / 10.0,
-            Binding::PedalTone => amp.pedal.tone / 10.0,
-            Binding::PedalLevel => amp.pedal.level / 10.0,
-            Binding::CabOn => f32::from(u8::from(amp.cab)),
-            Binding::AmpOn => f32::from(u8::from(amp.amp_on)),
+            Binding::Jumped => f32::from(u8::from(model.jumped)),
+            Binding::PedalOn => f32::from(u8::from(pedal.on)),
+            Binding::PedalDrive => pedal.drive / 10.0,
+            Binding::PedalTone => pedal.tone / 10.0,
+            Binding::PedalLevel => pedal.level / 10.0,
+            Binding::CabOn => f32::from(u8::from(amp.cab(sel.cab).0)),
+            Binding::AmpOn => f32::from(u8::from(model.amp_on)),
             Binding::GateOn => f32::from(u8::from(amp.gate.on)),
             Binding::GateThreshold => binding.scale().travel(amp.gate.threshold_db),
             Binding::GateRelease => binding.scale().travel(amp.gate.release_ms),
@@ -455,12 +474,13 @@ impl Host for App {
     fn begin(&mut self, _: Binding) {}
 
     fn set(&mut self, binding: Binding, value: f32) {
+        let sel = self.selected;
         let amp = &mut self.settings.amp;
         let knob = (value * 10.0).clamp(0.0, 10.0);
         let on = value > 0.5;
         match binding {
             Binding::Amp(control) => {
-                let k = amp.knobs_mut();
+                let k = amp.model_mut(sel.amp).knobs_mut();
                 match control {
                     AmpControl::Gain => k.gain = knob,
                     AmpControl::Bass => k.bass = knob,
@@ -470,13 +490,13 @@ impl Host for App {
                     AmpControl::Master => k.master = knob,
                 }
             }
-            Binding::Jumped => amp.jumped = on,
-            Binding::PedalOn => amp.pedal.on = on,
-            Binding::PedalDrive => amp.pedal.drive = knob,
-            Binding::PedalTone => amp.pedal.tone = knob,
-            Binding::PedalLevel => amp.pedal.level = knob,
-            Binding::CabOn => amp.cab = on,
-            Binding::AmpOn => amp.amp_on = on,
+            Binding::Jumped => amp.model_mut(sel.amp).jumped = on,
+            Binding::PedalOn => amp.pedal_mut(sel.pedal).on = on,
+            Binding::PedalDrive => amp.pedal_mut(sel.pedal).drive = knob,
+            Binding::PedalTone => amp.pedal_mut(sel.pedal).tone = knob,
+            Binding::PedalLevel => amp.pedal_mut(sel.pedal).level = knob,
+            Binding::CabOn => *amp.cab_on_mut(sel.cab) = on,
+            Binding::AmpOn => amp.model_mut(sel.amp).amp_on = on,
             Binding::GateOn => amp.gate.on = on,
             Binding::GateThreshold => amp.gate.threshold_db = binding.scale().plain(value),
             Binding::GateRelease => amp.gate.release_ms = binding.scale().plain(value),
@@ -514,12 +534,22 @@ impl Host for App {
 
     fn end(&mut self, _: Binding) {}
 
+    fn select(&mut self, block: BlockId) {
+        let copy = usize::from(block.copy);
+        match block.kind {
+            BlockKind::Overdrive => self.selected.pedal = copy,
+            BlockKind::Amp => self.selected.amp = copy,
+            BlockKind::Cab => self.selected.cab = copy,
+            BlockKind::Delay | BlockKind::Reverb => {}
+        }
+    }
+
     fn archetype(&self) -> Archetype {
-        self.settings.amp.style.archetype()
+        self.settings.amp.model(self.selected.amp).style.archetype()
     }
 
     fn set_archetype(&mut self, archetype: Archetype) {
-        self.settings.amp.style = archetype.into();
+        self.settings.amp.model_mut(self.selected.amp).style = archetype.into();
     }
 
     fn grid(&self) -> Grid {
@@ -535,11 +565,11 @@ impl Host for App {
     }
 
     fn ir(&self) -> String {
-        self.settings.amp.cab_ir.clone()
+        self.settings.amp.cab(self.selected.cab).1.to_owned()
     }
 
     fn select_ir(&mut self, name: &str) {
-        self.settings.amp.cab_ir = name.to_owned();
+        *self.settings.amp.cab_ir_mut(self.selected.cab) = name.to_owned();
     }
 
     fn rescan_irs(&mut self) {
@@ -554,7 +584,7 @@ impl Host for App {
         if self.irs.is_empty() {
             format!("No IR yet: put .wav files in {}", self.ir_dir.display())
         } else {
-            self.shared.cab.status()
+            self.shared.cabs[self.selected.cab].status()
         }
     }
 }
@@ -609,7 +639,9 @@ fn meter(ui: &mut egui::Ui, label: &str, level: f32) {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.shared.cab.collect();
+        for cab in &self.shared.cabs {
+            cab.collect();
+        }
         self.collect_calibration();
         self.update_meters();
 
@@ -695,7 +727,8 @@ impl eframe::App for App {
                         .on_hover_text("Off when a real cabinet follows the amp");
                     ui.add_space(24.0);
                     caption(ui, "OUTPUT");
-                    let output_db = &mut self.settings.amp.knobs_mut().output_db;
+                    let amp = self.selected.amp;
+                    let output_db = &mut self.settings.amp.model_mut(amp).knobs_mut().output_db;
                     db_slider(
                         ui,
                         output_db,
@@ -731,7 +764,7 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use amp_ui::{BlockId, BlockKind};
+    use settings::Style;
 
     fn test_app() -> App {
         let settings = Settings::default();
@@ -749,6 +782,7 @@ mod tests {
             irs: vec!["cab.wav".to_owned()],
             show_audio: false,
             meters: (-90.0, -90.0),
+            selected: Selected::default(),
         }
     }
 
@@ -762,7 +796,7 @@ mod tests {
 
         app.set(Binding::Amp(AmpControl::Gain), 0.75);
         assert!((app.value(Binding::Amp(AmpControl::Gain)) - 0.75).abs() < 1e-6);
-        assert!((app.settings.amp.modern.gain - 7.5).abs() < 1e-5);
+        assert!((app.settings.amp.model.modern.gain - 7.5).abs() < 1e-5);
 
         // Switching style preserves each style's own knobs.
         app.set_archetype(Archetype::BritishCrunch);
@@ -770,27 +804,52 @@ mod tests {
 
         app.set(Binding::PedalOn, 1.0);
         assert!(app.settings.amp.pedal.on);
-        assert!(app.settings.amp.live().controls.overdrive.on);
+        assert!(app.settings.amp.live().rig.pedals[0].on);
 
         let mut grid = app.grid();
         assert!(grid.remove(0, 0));
         app.set_grid(grid);
         assert!(!app.grid().contains(BlockId::new(BlockKind::Overdrive, 0)));
-        assert!(!app.settings.amp.live().controls.overdrive.on);
+        assert!(!app.settings.amp.live().rig.pedals[0].on);
 
         // The gate and the filters, in their own units.
         app.set(Binding::GateOn, 1.0);
         let hz = Binding::HighPassHz.scale();
         app.set(Binding::HighPassHz, hz.travel(120.0));
         assert!((app.settings.amp.filters.high_pass_hz - 120.0).abs() < 0.01);
-        assert!(app.settings.amp.live().controls.gate.on);
+        assert!(app.settings.amp.live().rig.gate.on);
         // Out of the grid, the In block's gate is off.
         let mut grid = app.grid();
         grid.set_input(false);
         app.set_grid(grid);
-        assert!(!app.settings.amp.live().controls.gate.on);
+        assert!(!app.settings.amp.live().rig.gate.on);
 
         app.select_ir("cab.wav");
         assert_eq!(app.ir(), "cab.wav");
+    }
+
+    /// Bindings follow the selected copy: the second amp and pedal have their own settings.
+    #[test]
+    fn host_selects_copies() {
+        let mut app = test_app();
+        app.select(BlockId::new(BlockKind::Amp, 1));
+        app.set_archetype(Archetype::BritishLead);
+        app.set(Binding::Amp(AmpControl::Gain), 0.9);
+        app.select(BlockId::new(BlockKind::Overdrive, 3));
+        app.set(Binding::PedalOn, 1.0);
+        app.select(BlockId::new(BlockKind::Cab, 1));
+        app.select_ir("cab.wav");
+        app.set(Binding::CabOn, 0.0);
+
+        let amp = &app.settings.amp;
+        assert_eq!(amp.amp2.style, Style::Lead);
+        assert!((amp.amp2.lead.gain - 9.0).abs() < 1e-5);
+        assert_eq!(amp.model.style, Style::Clean);
+        assert!(amp.more_pedals[2].on && !amp.pedal.on);
+        assert_eq!(amp.cab2_ir, "cab.wav");
+        assert!(!amp.cab2 && amp.cab);
+
+        app.select(BlockId::new(BlockKind::Amp, 0));
+        assert_eq!(app.archetype(), Archetype::AmericanClean);
     }
 }

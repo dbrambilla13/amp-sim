@@ -181,13 +181,28 @@ fn title(item: Item, host: &dyn Host) -> String {
     match item {
         Item::In => "IN".into(),
         Item::Out => "OUT".into(),
-        Item::Block(id) => match id.kind {
-            BlockKind::Amp => host.archetype().display_name().to_uppercase(),
-            BlockKind::Overdrive => "OVERDRIVE".into(),
-            BlockKind::Cab => "CAB".into(),
-            BlockKind::Delay => "DELAY".into(),
-            BlockKind::Reverb => "REVERB".into(),
-        },
+        Item::Block(id) => {
+            let name = match id.kind {
+                BlockKind::Amp => host.archetype().display_name().to_uppercase(),
+                BlockKind::Overdrive => "OVERDRIVE".into(),
+                BlockKind::Cab => "CAB".into(),
+                BlockKind::Delay => "DELAY".into(),
+                BlockKind::Reverb => "REVERB".into(),
+            };
+            // Copies after the first carry their number.
+            if id.copy > 0 {
+                format!("{name} {}", id.copy + 1)
+            } else {
+                name
+            }
+        }
+    }
+}
+
+/// Point the host at `item`'s copy before reading anything about it.
+fn pick(host: &mut dyn Host, item: Item) {
+    if let Item::Block(id) = item {
+        host.select(id);
     }
 }
 
@@ -237,16 +252,12 @@ fn detail(item: Item, host: &dyn Host) -> String {
 
 /// Whether the sound can follow `grid`. Every block runs where it stands, branches split and
 /// merge where they are drawn; but the reverb turns the signal stereo, so it stays on the main
-/// row with nothing after it and every branch merging before it. One copy of each block, for
-/// now.
+/// row with nothing after it and every branch merging before it.
 fn sound_follows(grid: &Grid) -> bool {
     let mut reverb = None;
     for r in 0..grid.rows() {
         for c in 0..grid.cols() {
             let Some(id) = grid.get(r, c) else { continue };
-            if id.copy > 0 {
-                return false;
-            }
             if id.kind == BlockKind::Reverb {
                 if r > 0 {
                     return false;
@@ -330,6 +341,7 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
     // The module view: the face grows out of its tile.
     if let Some(item) = view.focus.or(view.last).filter(|_| t > 0.0) {
         if let Some(tile) = layout.rect(&grid, item) {
+            pick(host, item);
             let face = face_of(item, host.archetype());
             let s = (stage.width() * ZOOM_FILL.0 / face.width)
                 .min(stage.height() * ZOOM_FILL.1 / face.height)
@@ -351,6 +363,14 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
     nav_bar(ui, host, nav, &grid, &mut new_view, t, id);
     if t == 1.0 {
         keys(ui, &grid, &mut new_view);
+    }
+    // Leave the host on the first copy of each block, or on the one open in the module view,
+    // for whatever it draws around the chain (the plugin's and the app's Output).
+    for kind in BlockKind::ALL {
+        host.select(BlockId::new(kind, 0));
+    }
+    if let Some(item) = new_view.focus {
+        pick(host, item);
     }
     ui.data_mut(|d| d.insert_temp(id, new_view));
 }
@@ -575,6 +595,7 @@ fn draw_chain(
                 .layer_painter(egui::LayerId::new(egui::Order::Tooltip, id.with("ghost")));
             gp.multiply_opacity(0.85);
             let item = Item::Block(block);
+            pick(host, item);
             let on = face_of(item, host.archetype())
                 .power
                 .is_none_or(|b| host.value(b) > 0.5);
@@ -832,6 +853,7 @@ fn tile(
     live: bool,
     id: Id,
 ) -> Option<Action> {
+    pick(host, item);
     let face = face_of(item, host.archetype());
     let power = face.power;
     let on = power.is_none_or(|b| host.value(b) > 0.5);
@@ -1096,10 +1118,11 @@ fn empty(
     live: bool,
     id: Id,
 ) -> Option<Grid> {
-    // One copy of each block for now (the sound has one of each), in the sound's order.
+    // The first copy of each kind not in the grid yet.
     let addable = |kind: BlockKind| {
         let mut g = *grid;
-        g.place(BlockId::new(kind, 0), row, col) && sound_follows(&g)
+        grid.free_copy(kind)
+            .is_some_and(|id| g.place(id, row, col) && sound_follows(&g))
     };
     let any = BlockKind::ALL.into_iter().any(addable);
     let response = live.then(|| {
@@ -1139,7 +1162,7 @@ fn empty(
     let hint = if any {
         "Add a block"
     } else {
-        "Nothing can go here: each block once, in the order pedal, amp, cab"
+        "Nothing can go here: the reverb is last on the main row"
     };
     let response = response?.on_hover_text(hint);
     let mut chosen = None;
@@ -1155,8 +1178,12 @@ fn empty(
                 let enabled = addable(kind);
                 let label = if enabled {
                     kind.display_name().to_string()
-                } else if grid.contains(BlockId::new(kind, 0)) {
-                    format!("{}  ·  in the chain", kind.display_name())
+                } else if grid.free_copy(kind).is_none() {
+                    let all = match kind.copies() {
+                        1 => "in the chain".to_string(),
+                        n => format!("all {n} in the chain"),
+                    };
+                    format!("{}  ·  {all}", kind.display_name())
                 } else {
                     format!(
                         "{}  ·  not here: the reverb is last on the main row",
@@ -1173,13 +1200,21 @@ fn empty(
         },
     );
     let mut g = *grid;
-    let kind = chosen?;
-    g.place(BlockId::new(kind, 0), row, col).then_some(g)
+    let block = grid.free_copy(chosen?)?;
+    g.place(block, row, col).then_some(g)
 }
 
 /// The bar over the stage: a hint in the chain view; in the module view, the way back, a map of
 /// the chain, the block's name and the way to its neighbours.
-fn nav_bar(ui: &mut Ui, host: &dyn Host, nav: Rect, grid: &Grid, view: &mut View, t: f32, id: Id) {
+fn nav_bar(
+    ui: &mut Ui,
+    host: &mut dyn Host,
+    nav: Rect,
+    grid: &Grid,
+    view: &mut View,
+    t: f32,
+    id: Id,
+) {
     let p = ui.painter_at(nav);
     let y = nav.center().y;
     p.line_segment(
@@ -1237,6 +1272,7 @@ fn nav_bar(ui: &mut Ui, host: &dyn Host, nav: Rect, grid: &Grid, view: &mut View
         }
         x += w + 5.0;
     }
+    pick(host, item);
     p.text(
         pos2(x + 12.0, y),
         Align2::LEFT_CENTER,
@@ -1248,6 +1284,7 @@ fn nav_bar(ui: &mut Ui, host: &dyn Host, nav: Rect, grid: &Grid, view: &mut View
     for (step, arrow) in [(1, "›"), (-1, "‹")] {
         if let Some(next) = neighbour(grid, item, step) {
             let r = Rect::from_min_max(pos2(right - 120.0, y - 14.0), pos2(right, y + 14.0));
+            pick(host, next);
             let name = title(next, host);
             let text = if step > 0 {
                 format!("{name}  {arrow}")
@@ -1307,9 +1344,12 @@ mod tests {
     }
 
     #[test]
-    fn only_first_copies_for_now() {
+    fn copies_follow_anywhere() {
         let mut grid = Grid::default();
         assert!(grid.place(BlockId::new(BlockKind::Overdrive, 1), 0, 3));
-        assert!(!sound_follows(&grid));
+        assert!(grid.add_branch(Span { first: 1, last: 2 }));
+        assert!(grid.place(BlockId::new(BlockKind::Amp, 1), 1, 1));
+        assert!(grid.place(BlockId::new(BlockKind::Cab, 1), 1, 2));
+        assert!(sound_follows(&grid));
     }
 }

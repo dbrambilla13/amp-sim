@@ -95,7 +95,7 @@ impl BlockKind {
     }
 
     /// How many copies the grid can hold, each with its own host parameters.
-    pub fn copies(self) -> u8 {
+    pub const fn copies(self) -> u8 {
         match self {
             BlockKind::Overdrive => 4,
             BlockKind::Amp => 2,
