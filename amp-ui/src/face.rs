@@ -140,6 +140,13 @@ pub enum Binding {
     HighPassHz,
     LowPassOn,
     LowPassHz,
+    /// The delay block.
+    DelayOn,
+    DelayKind,
+    DelayTime,
+    DelayFeedback,
+    DelayTone,
+    DelayMix,
 }
 
 /// What a binding's `0.0..=1.0` stands for.
@@ -161,6 +168,8 @@ pub enum Scale {
         max: f32,
         unit: &'static str,
     },
+    /// One of a few named positions, evenly over the travel; the value is the position's index.
+    Steps(&'static [&'static str]),
 }
 
 impl Scale {
@@ -172,6 +181,7 @@ impl Scale {
             Scale::Switch => f32::from(u8::from(t > 0.5)),
             Scale::Linear { min, max, .. } => min + t * (max - min),
             Scale::Log { min, max, .. } => min * (max / min).powf(t),
+            Scale::Steps(names) => (t * (names.len() - 1) as f32).round(),
         }
     }
 
@@ -182,6 +192,7 @@ impl Scale {
             Scale::Switch => f32::from(u8::from(plain > 0.5)),
             Scale::Linear { min, max, .. } => (plain - min) / (max - min),
             Scale::Log { min, max, .. } => (plain / min).ln() / (max / min).ln(),
+            Scale::Steps(names) => plain.round() / (names.len() - 1).max(1) as f32,
         };
         if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) }
     }
@@ -192,6 +203,7 @@ impl Scale {
         match self {
             Scale::Knob => format!("{v:.1}"),
             Scale::Switch => if v > 0.5 { "On" } else { "Off" }.to_string(),
+            Scale::Steps(names) => names.get(v as usize).copied().unwrap_or("").to_string(),
             Scale::Linear { unit, .. } | Scale::Log { unit, .. } => {
                 if unit == "Hz" && v >= 1000.0 {
                     format!("{:.1} kHz", v / 1000.0)
@@ -207,11 +219,18 @@ impl Binding {
     /// Where a binding starts, and where a double click brings it back: knobs at noon, the
     /// amp and the cabinet on, everything else off, the gate and filters at their defaults.
     pub fn default_travel(self) -> f32 {
-        use amp_core::{filters, gate};
+        use amp_core::{DelayControls, filters, gate};
         let s = self.scale();
+        let delay = DelayControls::default();
         match self {
             Binding::AmpOn | Binding::CabOn => 1.0,
+            Binding::DelayKind => s.travel(delay_kind_index(delay.kind) as f32),
+            Binding::DelayTime => s.travel(delay.time_ms),
+            Binding::DelayFeedback => delay.feedback,
+            Binding::DelayTone => delay.tone,
+            Binding::DelayMix => delay.mix,
             Binding::Jumped
+            | Binding::DelayOn
             | Binding::PedalOn
             | Binding::GateOn
             | Binding::HighPassOn
@@ -225,12 +244,23 @@ impl Binding {
     }
 
     pub fn scale(self) -> Scale {
-        use amp_core::{filters, gate};
+        use amp_core::{delay, filters, gate};
         match self {
-            Binding::Amp(_) | Binding::PedalDrive | Binding::PedalTone | Binding::PedalLevel => {
-                Scale::Knob
-            }
-            Binding::Jumped
+            Binding::Amp(_)
+            | Binding::PedalDrive
+            | Binding::PedalTone
+            | Binding::PedalLevel
+            | Binding::DelayFeedback
+            | Binding::DelayTone
+            | Binding::DelayMix => Scale::Knob,
+            Binding::DelayKind => Scale::Steps(&DELAY_KINDS),
+            Binding::DelayTime => Scale::Log {
+                min: delay::TIME_MS_RANGE.0,
+                max: delay::TIME_MS_RANGE.1,
+                unit: "ms",
+            },
+            Binding::DelayOn
+            | Binding::Jumped
             | Binding::AmpOn
             | Binding::PedalOn
             | Binding::CabOn
@@ -261,12 +291,32 @@ impl Binding {
     }
 }
 
+/// The delay kinds' names, in [`amp_core::DelayKind::ALL`]'s order: the positions of
+/// [`Binding::DelayKind`].
+pub const DELAY_KINDS: [&str; 3] = ["Analog", "Tape", "Digital"];
+
+/// The position of `kind` on [`Binding::DelayKind`].
+pub fn delay_kind_index(kind: amp_core::DelayKind) -> usize {
+    amp_core::DelayKind::ALL
+        .iter()
+        .position(|k| *k == kind)
+        .unwrap_or_default()
+}
+
+/// The delay kind at position `index` of [`Binding::DelayKind`].
+pub fn delay_kind_at(index: f32) -> amp_core::DelayKind {
+    let i = (index.round().max(0.0) as usize).min(amp_core::DelayKind::ALL.len() - 1);
+    amp_core::DelayKind::ALL[i]
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlKind {
     /// A 0–10 knob; its radius is half the rect's width.
     Knob,
     /// A two-position switch.
     Toggle,
+    /// A row of named positions ([`Scale::Steps`]); a click picks one.
+    Choice,
     /// A pedal's footswitch: a click flips its binding.
     Footswitch,
     /// A light showing its binding; not a control.
@@ -394,5 +444,20 @@ mod tests {
         assert_eq!(lp.format(lp.travel(8000.0)), "8.0 kHz");
         assert_eq!(Binding::GateThreshold.scale().format(0.0), "-90 dB");
         assert_eq!(Binding::PedalDrive.scale().format(0.5), "5.0");
+    }
+
+    #[test]
+    fn delay_bindings_read_in_their_units() {
+        let time = Binding::DelayTime.scale();
+        assert_eq!(time.format(time.travel(380.0)), "380 ms");
+        assert!((time.plain(Binding::DelayTime.default_travel()) - 380.0).abs() < 0.5);
+        let kind = Binding::DelayKind.scale();
+        for (i, k) in amp_core::DelayKind::ALL.into_iter().enumerate() {
+            let travel = kind.travel(i as f32);
+            assert_eq!(delay_kind_at(kind.plain(travel)), k);
+            assert_eq!(kind.format(travel), k.display_name());
+        }
+        assert_eq!(kind.travel(1.0), 0.5);
+        assert_eq!(delay_kind_at(kind.plain(0.4)), amp_core::DelayKind::Tape);
     }
 }
