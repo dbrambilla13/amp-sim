@@ -20,14 +20,12 @@ use std::time::{Duration, Instant};
 use amp_core::{Archetype, Calibration};
 use amp_ir::CalibrationState;
 use amp_ui::{AmpControl, Binding, Host, Rack};
-use amp_ui_egui::theme::{ACCENT, BLACK, GREY, WHITE};
-use eframe::egui::{self, Color32, RichText};
+use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
+use eframe::egui::{self, RichText};
 
 use audio::{DeviceInfo, Engine, Shared};
 use settings::{BUFFERS, DEFAULT_INPUT_DB, Settings};
 
-const GREEN: Color32 = Color32::from_rgb(0x6c, 0xc0, 0x6c);
-const RED: Color32 = Color32::from_rgb(0xe0, 0x5a, 0x4a);
 const DEFAULT_DEVICE: &str = "System default";
 const BAR_H: f32 = 48.0;
 const STATUS_H: f32 = 30.0;
@@ -35,6 +33,9 @@ const MARGIN: f32 = 16.0;
 const SLIDER_WIDTH: f32 = 180.0;
 /// How long the calibration's result stays on screen.
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
+
+/// The window's icon, in pixels: the system scales it for the title bar and taskbar.
+const ICON_SIZE: u32 = 256;
 
 fn main() -> eframe::Result {
     let rack = amp_ui_egui::natural_size();
@@ -45,7 +46,12 @@ fn main() -> eframe::Result {
                 rack.x + 2.0 * MARGIN,
                 rack.y + 2.0 * BAR_H + STATUS_H + 2.0 * MARGIN,
             ])
-            .with_min_inner_size([800.0, 480.0]),
+            .with_min_inner_size([800.0, 480.0])
+            .with_icon(Arc::new(egui::IconData {
+                rgba: amp_ui::icon::rgba(ICON_SIZE),
+                width: ICON_SIZE,
+                height: ICON_SIZE,
+            })),
         ..Default::default()
     };
     eframe::run_native(
@@ -165,8 +171,9 @@ impl App {
         let (inp, out) = self.shared.take_peaks();
         let db = |p: f32| 20.0 * p.max(1e-5).log10();
         // Peak hold with a fall of about 20 dB a second at 20 frames a second.
-        self.meters.0 = db(inp).max(self.meters.0 - 1.0);
-        self.meters.1 = db(out).max(self.meters.1 - 1.0);
+        let fall = amp_ui::theme::meter::FALL_DB;
+        self.meters.0 = db(inp).max(self.meters.0 - fall);
+        self.meters.1 = db(out).max(self.meters.1 - fall);
     }
 
     fn status_bar(&self, ui: &mut egui::Ui) {
@@ -189,7 +196,7 @@ impl App {
                             r.sample_rate, r.latency_ms
                         ))
                         .small()
-                        .color(GREEN),
+                        .color(OK),
                     );
                     ui.label(
                         RichText::new(format!(
@@ -207,7 +214,11 @@ impl App {
                     );
                 }
                 (_, Some(err)) => {
-                    ui.label(RichText::new(format!("No audio: {err}")).small().color(RED));
+                    ui.label(
+                        RichText::new(format!("No audio: {err}"))
+                            .small()
+                            .color(ALERT),
+                    );
                 }
                 (None, None) => {}
             }
@@ -534,25 +545,7 @@ fn auto_button(
 }
 
 fn meter(ui: &mut egui::Ui, label: &str, level: f32) {
-    let fill = ((level + 60.0) / 60.0).clamp(0.0, 1.0);
-    let color = if level >= -0.1 {
-        RED
-    } else if level > -12.0 {
-        ACCENT
-    } else {
-        GREEN
-    };
-    ui.add(
-        egui::ProgressBar::new(fill)
-            .desired_width(96.0)
-            .desired_height(16.0)
-            .fill(color)
-            .text(if level <= -59.0 {
-                "—".to_string()
-            } else {
-                format!("{level:.0} dB")
-            }),
-    );
+    amp_ui_egui::meter(ui, level, egui::vec2(96.0, 14.0));
     caption(ui, label);
 }
 

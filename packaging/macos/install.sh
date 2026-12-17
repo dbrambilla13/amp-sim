@@ -208,6 +208,7 @@ if [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; then
       mkdir -p "$work/app/Amp Sim.app/Contents/MacOS"
       cp "$src/packaging/macos/Info.plist" "$work/app/Amp Sim.app/Contents/Info.plist"
       cp "$target/release/amp-sim-app" "$work/app/Amp Sim.app/Contents/MacOS/amp-sim-app"
+      bash "$src/packaging/macos/icon.sh" "$src" "$work/app/Amp Sim.app"
       codesign --force --deep --sign - "$work/app/Amp Sim.app"
     fi
   fi
