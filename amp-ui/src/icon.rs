@@ -1,6 +1,6 @@
 //! The app's icon, drawn in code in the rack's look: an amp head in white lines on black, with
 //! its knobs and the amber light. [`rgba`] rasterises it at any size, so the window, the Mac
-//! bundle (`cargo xtask icon`) and any later target take it from one place, with no image files
+//! bundle, the Windows `.exe` ([`ico`]) and any later target take it from one place, with no image files
 //! in git.
 
 use crate::theme::{ACCENT, BLACK, DIM, GREY, Rgb, WHITE};
@@ -112,5 +112,115 @@ mod tests {
         assert_eq!(at(size / 2, (0.78 * size as f32) as u32), [0, 0, 0, 255]);
         let light = at((0.71 * size as f32) as u32, (0.645 * size as f32) as u32);
         assert_eq!(light, [ACCENT.0, ACCENT.1, ACCENT.2, 255]);
+    }
+}
+
+/// The icon as a PNG file, `size` × `size`.
+pub fn png(size: u32) -> Vec<u8> {
+    encode_png(size, &rgba(size))
+}
+
+/// The icon as a Windows `.ico` file holding a PNG for each of `sizes` (at most 256), the
+/// form Windows Vista and later read.
+pub fn ico(sizes: &[u32]) -> Vec<u8> {
+    let images: Vec<(u32, Vec<u8>)> = sizes
+        .iter()
+        .map(|&s| (s.min(256), png(s.min(256))))
+        .collect();
+    let mut out = Vec::new();
+    // Header: reserved, type 1 (icon), count.
+    out.extend_from_slice(&[0, 0, 1, 0]);
+    out.extend_from_slice(&(images.len() as u16).to_le_bytes());
+    let mut offset = 6 + 16 * images.len() as u32;
+    for (size, data) in &images {
+        // 256 is written as 0.
+        let side = (*size % 256) as u8;
+        out.extend_from_slice(&[side, side, 0, 0]);
+        out.extend_from_slice(&1u16.to_le_bytes()); // colour planes
+        out.extend_from_slice(&32u16.to_le_bytes()); // bits per pixel
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&offset.to_le_bytes());
+        offset += data.len() as u32;
+    }
+    for (_, data) in &images {
+        out.extend_from_slice(data);
+    }
+    out
+}
+
+/// An RGBA image as a PNG, with the image data in uncompressed deflate blocks: no dependency;
+/// `iconutil` compresses its own output, and an `.ico` of a few sizes stays small enough.
+fn encode_png(size: u32, rgba: &[u8]) -> Vec<u8> {
+    let mut raw = Vec::with_capacity(rgba.len() + size as usize);
+    for row in rgba.chunks(size as usize * 4) {
+        raw.push(0); // filter: none
+        raw.extend_from_slice(row);
+    }
+    let mut z = vec![0x78, 0x01];
+    let mut blocks = raw.chunks(0xffff).peekable();
+    while let Some(block) = blocks.next() {
+        z.push(u8::from(blocks.peek().is_none()));
+        let len = block.len() as u16;
+        z.extend_from_slice(&len.to_le_bytes());
+        z.extend_from_slice(&(!len).to_le_bytes());
+        z.extend_from_slice(block);
+    }
+    z.extend_from_slice(&adler32(&raw).to_be_bytes());
+
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&size.to_be_bytes());
+    ihdr.extend_from_slice(&size.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8 bits, RGBA
+
+    let mut out = vec![0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
+    for (kind, data) in [(b"IHDR", &ihdr), (b"IDAT", &z), (b"IEND", &Vec::new())] {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let start = out.len();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        let crc = crc32(&out[start..]);
+        out.extend_from_slice(&crc.to_be_bytes());
+    }
+    out
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+fn adler32(bytes: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    for &x in bytes {
+        a = (a + u32::from(x)) % 65521;
+        b = (b + a) % 65521;
+    }
+    (b << 16) | a
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+
+    #[test]
+    fn ico_lists_each_size_and_its_png() {
+        let file = ico(&[16, 256]);
+        assert_eq!(&file[..6], &[0, 0, 1, 0, 2, 0]);
+        // The second entry is 256 × 256, written as 0, and points at a PNG.
+        assert_eq!(&file[22..24], &[0, 0]);
+        let at = u32::from_le_bytes(file[34..38].try_into().unwrap()) as usize;
+        assert_eq!(&file[at..at + 4], &[0x89, b'P', b'N', b'G']);
+        let len = u32::from_le_bytes(file[30..34].try_into().unwrap()) as usize;
+        assert_eq!(at + len, file.len());
     }
 }

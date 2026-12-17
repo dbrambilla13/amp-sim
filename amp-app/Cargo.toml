@@ -22,3 +22,8 @@ eframe = { version = "0.31", default-features = false, features = ["default_font
 rtrb = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Only Windows builds embed the icon in the .exe (build.rs); elsewhere these are not built.
+[target.'cfg(windows)'.build-dependencies]
+amp-ui.workspace = true
+winresource = "0.1"

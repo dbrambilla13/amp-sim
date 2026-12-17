@@ -938,8 +938,10 @@ quadrato arrotondato. È disegnata in codice (`amp_ui::icon::rgba`), così non c
 in git: l'app la usa per la finestra (barra del titolo e barra delle applicazioni su Windows),
 e per il pacchetto Mac `packaging/macos/icon.sh` la scrive a tutte le misure
 (`cargo run -p amp-ui --example icon -- DIR`) e la impacchetta con `iconutil` in
-`AppIcon.icns`. L'eseguibile di Windows non ha ancora l'icona incorporata (serve una risorsa
-`.ico` al momento della compilazione).
+`AppIcon.icns`. Su Windows `amp-app/build.rs` scrive un `.ico` (`amp_ui::icon::ico`, PNG da 16
+a 256 pixel) e lo incorpora nell'eseguibile con `winresource`, così Esplora file, il menu Start e
+i collegamenti mostrano l'icona; le due dipendenze di build servono solo compilando su Windows.
+I plugin (VST3, CLAP) non hanno un'icona: le DAW non ne mostrano.
 
 **Stack.** egui, lo stesso dell'app standalone, per ora. Le primitive sono
 separate dal disegno, così cambiare toolkit vuol dire scrivere un renderer e
