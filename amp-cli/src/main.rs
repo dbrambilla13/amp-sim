@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use amp_core::{
     Amp, Archetype, Chain, Controls, Delay, DelayControls, DelayKind, Factor, OverdriveControls,
-    Reverb, ReverbControls, ReverbKind,
+    Pedal, Reverb, ReverbControls, ReverbKind,
 };
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -486,7 +486,7 @@ fn render(args: Args) -> Result<()> {
         }
         amp.set_tuning(archetype, Some(chain));
     }
-    amp.set_controls(Controls {
+    let controls = Controls {
         archetype: args.archetype.into(),
         gain: args.gain / 10.0,
         bass: args.bass / 10.0,
@@ -505,11 +505,17 @@ fn render(args: Args) -> Result<()> {
             level: args.od_level / 10.0,
         },
         ..Controls::default()
-    });
+    };
+    amp.set_controls(controls);
     amp.reset();
+    let mut pedal = Pedal::new(sample_rate as f32);
+    pedal.set_oversampling(amp.oversampling());
+    pedal.set_controls(controls.overdrive, controls.input_db);
+    pedal.reset();
 
     let mut out = samples;
     for block in out.chunks_mut(BLOCK) {
+        pedal.process(block);
         amp.process(block);
     }
 
