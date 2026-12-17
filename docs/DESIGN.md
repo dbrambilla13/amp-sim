@@ -937,7 +937,10 @@ colore che non è lì.
 Linee: 1,5 punti per i contorni (`line::NORMAL`), 1 per i dettagli (`line::FINE`), scalate
 con la faccia. I **meter** sono rettangoli piatti: vuoti in `FAINT`, pieni in `ACCENT` da
 −60 dBFS a 0, in `ALERT` a fondo scala, con il livello in dB scritto sopra
-(`amp_ui_egui::meter`); il picco scende di 1 dB per fotogramma.
+(`amp_ui_egui::meter`); il picco scende di 1 dB per fotogramma. Nell'app, accanto a IN e OUT,
+il meter **CPU** (`amp_ui_egui::load_meter`) dice quanto del tempo di ogni buffer passa il
+callback audio a calcolare (il massimo tra un fotogramma e l'altro, che poi scende dell'1% per
+fotogramma); dall'80% è in `ALERT`, perché a 100% il suono si interrompe.
 
 **Icona.** Una testata a linee bianche su nero, con quattro manopole e la spia ambra, su un
 quadrato arrotondato. È disegnata in codice (`amp_ui::icon::rgba`), così non ci sono immagini

@@ -84,6 +84,8 @@ struct App {
     pending_restart: Option<Instant>,
     /// Meter readings in dBFS, falling slowly.
     meters: (f32, f32),
+    /// The audio callback's CPU load, falling slowly after a peak.
+    cpu: f32,
     /// Which copy of each block bindings refer to.
     selected: Selected,
 }
@@ -119,6 +121,7 @@ impl App {
             show_audio: false,
             pending_restart: None,
             meters: (-90.0, -90.0),
+            cpu: 0.0,
             selected: Selected::default(),
         };
         for copy in 0..CABS {
@@ -226,6 +229,8 @@ impl App {
         let fall = amp_ui::theme::meter::FALL_DB;
         self.meters.0 = db(inp).max(self.meters.0 - fall);
         self.meters.1 = db(out).max(self.meters.1 - fall);
+        let load = self.shared.take_load();
+        self.cpu = load.max(self.cpu - amp_ui::theme::meter::LOAD_FALL);
     }
 
     fn status_bar(&self, ui: &mut egui::Ui) {
@@ -743,6 +748,13 @@ impl eframe::App for App {
                         meter(ui, "OUT", self.meters.1);
                         ui.add_space(8.0);
                         meter(ui, "IN", self.meters.0);
+                        ui.add_space(12.0);
+                        amp_ui_egui::load_meter(ui, self.cpu, egui::vec2(56.0, 14.0))
+                            .on_hover_text(
+                                "Audio CPU: time spent processing over the time each buffer \
+                                 lasts. Near 100% the sound drops out.",
+                            );
+                        caption(ui, "CPU");
                     });
                 });
             });
@@ -831,6 +843,7 @@ mod tests {
             show_audio: false,
             pending_restart: None,
             meters: (-90.0, -90.0),
+            cpu: 0.0,
             selected: Selected::default(),
         }
     }
