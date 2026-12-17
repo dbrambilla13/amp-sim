@@ -11,10 +11,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use amp_core::{Controls, DelayControls, FilterControls, PathControls, ReverbControls};
-use amp_ir::{CabShared, LevelShared, LevelStage, Rig, RigControls};
+use amp_ir::{CABS, CabShared, LevelShared, LevelStage, Rig, RigControls};
 use amp_ui::Grid;
-use amp_ui::grid::MAX_ROWS;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
     BufferSize, Device, FromSample, Sample, SampleFormat, SizedSample, StreamConfig,
@@ -80,42 +78,20 @@ pub fn outputs() -> Vec<DeviceInfo> {
         .collect()
 }
 
-/// What the window and the audio callbacks share.
-/// The amp's controls and switches, as the audio thread needs them.
+/// Every block's controls and the grid, as the audio thread needs them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Live {
-    pub controls: Controls,
-    pub cab: bool,
-    /// The delay, after the cabinet.
-    pub delay: DelayControls,
-    /// The reverb block, after the cabinet.
-    pub reverb: ReverbControls,
-    /// The Out block's filters, after the effects.
-    pub filters: FilterControls,
-    /// Each row's level and pan where it merges.
-    pub paths: [PathControls; MAX_ROWS],
+    pub rig: RigControls,
     /// The grid the rig runs.
     pub grid: Grid,
-}
-
-impl Live {
-    pub fn rig(&self) -> RigControls {
-        RigControls {
-            controls: self.controls,
-            cab_on: self.cab,
-            delay: self.delay,
-            reverb: self.reverb,
-            filters: self.filters,
-            paths: self.paths,
-        }
-    }
 }
 
 pub struct Shared {
     /// What the window sets; the output callback reads it with `try_lock` (a busy lock keeps
     /// the previous values for one block).
     pub controls: Mutex<Live>,
-    pub cab: CabShared,
+    /// Each cabinet's IR, loaded off the audio thread.
+    pub cabs: [CabShared; CABS],
     pub levels: LevelShared,
     /// Peaks since the window last looked, as `f32` bits (non-negative, so `fetch_max` works).
     in_peak: AtomicU32,
@@ -130,7 +106,7 @@ impl Shared {
     pub fn new(live: Live) -> Self {
         Self {
             controls: Mutex::new(live),
-            cab: CabShared::default(),
+            cabs: Default::default(),
             levels: LevelShared::default(),
             in_peak: AtomicU32::new(0),
             out_peak: AtomicU32::new(0),
@@ -250,7 +226,9 @@ impl Engine {
 
         let buffer = audio.buffer.max(16);
         let prime = buffer as usize;
-        shared.cab.sample_rate.store(rate, Ordering::Relaxed);
+        for cab in &shared.cabs {
+            cab.sample_rate.store(rate, Ordering::Relaxed);
+        }
         let live = *shared.controls.lock().unwrap_or_else(|e| e.into_inner());
 
         // Fresh state for each attempt: a fixed buffer size first, then the device's own.
@@ -259,7 +237,7 @@ impl Engine {
             // drifting apart) the output skips ahead.
             let (producer, consumer) = rtrb::RingBuffer::new(8 * prime + 4 * BLOCK);
             let mut rig = Rig::new(rate as f32);
-            rig.set_controls(&live.rig());
+            rig.set_controls(&live.rig);
             rig.reset();
             let input = InputState {
                 producer,
@@ -380,10 +358,12 @@ impl OutputState {
         T: SizedSample + FromSample<f32>,
     {
         if let Ok(live) = self.shared.controls.try_lock() {
-            self.rig.set_controls(&live.rig());
+            self.rig.set_controls(&live.rig);
             self.grid = live.grid;
         }
-        self.rig.cab.take_new(&self.shared.cab);
+        for (cab, shared) in self.rig.cabs.iter_mut().zip(&self.shared.cabs) {
+            cab.take_new(shared);
+        }
 
         let frames = data.len() / self.channels;
         if self.priming {
@@ -516,12 +496,10 @@ mod tests {
     #[test]
     fn routes_one_input_channel_to_one_output_pair() {
         let shared = Arc::new(Shared::new(Live {
-            controls: Controls::default(),
-            cab: false,
-            delay: DelayControls::default(),
-            reverb: ReverbControls::default(),
-            filters: FilterControls::default(),
-            paths: [PathControls::default(); MAX_ROWS],
+            rig: RigControls {
+                cabs_on: [false; CABS],
+                ..RigControls::default()
+            },
             grid: Grid::default(),
         }));
         let (producer, consumer) = rtrb::RingBuffer::new(8192);

@@ -14,8 +14,8 @@ use nih_plug_egui::{EguiState, create_egui_editor, widgets::ParamSlider};
 
 use crate::{AmpParams, DelayType, InputChannel, ReverbType, Style};
 use amp_core::{Archetype, Calibration};
-use amp_ir::{self as cab, CabShared, CalibrationState, LevelShared};
-use amp_ui::{AmpControl, Binding, Grid, Host, face};
+use amp_ir::{self as cab, CABS, CabShared, CalibrationState, LevelShared};
+use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
 
 const BAR_H: f32 = 48.0;
@@ -32,10 +32,21 @@ pub fn default_state() -> Arc<EguiState> {
     )
 }
 
+/// Which copy of each block bindings refer to ([`Host::select`]). Between frames the chain
+/// leaves it on the first copies, or on the block open in the module view: the bottom bar's
+/// Output is that amp's.
+#[derive(Default, Clone, Copy)]
+struct Selected {
+    pedal: usize,
+    amp: usize,
+    cab: usize,
+}
+
 /// The window's own state: the IR folder and the files found in it.
 struct Gui {
     dir: PathBuf,
     irs: Vec<String>,
+    selected: Selected,
     /// The last calibration's outcome, and when it came.
     message: Option<(String, Instant)>,
 }
@@ -70,7 +81,7 @@ fn style_of(archetype: Archetype) -> Style {
 struct PluginHost<'a> {
     params: &'a AmpParams,
     setter: &'a ParamSetter<'a>,
-    shared: &'a CabShared,
+    shared: &'a [Arc<CabShared>; CABS],
     gui: &'a mut Gui,
 }
 
@@ -88,7 +99,10 @@ enum Target<'a> {
 impl PluginHost<'_> {
     fn target(&self, binding: Binding) -> Target<'_> {
         let p = self.params;
-        let k = p.knobs(p.style.value());
+        let sel = self.gui.selected;
+        let amp = p.amp(sel.amp);
+        let k = amp.chosen();
+        let pedal = p.pedal(sel.pedal);
         match binding {
             Binding::Amp(control) => Target::Float(match control {
                 AmpControl::Gain => &k.gain,
@@ -98,13 +112,13 @@ impl PluginHost<'_> {
                 AmpControl::Presence => &k.presence,
                 AmpControl::Master => &k.master,
             }),
-            Binding::Jumped => Target::Switch(&p.jumped),
-            Binding::PedalOn => Target::Switch(&p.od_on),
-            Binding::PedalDrive => Target::Float(&p.od_drive),
-            Binding::PedalTone => Target::Float(&p.od_tone),
-            Binding::PedalLevel => Target::Float(&p.od_level),
-            Binding::CabOn => Target::Switch(&p.cab),
-            Binding::AmpOn => Target::Switch(&p.amp_on),
+            Binding::Jumped => Target::Switch(&amp.jumped),
+            Binding::PedalOn => Target::Switch(&pedal.on),
+            Binding::PedalDrive => Target::Float(&pedal.drive),
+            Binding::PedalTone => Target::Float(&pedal.tone),
+            Binding::PedalLevel => Target::Float(&pedal.level),
+            Binding::CabOn => Target::Switch(p.cab_on(sel.cab)),
+            Binding::AmpOn => Target::Switch(&amp.amp_on),
             Binding::GateOn => Target::Switch(&p.gate_on),
             Binding::GateThreshold => Target::Float(&p.gate_threshold),
             Binding::GateRelease => Target::Float(&p.gate_release),
@@ -197,12 +211,23 @@ impl Host for PluginHost<'_> {
         }
     }
 
+    fn select(&mut self, block: BlockId) {
+        let copy = usize::from(block.copy);
+        let sel = &mut self.gui.selected;
+        match block.kind {
+            BlockKind::Overdrive => sel.pedal = copy,
+            BlockKind::Amp => sel.amp = copy,
+            BlockKind::Cab => sel.cab = copy,
+            BlockKind::Delay | BlockKind::Reverb => {}
+        }
+    }
+
     fn archetype(&self) -> Archetype {
-        self.params.style.value().into()
+        self.params.amp(self.gui.selected.amp).style.value().into()
     }
 
     fn set_archetype(&mut self, archetype: Archetype) {
-        let param = &self.params.style;
+        let param = &self.params.amp(self.gui.selected.amp).style;
         self.setter.begin_set_parameter(param);
         self.setter.set_parameter(param, style_of(archetype));
         self.setter.end_set_parameter(param);
@@ -221,16 +246,13 @@ impl Host for PluginHost<'_> {
     }
 
     fn ir(&self) -> String {
-        self.params.cab_ir()
+        self.params.cab_ir(self.gui.selected.cab)
     }
 
     fn select_ir(&mut self, name: &str) {
-        self.shared.select(&self.gui.dir, name);
-        *self
-            .params
-            .cab_ir
-            .write()
-            .unwrap_or_else(|e| e.into_inner()) = name.to_owned();
+        let copy = self.gui.selected.cab;
+        self.shared[copy].select(&self.gui.dir, name);
+        self.params.set_cab_ir(copy, name);
     }
 
     fn rescan_irs(&mut self) {
@@ -245,7 +267,7 @@ impl Host for PluginHost<'_> {
         if self.gui.irs.is_empty() {
             format!("No IR yet: put .wav files in {}", self.gui.dir.display())
         } else {
-            self.shared.status()
+            self.shared[self.gui.selected.cab].status()
         }
     }
 }
@@ -273,12 +295,13 @@ fn choices<T: Enum + PartialEq + Copy + Send + Sync + 'static>(
 
 pub fn create(
     params: Arc<AmpParams>,
-    shared: Arc<CabShared>,
+    shared: [Arc<CabShared>; CABS],
     levels: Arc<LevelShared>,
 ) -> Option<Box<dyn Editor>> {
     let gui = Gui {
         dir: cab::ir_dir(),
         irs: Vec::new(),
+        selected: Selected::default(),
         message: None,
     };
     create_egui_editor(
@@ -289,7 +312,9 @@ pub fn create(
             gui.rescan();
         },
         move |ctx, setter, gui| {
-            shared.collect();
+            for cab in &shared {
+                cab.collect();
+            }
             if let Some(result) = levels.take_calibration() {
                 match result {
                     Calibration::InputDb(db) => {
@@ -298,7 +323,7 @@ pub fn create(
                         setter.end_set_parameter(&params.input_db);
                     }
                     Calibration::OutputChangeDb(db) => {
-                        let output = &params.knobs(params.style.value()).output_db;
+                        let output = &params.amp(gui.selected.amp).chosen().output_db;
                         let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
                         setter.begin_set_parameter(output);
                         setter.set_parameter(output, (output.value() + db).clamp(lo, hi));
@@ -400,7 +425,7 @@ pub fn create(
                         }
                         ui.add_space(24.0);
                         caption(ui, "OUTPUT");
-                        let k = params.knobs(params.style.value());
+                        let k = params.amp(gui.selected.amp).chosen();
                         ui.add(
                             ParamSlider::for_param(&k.output_db, setter).with_width(SLIDER_WIDTH),
                         );

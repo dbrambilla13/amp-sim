@@ -26,6 +26,11 @@ pub trait Host {
     fn set(&mut self, binding: Binding, value: f32);
     fn end(&mut self, binding: Binding);
 
+    /// The copy that bindings, the archetype and the IR refer to from now on: the renderer
+    /// calls it before drawing each block's tile or face. Hosts with one copy of each block
+    /// can ignore it.
+    fn select(&mut self, _block: BlockId) {}
+
     fn archetype(&self) -> Archetype;
     fn set_archetype(&mut self, archetype: Archetype);
 
