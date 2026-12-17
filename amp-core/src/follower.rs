@@ -48,6 +48,8 @@ pub struct CathodeFollower {
     g: f64,
     k: f64,
     k_rest: f64,
+    /// Cathode current at rest: what `rk` carries with no signal.
+    i_rest: f64,
     /// The supply in `v` before any sag ([`CathodeFollower::set_supply_droop`]).
     b_nominal: f64,
 }
@@ -61,6 +63,7 @@ impl CathodeFollower {
             g: input_rest,
             k: input_rest,
             k_rest: 0.0,
+            i_rest: 0.0,
             b_nominal: values.b_plus,
         };
         f.reset();
@@ -79,12 +82,15 @@ impl CathodeFollower {
         self.v.b_plus = self.b_nominal;
         self.g = self.input_rest;
         self.k = self.input_rest;
+        self.k_rest = 0.0;
+        self.i_rest = 0.0;
         for _ in 0..200 {
-            if self.solve(self.input_rest) < TOL {
+            if self.solve(self.input_rest, 0.0, self.v.rk) < TOL {
                 break;
             }
         }
         self.k_rest = self.k;
+        self.i_rest = self.k / self.v.rk;
     }
 
     /// Cathode voltage at rest.
@@ -93,8 +99,9 @@ impl CathodeFollower {
     }
 
     /// One Newton step towards the solution for the driving voltage `vs`; returns its size.
+    /// The cathode's swing sees `voc` behind `r_load` ([`CathodeFollower::process_loaded`]).
     #[inline]
-    fn solve(&mut self, vs: f64) -> f64 {
+    fn solve(&mut self, vs: f64, voc: f64, r_load: f64) -> f64 {
         let v = &self.v;
         let vgk = self.g - self.k;
         let (ip, dip_g, dip_p) = v.tube.plate(vgk, v.b_plus - self.k);
@@ -102,12 +109,12 @@ impl CathodeFollower {
 
         // Residuals: current into the grid node and out of the cathode node.
         let f1 = (vs - self.g) / v.r_series - ig;
-        let f2 = ip + ig - self.k / v.rk;
+        let f2 = ip + ig - self.i_rest - (self.k - self.k_rest - voc) / r_load;
         // Jacobian over (g, k). d(vpk)/dk = -1.
         let j11 = -1.0 / v.r_series - dig;
         let j12 = dig;
         let j21 = dip_g + dig;
-        let j22 = -dip_g - dip_p - dig - 1.0 / v.rk;
+        let j22 = -dip_g - dip_p - dig - 1.0 / r_load;
         let det = j11 * j22 - j12 * j21;
         if det.abs() < 1e-30 {
             return 0.0;
@@ -124,13 +131,22 @@ impl CathodeFollower {
     /// One sample: the driving plate's swing around its DC point in, the cathode's swing out.
     #[inline]
     pub fn process(&mut self, swing: f64) -> f64 {
+        self.process_loaded(swing, 0.0, self.v.rk).0
+    }
+
+    /// One sample with the cathode loaded by a linear network that includes `rk`: within the
+    /// sample the network holds the cathode's swing at `voc + r_load · i`, `i` being the
+    /// cathode current's swing. Returns the cathode's swing and `i`, for the network to take.
+    #[inline]
+    pub fn process_loaded(&mut self, swing: f64, voc: f64, r_load: f64) -> (f64, f64) {
         let vs = self.input_rest + swing;
         for _ in 0..MAX_ITER {
-            if self.solve(vs) < TOL {
+            if self.solve(vs, voc, r_load) < TOL {
                 break;
             }
         }
-        self.k - self.k_rest
+        let k = self.k - self.k_rest;
+        (k, (k - voc) / r_load)
     }
 
     /// Grid and cathode voltages after the last sample.
@@ -169,6 +185,46 @@ mod tests {
             let (hi, lo) = peaks(amp);
             assert!((hi - max).abs() < 0.05, "{amp} V: max {hi} vs {max}");
             assert!((lo - min).abs() < 0.05, "{amp} V: min {lo} vs {min}");
+        }
+    }
+
+    #[test]
+    fn loaded_by_the_tone_stack_as_in_ngspice() {
+        // `ngspice -b spice/follower_tone_stack.cir`: the Crunch stack hangs on the cathode,
+        // and on the loud peaks it pulls the cathode's swing in.
+        use crate::{ToneStack, ToneStackValues};
+        let sr = 176_400.0;
+        let values = FollowerValues::ECC83_FOLLOWER;
+        let mut f = CathodeFollower::new(values, PLATE_REST);
+        let mut stack = ToneStack::new(
+            ToneStackValues {
+                source: values.rk,
+                ..ToneStackValues::BRITISH_CRUNCH
+            },
+            sr,
+        );
+        stack.set_knobs(0.5, 0.5, 0.5);
+        let out: Vec<f64> = (0..(0.07 * sr) as usize)
+            .map(|i| {
+                let t = i as f64 / sr;
+                let mut x = 0.5 * (6283.185 * t).sin();
+                if t > 0.05 {
+                    x += 80.0 * (-(t - 0.05) / 0.04).exp() * (691.15 * (t - 0.05)).sin();
+                }
+                let (voc, r) = stack.input_node();
+                let (_, i) = f.process_loaded(x, voc, r);
+                stack.process_current(i)
+            })
+            .collect();
+        let window = |from: f64| &out[(from * sr) as usize..((from + 0.01) * sr) as usize];
+        let max = |w: &[f64]| w.iter().fold(f64::MIN, |m, &x| m.max(x));
+        let min = |w: &[f64]| w.iter().fold(f64::MAX, |m, &x| m.min(x));
+        for (got, want) in [
+            (min(window(0.05)), -37.15),
+            (max(window(0.06)), 27.12),
+            (min(window(0.06)), -27.99),
+        ] {
+            assert!((got - want).abs() < 0.1, "{got} V, ngspice {want} V");
         }
     }
 

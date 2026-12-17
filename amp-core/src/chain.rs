@@ -104,21 +104,16 @@ impl Chain {
             channel: NormalChannel::SUPER_LEAD,
         }),
         // The second triode's grid hangs straight off the mixer, as on the 1959: no coupling
-        // capacitor of its own. The volume network gives its open-circuit voltage; the grid
-        // sees the network's impedance, about 270k (the 470k mixer plus the wiper, against
-        // the other channel's 470k) bypassed by the two 470 pF. That impedance is what limits
-        // grid current on loud notes; a capacitor of the stage's own, charged through a 68k
-        // stopper, held the grid in cutoff for half the cycle and filled the sound with
-        // second harmonic that the NAM capture does not have.
+        // capacitor or stopper of its own. The amp solves the grid together with the volume
+        // network, so grid current on loud notes flows back through the mixer and the pot and
+        // charges the coupling and mixer capacitors: the bias moves colder after a hard pick
+        // and recovers in a few milliseconds.
         v2: StageValues {
             rk: 820.0,
             ck: 0.68e-6,
             b_plus: 282.0,
             cin: 0.0,
-            // With the network's own output impedance (about 150k at 1 kHz, set by the amp at
-            // run time) this makes the 270k.
-            r_stopper: 120e3,
-            c_stopper: 940e-12,
+            r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
         v3: None,
@@ -214,7 +209,7 @@ impl Chain {
         // so up to Master 5 the drive comes from the preamp and the bass stays tight; above it
         // the power amp joins in, as on a 2203 with the master up.
         gain_taper: 100.0,
-        drive_db: -4.0,
+        drive_db: -1.0,
         level_db: -11.4,
     };
 

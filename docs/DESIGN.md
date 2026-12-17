@@ -215,8 +215,14 @@ un Newton 2×2.
 - **Alimentazione**: 330 V. Il follower prende un nodo più alto degli stadi di
   guadagno (250 V per ora). A 250 V la valvola non regge la corrente del catodo e
   starebbe in conduzione di griglia anche a riposo.
-- **Uscita**: pilota il tone stack come una sorgente da 1k. Il carico del tone
-  stack sul follower non è modellato.
+- **Uscita**: il catodo pilota direttamente il tone stack, risolto insieme al follower
+  (DBR-179). Nel campione lo stack visto dal catodo è lineare: una tensione dalla sua storia
+  dietro una resistenza, con i 100k del catodo dentro la rete. Il Newton del follower la
+  include e la corrente del catodo passa poi allo stack. Sui picchi forti lo stack tira il
+  catodo: contro ngspice (`spice/follower_tone_stack.cir`) prima l'uscita superava il
+  riferimento di 3 V su 27 V, ora coincide entro 0,01 V. Costa un prodotto scalare in più per
+  campione. Vale per Crunch, Lead, Chime e Modern; il Lead ha perso circa 3 dB all'uscita
+  del preamplificatore saturo, ripresi nella spinta del finale (`drive_db` da −4 a −1 dB).
 
 Validazione con ngspice (`spice/cathode_follower.cir`), con il follower pilotato
 dalla placca di `ECC83_PREAMP` a riposo (170,10 V):
@@ -263,10 +269,16 @@ Il primo stadio prende la chitarra senza condensatore di accoppiamento.
   tra 160 e 400 Hz. È la "croccantezza" del Plexi: i bassi restano fuori dalla saturazione del
   secondo stadio. Introdotta perché all'ascolto il Crunch risultava gommoso.
   La griglia del secondo stadio è attaccata al mixer senza condensatore proprio, come sul
-  1959 (`cin: 0` in `StageValues`: stadio accoppiato in continua). La rete del Volume dà la
-  sua tensione a vuoto; la griglia vede l'impedenza della rete, circa 270k (il 470k del mixer
-  più il cursore, in parallelo al 470k dell'altro canale) bypassata dai due 470 pF
-  (`c_stopper`). È quell'impedenza a limitare la corrente di griglia sulle note forti. Prima
+  1959 (`cin: 0` in `StageValues`: stadio accoppiato in continua). La griglia è un nodo della
+  rete del Volume, risolta insieme allo stadio: nel campione la rete vale una tensione a vuoto
+  dietro una resistenza (`Volume::open_circuit`, `grid_resistance`), lo stadio la usa come
+  sorgente e la sua corrente di griglia torna nella rete (`Volume::commit`). Così sulle note
+  forti la corrente di griglia carica il condensatore d'accoppiamento e quelli del mixer, la
+  griglia scende e lo stadio lavora più freddo per qualche millisecondo, come in ngspice
+  (`spice/crunch_v2_volume.cir`: prima 15 V di errore efficace sulla placca durante il colpo,
+  ora meno di 0,01 V). Prima la rete dava solo la tensione a vuoto e la griglia vedeva una
+  resistenza fissa da 270k con 940 pF: limitava la corrente di griglia ma non aveva memoria.
+  Nell'ampli intero la differenza è piccola (distanza 0,17 sul profilo). Prima
   lo stadio aveva un suo 22 nF caricato attraverso uno stopper da 68k: con le note forti la
   griglia restava interdetta per mezzo ciclo e la seconda armonica saliva fino a −3 dB dalla
   fondamentale, contro i −22…−33 dB del profilo NAM (misurato con `amp-cli probe`, vedi
@@ -508,7 +520,7 @@ ore 12, e `level_db` sull'uscita, per un volume simile tra i tre stili.
 
 | | American Clean | British Crunch | British Chime | British Lead |
 | --- | --- | --- | --- | --- |
-| `drive_db` | +14 dB | +22 dB | −26 dB | −4 dB |
+| `drive_db` | +14 dB | +22 dB | −26 dB | −1 dB |
 | `level_db` | +14,8 dB | −6,3 dB | −4,8 dB | −1,5 dB |
 | A ore 12 (DI di Wright) | pulito, 9–10 dB di margine | il finale comprime | rompe | distorce nel preamplificatore |
 
@@ -522,7 +534,7 @@ di margine oltre. La distanza nella dinamica scende da 3,8 a 1,2 dB, quella di t
 taratura la lascia a 8 dB). Le misure del gonfiore qui sotto sono precedenti a questa
 taratura.
 
-**Lead, perché −4 dB**: il preamplificatore saturo dà già tutta la sua escursione. Con
+**Lead, perché −4 dB** (ora −1 dB: con il tone stack che carica il follower il preamplificatore dà 3 dB in meno, misure sotto con il valore vecchio): il preamplificatore saturo dà già tutta la sua escursione. Con
 +4 dB, come il Crunch, il finale saturava già a Master 5 e i bassi si gonfiavano più che sul
 Crunch. Misura del gonfiore (test `british_lead_keeps_the_bass_tighter_than_the_crunch`):
 mi basso stoppato, attacco (primi 15 ms) diviso 40–80 ms, sopra i 600 Hz meno sotto i 120 Hz;
@@ -743,7 +755,7 @@ deformazione della bilineare in banda audio.
 | Treble | 250 pF, 250k log | 470 pF, 220k lin | 50 pF, 1M lin |
 | Bass | 100 nF, 250k log | 22 nF, 1M log | 22 nF, 1M log |
 | Mid | 47 nF, 10k log | 22 nF, 25k log | 22 nF, 20k lin |
-| Pilotato da | placca del primo triodo (38k) | cathode follower (1k, ideale per ora) | cathode follower (1k, ideale per ora) |
+| Pilotato da | placca del primo triodo (38k) | catodo del cathode follower, risolti insieme | catodo del cathode follower, risolti insieme |
 | Posizione | tra i due stadi | dopo i due stadi | dopo i due stadi |
 
 Curva log: 10% della resistenza a ore 12. Carico: 1M per tutti.

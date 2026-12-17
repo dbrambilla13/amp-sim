@@ -342,12 +342,19 @@ impl TriodeStage {
         if v.cin == 0.0 {
             return (vin, 0.0);
         }
-        let ys = 1.0 / (v.r_stopper + self.r_source) + self.gs;
+        let ys = self.y_stopper() + self.gs;
         let d = 1.0 / v.r_leak + ys + self.gc;
         (
             (self.gc * vin - self.hist_c + self.g * ys + self.hs) / d,
             ys / d,
         )
+    }
+
+    /// Conductance of the grid stopper plus the source; a one-ohm floor keeps a DC-coupled
+    /// stage with no stopper finite before its source is set.
+    #[inline]
+    fn y_stopper(&self) -> f64 {
+        1.0 / (self.v.r_stopper + self.r_source).max(1.0)
     }
 
     #[inline]
@@ -359,7 +366,7 @@ impl TriodeStage {
     #[inline]
     fn solve(&mut self, vin: f64) -> f64 {
         let v = &self.v;
-        let ys = 1.0 / (v.r_stopper + self.r_source) + self.gs;
+        let ys = self.y_stopper() + self.gs;
         let (va, dva) = self.node_a_slope(vin);
         let vgk = self.g - self.k;
         let vpk = self.p - self.k;
@@ -445,6 +452,16 @@ impl TriodeStage {
             *h = g * v + i;
         }
         self.p - self.dc.plate
+    }
+
+    /// Current that flowed into the stage from its input (through the stopper and its
+    /// capacitor) in the last sample, with `vin` that sample's input: on a DC-coupled stage, the
+    /// grid current that the network before it has to supply.
+    #[inline]
+    pub fn input_current(&self, vin: f64) -> f64 {
+        let ys = self.y_stopper();
+        // `hs` already holds the next sample's history: (g·v + i) - g·v = i.
+        (self.node_a(vin) - self.g) * ys + self.hs - self.gs * (self.node_a(vin) - self.g)
     }
 
     /// Plate, cathode and grid voltages after the last sample.
