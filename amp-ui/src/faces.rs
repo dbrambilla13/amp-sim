@@ -330,9 +330,29 @@ static REVERB: [Control; 6] = [
     .bound(Binding::ReverbOn),
 ];
 
-/// A 4x12 with the IR loader under it.
-const CAB_W: f32 = 300.0;
-const CAB_H: f32 = 356.0;
+/// A square 4x12 with a square grille: the speakers as far from each other as from the grille's
+/// edge, the same across and down. The IR loader sits under the cabinet.
+const CAB_W: f32 = 420.0;
+/// The cabinet, square, and the grille inside it.
+const BOX: Rect = Rect::new(10.0, 8.0, CAB_W - 10.0, CAB_W - 12.0);
+const GRILLE: Rect = Rect::new(26.0, 24.0, CAB_W - 26.0, CAB_W - 28.0);
+/// The speakers: gap to the grille's edge and between cones, and cone radius
+/// (`2 * EDGE + GAP + 4 * CONE` is the grille's side).
+const EDGE: f32 = 18.0;
+const GAP: f32 = 12.0;
+const CONE: f32 = 80.0;
+const SPEAKER_X: [f32; 2] = [
+    GRILLE.min.x + EDGE + CONE,
+    GRILLE.min.x + EDGE + 3.0 * CONE + GAP,
+];
+const SPEAKER_Y: [f32; 2] = [
+    GRILLE.min.y + EDGE + CONE,
+    GRILLE.min.y + EDGE + 3.0 * CONE + GAP,
+];
+/// Under the cabinet: the IR row and the status line.
+const IR_Y0: f32 = 436.0;
+const IR_Y1: f32 = 462.0;
+const CAB_H: f32 = 492.0;
 
 const fn speaker(x: f32, y: f32, radius: f32, ink: Ink) -> Shape {
     Shape::Circle {
@@ -342,57 +362,63 @@ const fn speaker(x: f32, y: f32, radius: f32, ink: Ink) -> Shape {
     }
 }
 
-static CAB_DRAWING: [Shape; 14] = [
+static CAB_DRAWING: [Shape; 18] = [
+    // Cabinet and grille cloth.
     Shape::Rect {
-        rect: Rect::new(10.0, 8.0, CAB_W - 10.0, 234.0),
-        radius: 6.0,
+        rect: BOX,
+        radius: 12.0,
         ink: Ink::Primary,
     },
     Shape::Rect {
-        rect: Rect::new(20.0, 18.0, CAB_W - 20.0, 224.0),
-        radius: 2.0,
+        rect: GRILLE,
+        radius: 3.0,
         ink: Ink::Secondary,
     },
-    speaker(96.0, 70.0, 46.0, Ink::Primary),
-    speaker(96.0, 70.0, 12.0, Ink::Primary),
-    speaker(204.0, 70.0, 46.0, Ink::Primary),
-    speaker(204.0, 70.0, 12.0, Ink::Primary),
-    speaker(96.0, 172.0, 46.0, Ink::Primary),
-    speaker(96.0, 172.0, 12.0, Ink::Primary),
-    speaker(204.0, 172.0, 46.0, Ink::Primary),
-    speaker(204.0, 172.0, 12.0, Ink::Primary),
-    speaker(96.0, 70.0, 34.0, Ink::Secondary),
-    speaker(204.0, 70.0, 34.0, Ink::Secondary),
-    speaker(96.0, 172.0, 34.0, Ink::Secondary),
-    speaker(204.0, 172.0, 34.0, Ink::Secondary),
+    // Speakers: frame, cone, surround and dust cap.
+    speaker(SPEAKER_X[0], SPEAKER_Y[0], CONE, Ink::Primary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[0], CONE - 12.0, Ink::Secondary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[0], CONE - 42.0, Ink::Secondary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[0], 17.0, Ink::Primary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[0], CONE, Ink::Primary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[0], CONE - 12.0, Ink::Secondary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[0], CONE - 42.0, Ink::Secondary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[0], 17.0, Ink::Primary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[1], CONE, Ink::Primary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[1], CONE - 12.0, Ink::Secondary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[1], CONE - 42.0, Ink::Secondary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[1], 17.0, Ink::Primary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE, Ink::Primary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE - 12.0, Ink::Secondary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE - 42.0, Ink::Secondary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[1], 17.0, Ink::Primary),
 ];
 
 static CAB: [Control; 5] = [
     Control::widget(
         ControlKind::IrSelect,
         "Impulse response",
-        Rect::new(10.0, 262.0, 242.0, 292.0),
+        Rect::new(10.0, IR_Y0, 214.0, IR_Y1),
     ),
-    Control::widget(
-        ControlKind::Toggle,
-        "On",
-        Rect::new(256.0, 256.0, 284.0, 292.0),
-    )
-    .bound(Binding::CabOn),
     Control::widget(
         ControlKind::OpenFolder,
         "Folder",
-        Rect::new(10.0, 304.0, 124.0, 330.0),
+        Rect::new(224.0, IR_Y0, 292.0, IR_Y1),
     ),
     Control::widget(
         ControlKind::Rescan,
         "Rescan",
-        Rect::new(130.0, 304.0, 244.0, 330.0),
+        Rect::new(300.0, IR_Y0, 368.0, IR_Y1),
     ),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(380.0, 428.0, 408.0, 466.0),
+    )
+    .bound(Binding::CabOn),
     Control::widget(
         ControlKind::IrStatus,
         "",
-        Rect::new(10.0, 338.0, CAB_W - 10.0, 354.0),
+        Rect::new(10.0, 472.0, CAB_W - 10.0, 486.0),
     ),
 ];
 
@@ -400,7 +426,7 @@ static CAB: [Control; 5] = [
 const END_W: f32 = 300.0;
 const END_H: f32 = 260.0;
 
-static INPUT_DRAWING: [Shape; 5] = [
+static INPUT_DRAWING: [Shape; 7] = [
     Shape::Rect {
         rect: Rect::new(10.0, 10.0, END_W - 10.0, END_H - 10.0),
         radius: 10.0,
@@ -423,6 +449,13 @@ static INPUT_DRAWING: [Shape; 5] = [
         radius: 5.0,
         ink: Ink::Primary,
     },
+    Shape::Text {
+        at: pt(48.0, 162.0),
+        text: "GUITAR",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Line(pt(90.0, 62.0), pt(90.0, 230.0), Ink::Secondary),
     Shape::Text {
         at: pt(184.0, 70.0),
         text: "NOISE GATE",
@@ -449,7 +482,7 @@ static INPUT: [Control; 4] = [
 ];
 
 /// The Out block: the two filters and the output jack.
-static OUTPUT_DRAWING: [Shape; 7] = [
+static OUTPUT_DRAWING: [Shape; 9] = [
     Shape::Rect {
         rect: Rect::new(10.0, 10.0, END_W - 10.0, END_H - 10.0),
         radius: 10.0,
@@ -462,13 +495,13 @@ static OUTPUT_DRAWING: [Shape; 7] = [
         ink: Ink::Primary,
     },
     Shape::Text {
-        at: pt(90.0, 70.0),
+        at: pt(84.0, 70.0),
         text: "HIGH-PASS",
         size: TextSize::Small,
         ink: Ink::Secondary,
     },
     Shape::Text {
-        at: pt(186.0, 70.0),
+        at: pt(174.0, 70.0),
         text: "LOW-PASS",
         size: TextSize::Small,
         ink: Ink::Secondary,
@@ -485,9 +518,28 @@ static OUTPUT_DRAWING: [Shape; 7] = [
         radius: 5.0,
         ink: Ink::Primary,
     },
+    Shape::Text {
+        at: pt(252.0, 162.0),
+        text: "OUT",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Line(pt(222.0, 62.0), pt(222.0, 230.0), Ink::Secondary),
 ];
 
-static OUTPUT: [Control; 4] = [
+static OUTPUT: [Control; 6] = [
+    Control::widget(
+        ControlKind::Led,
+        "High-pass",
+        Rect::new(118.0, 65.0, 128.0, 75.0),
+    )
+    .bound(Binding::HighPassOn),
+    Control::widget(
+        ControlKind::Led,
+        "Low-pass",
+        Rect::new(202.0, 65.0, 212.0, 75.0),
+    )
+    .bound(Binding::LowPassOn),
     Control::knob("Frequency", 90.0, 130.0, 22.0, Binding::HighPassHz),
     Control::widget(
         ControlKind::Toggle,
@@ -495,11 +547,11 @@ static OUTPUT: [Control; 4] = [
         Rect::new(76.0, 190.0, 104.0, 226.0),
     )
     .bound(Binding::HighPassOn),
-    Control::knob("Frequency", 186.0, 130.0, 22.0, Binding::LowPassHz),
+    Control::knob("Frequency", 180.0, 130.0, 22.0, Binding::LowPassHz),
     Control::widget(
         ControlKind::Toggle,
         "On",
-        Rect::new(172.0, 190.0, 200.0, 226.0),
+        Rect::new(166.0, 190.0, 194.0, 226.0),
     )
     .bound(Binding::LowPassOn),
 ];

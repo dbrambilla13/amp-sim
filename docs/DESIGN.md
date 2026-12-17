@@ -826,8 +826,10 @@ un solo colore d'accento (ambra) per le spie e per il valore che si sta
 cambiando. Ogni faccia ha la sua misura e tutte usano la stessa scala, così i
 moduli restano in proporzione: il pedale è alto e stretto, l'ampli è una
 **testata** larga e bassa (maniglia, tela con la targhetta che sceglie il modello,
-pannello con ingresso, manopole in fila e spia), la cassa una 4×12 con il
-caricatore dell'IR sotto. Nei controlli si segue l'originale: nomi e ordine del
+pannello con ingresso, manopole in fila e spia), la cassa una 4×12
+quadrata con la griglia quadrata (i coni distano fra loro quanto dal bordo, in
+orizzontale e in verticale) e sotto la scelta dell'IR, cartella, rescan e interruttore. In ha il jack della chitarra e il noise gate, Out i due filtri
+con le loro spie e il jack d'uscita. Nei controlli si segue l'originale: nomi e ordine del
 pannello. I controlli che l'originale non ha restano, in grigio e nel posto che
 avrebbero su un pannello della stessa famiglia (il Mid del Chime nel tone stack, il
 Master del Crunch prima del volume come sul 2203), perché agiscono sul suono come sempre: toglierli (fermandoli a ore 12)
