@@ -765,6 +765,27 @@ Non ci sono ancora: il Volume II del 1959 (due volumi al posto di Gain più
 Jumper: tocca la rete del volume nel DSP), il Resonance del 5150, riverbero e
 vibrato del Twin (fuori dal progetto).
 
+**Griglia** (al posto del rack, in arrivo). Il rack diventa una griglia di blocchi tra un
+blocco **In** e un blocco **Out**, tutti e due removibili (il gate sta nell'In, i filtri
+nell'Out). La riga in alto è la catena principale e attraversa tutte le colonne; ogni riga sotto
+è un **ramo parallelo** che copre un tratto di colonne: il segnale si divide subito prima del
+tratto, passa per i blocchi del ramo insieme alla catena principale e si riunisce subito dopo.
+Così ci si può dividere dopo qualunque blocco e riunirsi prima dell'Out.
+
+| Regola | Valore |
+| --- | --- |
+| righe | fino a 4: la principale e 3 rami |
+| colonne | fino a 8, In e Out esclusi |
+| larghezza dei blocchi (altezza sempre 1) | In e Out ½, pedale 1, cassa 1, ampli 2; 3 è per blocchi futuri |
+| copie per tipo | pedale 4, ampli 2, cassa 2, ognuna con i suoi parametri (i parametri dell'host devono essere fissi) |
+| blocco spento | sempre bypass, anche l'ampli: il segnale passa pulito |
+| unione dei rami | livello e pan per ramo |
+
+La griglia contiene solo dove stanno i blocchi (`amp_ui::grid`); acceso/spento e il mix dei rami
+sono parametri dell'host, così si automatizzano. Si salva nel progetto come testo
+(`Grid::encode`, che inizia con la versione `g1`); un progetto salvato con il rack si apre con
+`Grid::from_rack`: gli stessi slot nella riga principale, con In e Out.
+
 **Design system.** I valori del look stanno in un posto solo, `amp_ui::theme`, senza
 librerie grafiche; `amp_ui_egui::theme` li traduce in colori egui. Niente si disegna con un
 colore che non è lì.
