@@ -15,10 +15,12 @@ pub mod delay;
 pub mod filters;
 mod follower;
 pub mod gate;
+
 mod inverter;
 mod levels;
 mod overdrive;
 mod oversample;
+mod pedal;
 mod pentode;
 mod power;
 pub mod reverb;
@@ -44,6 +46,7 @@ pub use levels::{
 };
 pub use overdrive::{Overdrive, OverdriveControls, OverdriveValues};
 pub use oversample::{Factor, Oversampler};
+pub use pedal::Pedal;
 pub use pentode::{Ayumi, Koren, Pentode};
 pub use power::{Bias, PowerAmp, PowerValues, Presence, Transformer};
 pub use reverb::{Reverb, ReverbControls, ReverbKind};

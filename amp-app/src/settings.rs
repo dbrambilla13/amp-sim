@@ -466,6 +466,7 @@ impl Amp {
                 low_pass: self.filters.low_pass && self.grid().has_output(),
                 low_pass_hz: self.filters.low_pass_hz,
             },
+            row: self.grid().pack_row(),
         }
     }
 }

@@ -40,6 +40,11 @@ impl Smoothed {
         self.target
     }
 
+    /// The value last returned by [`Smoothed::next_value`].
+    pub fn current(&self) -> f32 {
+        self.current
+    }
+
     #[inline]
     pub fn next_value(&mut self) -> f32 {
         self.current = self.target + (self.current - self.target) * self.coeff;

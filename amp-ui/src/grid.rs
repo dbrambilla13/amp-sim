@@ -117,6 +117,21 @@ impl BlockKind {
         }
     }
 
+    fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|&k| k == self)
+            .expect("every kind is in ALL")
+    }
+
+    /// The blocks of a row packed by [`Grid::pack_row`], left to right. Allocates nothing.
+    pub fn unpack_row(bits: u32) -> impl Iterator<Item = BlockKind> {
+        (0..MAX_COLS)
+            .map(move |i| (bits >> (4 * i)) & 0xf)
+            .take_while(|&code| code != 0)
+            .filter_map(|code| Self::ALL.get(code as usize - 1).copied())
+    }
+
     fn from_code(code: char) -> Option<Self> {
         Self::ALL.into_iter().find(|k| k.code() == code)
     }
@@ -240,6 +255,20 @@ impl Grid {
 
     pub fn contains(&self, id: BlockId) -> bool {
         self.position(id).is_some()
+    }
+
+    /// The main row's blocks left to right, four bits each (1 + the kind's place in
+    /// [`BlockKind::ALL`]; 0 ends the row), in 32 bits: the order the audio thread runs them in.
+    pub fn pack_row(&self) -> u32 {
+        let mut bits = 0;
+        let mut shift = 0;
+        for col in 0..self.cols() {
+            if let Some(id) = self.get(0, col) {
+                bits |= (id.kind.index() as u32 + 1) << shift;
+                shift += 4;
+            }
+        }
+        bits
     }
 
     /// The first copy of `kind` not in the grid, for adding one.
@@ -522,6 +551,17 @@ impl Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_row_packs_in_order() {
+        let mut grid = Grid::default();
+        let row: Vec<_> = BlockKind::unpack_row(grid.pack_row()).collect();
+        assert_eq!(row, [BlockKind::Overdrive, BlockKind::Amp, BlockKind::Cab]);
+        assert!(grid.move_block((0, 0), (0, grid.cols() - 1)));
+        let row: Vec<_> = BlockKind::unpack_row(grid.pack_row()).collect();
+        assert_eq!(row, [BlockKind::Amp, BlockKind::Cab, BlockKind::Overdrive]);
+        assert_eq!(BlockKind::unpack_row(0).count(), 0);
+    }
     use BlockKind::*;
 
     fn id(kind: BlockKind, copy: u8) -> BlockId {

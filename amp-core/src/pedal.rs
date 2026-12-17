@@ -1,0 +1,178 @@
+//! The overdrive as a block of its own: it can sit anywhere in the chain, so it carries its own
+//! oversampling and knob smoothing instead of sharing the amp's.
+
+use crate::amp::FULL_SCALE_VOLTS;
+use crate::overdrive::{Overdrive, OverdriveControls, OverdriveValues};
+use crate::oversample::{Factor, Oversampler};
+use crate::smooth::Smoothed;
+
+const SMOOTHING_MS: f32 = 20.0;
+const MAX_CHUNK: usize = 256;
+/// The pedal's filters are retuned every this many oversampled samples.
+const KNOB_UPDATE_EVERY: u32 = 16;
+
+pub struct Pedal {
+    sample_rate: f32,
+    oversampler: Oversampler,
+    overdrive: Overdrive,
+    /// Drive, Tone and Level.
+    knobs: [Smoothed; 3],
+    /// 0 bypassed, 1 on: a short crossfade so the switch does not click.
+    mix: Smoothed,
+    /// Full scale to the volts the circuit sees: the Input trim, so that in front of the amp the
+    /// pedal hears the guitar at the level the amp would.
+    volts: Smoothed,
+    clock: u32,
+}
+
+impl Pedal {
+    pub fn new(sample_rate: f32) -> Self {
+        let controls = OverdriveControls::default();
+        let mut pedal = Self {
+            sample_rate,
+            oversampler: Oversampler::new(Factor::default(), MAX_CHUNK),
+            overdrive: Overdrive::new(OverdriveValues::TS808, sample_rate as f64 * 4.0),
+            knobs: [controls.drive, controls.tone, controls.level]
+                .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
+            mix: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
+            volts: Smoothed::new(1.0, SMOOTHING_MS, sample_rate * 4.0),
+            clock: 0,
+        };
+        pedal.set_sample_rate(sample_rate);
+        pedal
+    }
+
+    /// Call outside the audio thread.
+    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+        assert!(sample_rate > 0.0, "sample rate must be positive");
+        self.sample_rate = sample_rate;
+        self.oversampler.set_factor(Factor::for_rate(sample_rate));
+        self.configure_internal_rate();
+        self.reset();
+    }
+
+    /// Real-time safe, but clears the filter state: change it while silent.
+    pub fn set_oversampling(&mut self, factor: Factor) {
+        if factor != self.oversampler.factor() {
+            self.oversampler.set_factor(factor);
+            self.configure_internal_rate();
+            self.reset();
+        }
+    }
+
+    fn configure_internal_rate(&mut self) {
+        let rate = self.sample_rate * self.oversampler.factor().ratio() as f32;
+        self.overdrive.set_sample_rate(rate as f64);
+        for knob in self
+            .knobs
+            .iter_mut()
+            .chain([&mut self.mix, &mut self.volts])
+        {
+            knob.set_time(SMOOTHING_MS, rate);
+        }
+    }
+
+    /// `input_db` is the amp's Input trim. Real-time safe.
+    pub fn set_controls(&mut self, controls: OverdriveControls, input_db: f32) {
+        for (knob, target) in
+            self.knobs
+                .iter_mut()
+                .zip([controls.drive, controls.tone, controls.level])
+        {
+            knob.set_target(target.clamp(0.0, 1.0));
+        }
+        self.mix.set_target(if controls.on { 1.0 } else { 0.0 });
+        self.volts
+            .set_target(10f32.powf(input_db / 20.0) * FULL_SCALE_VOLTS as f32);
+    }
+
+    /// Clear all internal state. Real-time safe.
+    pub fn reset(&mut self) {
+        self.oversampler.reset();
+        for knob in self
+            .knobs
+            .iter_mut()
+            .chain([&mut self.mix, &mut self.volts])
+        {
+            knob.snap();
+        }
+        let [drive, tone, level] = self.knobs.each_ref().map(|k| k.target() as f64);
+        self.overdrive.set_knobs(drive, tone, level);
+        self.overdrive.reset();
+        self.clock = 0;
+    }
+
+    /// Process a block in place. Real-time safe. Bypassed, the block is left untouched.
+    pub fn process(&mut self, block: &mut [f32]) {
+        if self.mix.target() == 0.0 && self.mix.current() < 1e-6 {
+            self.mix.snap();
+            return;
+        }
+        let Self {
+            oversampler,
+            overdrive,
+            knobs,
+            mix,
+            volts,
+            clock,
+            ..
+        } = self;
+        oversampler.process(block, |high_rate| {
+            for sample in high_rate {
+                let [drive, tone, level] = knobs.each_mut().map(|k| k.next_value() as f64);
+                *clock += 1;
+                if *clock >= KNOB_UPDATE_EVERY {
+                    *clock = 0;
+                    overdrive.set_knobs(drive, tone, level);
+                }
+                let scale = volts.next_value() as f64;
+                let mix = mix.next_value() as f64;
+                let input = *sample as f64 * scale;
+                let out = input + mix * (overdrive.process(input) - input);
+                *sample = (out / scale) as f32;
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sine(sr: f32, hz: f32, seconds: f32, peak: f32) -> Vec<f32> {
+        (0..(sr * seconds) as usize)
+            .map(|n| peak * (std::f32::consts::TAU * hz * n as f32 / sr).sin())
+            .collect()
+    }
+
+    #[test]
+    fn bypassed_the_pedal_leaves_the_signal_alone() {
+        let mut pedal = Pedal::new(48_000.0);
+        let x = sine(48_000.0, 220.0, 0.1, 0.5);
+        let mut y = x.clone();
+        pedal.process(&mut y);
+        assert_eq!(x, y);
+    }
+
+    #[test]
+    fn on_the_pedal_clips_and_stays_finite() {
+        let mut pedal = Pedal::new(48_000.0);
+        pedal.set_controls(
+            OverdriveControls {
+                on: true,
+                drive: 1.0,
+                ..OverdriveControls::default()
+            },
+            0.0,
+        );
+        pedal.reset();
+        let x = sine(48_000.0, 220.0, 0.2, 0.5);
+        let mut y = x.clone();
+        for block in y.chunks_mut(128) {
+            pedal.process(block);
+        }
+        assert!(y.iter().all(|s| s.is_finite()));
+        let diff: f32 = x.iter().zip(&y).map(|(a, b)| (a - b).abs()).sum();
+        assert!(diff > 1.0, "the pedal changed nothing: {diff}");
+    }
+}

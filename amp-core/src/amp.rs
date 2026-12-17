@@ -1,8 +1,6 @@
-use crate::gate::NoiseGate;
 use crate::{
-    Archetype, CathodeFollower, Chain, Controls, Factor, FollowerValues, Overdrive,
-    OverdriveValues, Oversampler, PhaseInverter, PowerAmp, Smoothed, ToneStack, TriodeStage,
-    Volume, VolumeValues,
+    Archetype, CathodeFollower, Chain, Controls, Factor, FollowerValues, Oversampler,
+    PhaseInverter, PowerAmp, Smoothed, ToneStack, TriodeStage, Volume, VolumeValues,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -74,15 +72,8 @@ pub struct Amp {
     dc_block: DcBlock,
     input_gain: Smoothed,
     output_gain: Smoothed,
-    overdrive: Overdrive,
-    /// Drive, Tone and Level of the pedal.
-    od_knobs: [Smoothed; 3],
-    /// 0 bypassed, 1 on: a short crossfade so the switch does not click.
-    od_mix: Smoothed,
-    /// The amp itself: 0 bypassed (the guitar, after the pedal, passes clean), 1 on.
+    /// The amp itself: 0 bypassed (what comes in passes clean), 1 on.
     amp_mix: Smoothed,
-    /// The In block's gate, on the guitar before the input trim.
-    gate: NoiseGate,
 }
 
 impl Amp {
@@ -139,16 +130,7 @@ impl Amp {
             dc_block: DcBlock::default(),
             input_gain: Smoothed::new(db_to_gain(controls.input_db), SMOOTHING_MS, sample_rate),
             output_gain: Smoothed::new(db_to_gain(controls.output_db), SMOOTHING_MS, sample_rate),
-            overdrive: Overdrive::new(OverdriveValues::TS808, sample_rate as f64 * 4.0),
-            od_knobs: [
-                controls.overdrive.drive,
-                controls.overdrive.tone,
-                controls.overdrive.level,
-            ]
-            .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
-            od_mix: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
             amp_mix: Smoothed::new(1.0, SMOOTHING_MS, sample_rate * 4.0),
-            gate: NoiseGate::new(sample_rate),
         };
         amp.configure_archetype(controls.archetype, controls.jumped);
         amp.set_sample_rate(sample_rate);
@@ -163,7 +145,6 @@ impl Amp {
         self.oversampler.set_factor(Factor::for_rate(sample_rate));
         self.input_gain.set_time(SMOOTHING_MS, sample_rate);
         self.output_gain.set_time(SMOOTHING_MS, sample_rate);
-        self.gate.set_sample_rate(sample_rate);
         self.configure_internal_rate();
         self.reset();
     }
@@ -206,11 +187,6 @@ impl Amp {
         }
         self.master.set_time(SMOOTHING_MS, rate);
         self.presence.set_time(SMOOTHING_MS, rate);
-        self.overdrive.set_sample_rate(rate as f64);
-        for knob in &mut self.od_knobs {
-            knob.set_time(SMOOTHING_MS, rate);
-        }
-        self.od_mix.set_time(SMOOTHING_MS, rate);
         self.power.set_sample_rate(rate as f64);
         self.dc_block.set(DC_BLOCK_HZ, self.sample_rate as f64);
     }
@@ -310,14 +286,8 @@ impl Amp {
         self.gain_knob.set_target(controls.gain);
         self.input_gain.set_target(db_to_gain(controls.input_db));
         self.output_gain.set_target(db_to_gain(controls.output_db));
-        let od = controls.overdrive;
-        for (knob, target) in self.od_knobs.iter_mut().zip([od.drive, od.tone, od.level]) {
-            knob.set_target(target);
-        }
-        self.od_mix.set_target(if od.on { 1.0 } else { 0.0 });
         self.amp_mix
             .set_target(if controls.amp_on { 1.0 } else { 0.0 });
-        self.gate.set_controls(controls.gate);
     }
 
     /// Clear all internal state (on transport stop or a new file). Real-time safe.
@@ -345,20 +315,11 @@ impl Amp {
         self.dc_block.reset();
         self.input_gain.snap();
         self.output_gain.snap();
-        for knob in &mut self.od_knobs {
-            knob.snap();
-        }
-        self.od_mix.snap();
         self.amp_mix.snap();
-        self.gate.reset();
-        let [drive, tone, level] = self.od_knobs.map(|k| k.target() as f64);
-        self.overdrive.set_knobs(drive, tone, level);
-        self.overdrive.reset();
     }
 
     /// Process a block in place. Real-time safe.
     pub fn process(&mut self, block: &mut [f32]) {
-        self.gate.process(block);
         // Bypassed, the amp passes the guitar at the level it came in.
         let dry_scale = 1.0 / (FULL_SCALE_VOLTS * self.input_gain.target() as f64);
         for sample in block.iter_mut() {
@@ -391,9 +352,6 @@ impl Amp {
             master,
             presence,
             power,
-            overdrive,
-            od_knobs,
-            od_mix,
             amp_mix,
             ..
         } = self;
@@ -408,8 +366,6 @@ impl Amp {
                 let [bass, mid, treble] = knobs.each_mut().map(|k| k.next_value() as f64);
                 let gain_knob = gain_knob.next_value() as f64;
                 let gain = gain.next_value() as f64;
-                let [od_drive, od_tone, od_level] =
-                    od_knobs.each_mut().map(|k| k.next_value() as f64);
                 *knob_clock += 1;
                 if *knob_clock >= KNOB_UPDATE_EVERY {
                     *knob_clock = 0;
@@ -432,13 +388,8 @@ impl Amp {
                         stage.set_supply_droop(droop);
                     }
                     follower.set_supply_droop(droop);
-                    overdrive.set_knobs(od_drive, od_tone, od_level);
                 }
-                let mut input = *sample as f64 * FULL_SCALE_VOLTS;
-                let mix = od_mix.next_value() as f64;
-                if mix > 0.0 {
-                    input += mix * (overdrive.process(input) - input);
-                }
+                let input = *sample as f64 * FULL_SCALE_VOLTS;
                 let mix = amp_mix.next_value() as f64;
                 let dry = input * dry_scale;
                 let wet = if mix > 0.0 {
@@ -570,17 +521,23 @@ mod tests {
             .log10()
     }
 
+    /// The pedal in front of the amp, as the default chain has it.
     fn render_with(overdrive: OverdriveControls, x: &[f32], sr: f32) -> Vec<f32> {
-        let mut amp = Amp::new(sr);
-        amp.set_controls(Controls {
+        let controls = Controls {
             archetype: Archetype::AmericanClean,
             gain: 0.2,
             overdrive,
             ..Controls::default()
-        });
+        };
+        let mut pedal = crate::Pedal::new(sr);
+        pedal.set_controls(overdrive, controls.input_db);
+        pedal.reset();
+        let mut amp = Amp::new(sr);
+        amp.set_controls(controls);
         amp.reset();
         let mut y = x.to_vec();
         for block in y.chunks_mut(256) {
+            pedal.process(block);
             amp.process(block);
         }
         y
@@ -620,20 +577,23 @@ mod tests {
         let sr = 48_000.0;
         let hiss = sine(1000.0, 1e-4, 1.0, sr);
         let render = |on: bool| {
+            let mut gate = crate::NoiseGate::new(sr);
+            gate.set_controls(GateControls {
+                on,
+                threshold_db: -60.0,
+                release_ms: 20.0,
+            });
+            gate.reset();
             let mut amp = Amp::new(sr);
             amp.set_controls(Controls {
                 archetype: Archetype::BritishLead,
                 gain: 1.0,
-                gate: GateControls {
-                    on,
-                    threshold_db: -60.0,
-                    release_ms: 20.0,
-                },
                 ..Controls::default()
             });
             amp.reset();
             let mut y = hiss.clone();
             for block in y.chunks_mut(256) {
+                gate.process(block);
                 amp.process(block);
             }
             rms(&y[y.len() * 3 / 4..])

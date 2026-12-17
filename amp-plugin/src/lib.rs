@@ -7,7 +7,7 @@ use std::sync::{Arc, RwLock};
 
 use amp_core::{
     Amp, Archetype, Controls, Delay, DelayControls, DelayKind, FilterControls, GateControls,
-    OutFilters, Reverb, ReverbControls, ReverbKind, delay, filters, gate,
+    NoiseGate, OutFilters, Pedal, Reverb, ReverbControls, ReverbKind, delay, filters, gate,
 };
 use amp_ui::{BlockId, BlockKind, Grid};
 use nih_plug::prelude::*;
@@ -20,6 +20,9 @@ use amp_ir::{CabShared, CabStage, LevelShared, LevelStage};
 
 pub struct AmpPlugin {
     params: Arc<AmpParams>,
+    /// The In block's gate, first.
+    gate: NoiseGate,
+    pedal: Pedal,
     amp: Amp,
     cab: CabStage,
     /// The delay, after the cabinet.
@@ -303,6 +306,8 @@ impl Blocks {
     const CAB: u64 = 1 << 4;
     const DELAY: u64 = 1 << 5;
     const REVERB: u64 = 1 << 6;
+    /// Above the flags: the main row's order ([`Grid::pack_row`]).
+    const ROW_SHIFT: u32 = 32;
 
     fn of(grid: &Grid) -> u64 {
         let has = |kind, bit| {
@@ -312,7 +317,8 @@ impl Blocks {
                 0
             }
         };
-        (u64::from(grid.has_input()) * Self::INPUT)
+        (u64::from(grid.pack_row()) << Self::ROW_SHIFT)
+            | (u64::from(grid.has_input()) * Self::INPUT)
             | (u64::from(grid.has_output()) * Self::OUTPUT)
             | has(BlockKind::Overdrive, Self::OVERDRIVE)
             | has(BlockKind::Amp, Self::AMP)
@@ -511,6 +517,11 @@ impl AmpParams {
         self.blocks.load(Ordering::Relaxed) & bit != 0
     }
 
+    /// The main row's blocks, left to right. Real-time safe.
+    fn row(&self) -> impl Iterator<Item = BlockKind> + use<> {
+        BlockKind::unpack_row((self.blocks.load(Ordering::Relaxed) >> Blocks::ROW_SHIFT) as u32)
+    }
+
     /// A block out of the grid is off.
     fn controls(&self) -> Controls {
         let style = self.style.value();
@@ -581,6 +592,8 @@ impl Default for AmpPlugin {
     fn default() -> Self {
         Self {
             params: Arc::new(AmpParams::default()),
+            gate: NoiseGate::new(48_000.0),
+            pedal: Pedal::new(48_000.0),
             amp: Amp::new(48_000.0),
             cab: CabStage::new(48_000.0, 0),
             delay: Delay::new(48_000.0),
@@ -651,9 +664,18 @@ impl Plugin for AmpPlugin {
         self.params
             .blocks
             .store(Blocks::of(&self.params.grid()), Ordering::Relaxed);
+        let controls = self.params.controls();
+        self.gate.set_sample_rate(buffer_config.sample_rate);
+        self.gate.set_controls(controls.gate);
+        self.gate.reset();
         self.amp.set_sample_rate(buffer_config.sample_rate);
-        self.amp.set_controls(self.params.controls());
+        self.amp.set_controls(controls);
         self.amp.reset();
+        self.pedal.set_sample_rate(buffer_config.sample_rate);
+        self.pedal.set_oversampling(self.amp.oversampling());
+        self.pedal
+            .set_controls(controls.overdrive, controls.input_db);
+        self.pedal.reset();
         self.cab = CabStage::new(
             buffer_config.sample_rate,
             buffer_config.max_buffer_size as usize,
@@ -675,6 +697,8 @@ impl Plugin for AmpPlugin {
     }
 
     fn reset(&mut self) {
+        self.gate.reset();
+        self.pedal.reset();
         self.amp.reset();
         self.cab.reset();
         self.delay.reset();
@@ -689,7 +713,11 @@ impl Plugin for AmpPlugin {
         _aux: &mut AuxiliaryBuffers,
         _context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
-        self.amp.set_controls(self.params.controls());
+        let controls = self.params.controls();
+        self.gate.set_controls(controls.gate);
+        self.pedal
+            .set_controls(controls.overdrive, controls.input_db);
+        self.amp.set_controls(controls);
         self.cab.take_new(&self.shared);
         let channels = buffer.as_slice();
         if let Some((first, rest)) = channels.split_first_mut() {
@@ -699,11 +727,19 @@ impl Plugin for AmpPlugin {
                 }
             }
             self.levels.before(first, &self.level_shared);
-            self.amp.process(first);
+            self.gate.process(first);
             let cab_on = self.params.cab.value() && self.params.has(Blocks::CAB);
-            self.cab.process(first, cab_on);
             self.delay.set_controls(self.params.delay());
-            self.delay.process(first);
+            // The blocks in the grid's order; the reverb, stereo out, is always last.
+            for kind in self.params.row() {
+                match kind {
+                    BlockKind::Overdrive => self.pedal.process(first),
+                    BlockKind::Amp => self.amp.process(first),
+                    BlockKind::Cab => self.cab.process(first, cab_on),
+                    BlockKind::Delay => self.delay.process(first),
+                    BlockKind::Reverb => {}
+                }
+            }
             self.reverb.set_controls(self.params.reverb());
             let filters = self.params.filters();
             self.out_filters.set_controls(filters);
