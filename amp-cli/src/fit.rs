@@ -287,6 +287,7 @@ pub fn render(setup: &Setup, values: &Values, input: &[f32], rate: u32) -> Vec<f
         speaker_load: setup.speaker_load,
         jumped: setup.jumped,
         overdrive: OverdriveControls::default(),
+        ..Controls::default()
     });
     amp.reset();
     let mut out = input.to_vec();

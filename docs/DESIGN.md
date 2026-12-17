@@ -786,6 +786,17 @@ sono parametri dell'host, così si automatizzano. Si salva nel progetto come tes
 (`Grid::encode`, che inizia con la versione `g1`); un progetto salvato con il rack si apre con
 `Grid::from_rack`: gli stessi slot nella riga principale, con In e Out.
 
+**In, Out e bypass** (`amp_core::gate`, `amp_core::filters`). Il blocco In ha un **noise
+gate**, spento di default: un inseguitore di picco sulla chitarra, prima del trim d'ingresso,
+lo apre sopra la soglia (−90…−20 dBFS, default −60) e lo chiude 6 dB sotto, dopo 40 ms;
+l'apertura dura mezzo millisecondo, la chiusura il Release (5–500 ms, default 80). Il blocco
+Out ha un **passa-alto** (20–400 Hz, default 80) e un **passa-basso** (2–20 kHz, default 8k),
+12 dB/ottava (Butterworth), spenti di default e dopo la cassa: filtri a variabili di stato in
+forma TPT, che restano stabili mentre si gira la frequenza. Ogni blocco spento è un
+**bypass**, con una dissolvenza breve: l'ampli spento lascia passare la chitarra (dopo il
+pedale) al livello d'ingresso, qualunque sia il trim, e non viene calcolato. Parametri nuovi
+dell'host: `amp_on`, `gate_on`, `gate_thr`, `gate_rel`, `hpf_on`, `hpf_hz`, `lpf_on`, `lpf_hz`.
+
 **Design system.** I valori del look stanno in un posto solo, `amp_ui::theme`, senza
 librerie grafiche; `amp_ui_egui::theme` li traduce in colori egui. Niente si disegna con un
 colore che non è lì.

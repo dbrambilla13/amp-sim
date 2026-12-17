@@ -11,7 +11,9 @@ mod archetype;
 mod cab;
 mod chain;
 mod controls;
+pub mod filters;
 mod follower;
+pub mod gate;
 mod inverter;
 mod levels;
 mod overdrive;
@@ -28,7 +30,9 @@ pub use archetype::Archetype;
 pub use cab::{Cabinet, IrError, MAX_IR_SECONDS, prepare_ir};
 pub use chain::{Chain, Jumped};
 pub use controls::Controls;
+pub use filters::{FilterControls, OutFilters};
 pub use follower::{CathodeFollower, FollowerValues};
+pub use gate::{GateControls, NoiseGate};
 pub use inverter::{InverterValues, PhaseInverter};
 pub use levels::{
     CALIBRATION_SECONDS, CALIBRATION_TARGET_VOLTS, Calibration, INPUT_DB_RANGE, InputCalibrator,
