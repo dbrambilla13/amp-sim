@@ -104,6 +104,38 @@ compra una media migliore sacrificando una cattura. La ricerca gira a 2× (veloc
 distanza), poi rimisura tutto a 4×. Stampa le distanze e, per ogni cattura, le opzioni di
 `render` con i valori di circuito cambiati.
 
+Con una riga `di <chitarra.wav>` e `di-ref=<render del riferimento>` su ogni cattura conta
+anche la DI (timbro, inviluppi, fattore di cresta, con gli stessi pesi di `fit`).
+
+## 5. Il loop di validazione
+
+Prima e dopo ogni modifica al modello: un punteggio per ogni ampli contro tutte le sue
+catture NAM, senza ascoltare tutto.
+
+```sh
+amp-cli score sets/*.set --save base.tsv          # prima della modifica
+amp-cli score sets/*.set --baseline base.tsv      # dopo
+```
+
+Ogni manifesto di `fit-set` è un ampli (il nome del file); `score` non tara niente, misura
+ogni cattura con le sue manopole e il suo Input a 4× (probe più DI) e stampa la distanza di
+ognuna, la media per ampli e, con `--baseline`, la variazione. La riga `overall` è la media
+sugli ampli di ±√(variazione %) di ognuno, con i peggioramenti contati due volte: un
+miglioramento su tutti gli ampli vale più dello stesso guadagno su uno solo, e una modifica
+che ne peggiora uno paga caro. Negativo è meglio.
+
+L'Input di ogni cattura (il livello a cui è stata fatta, di solito non scritto) si tara una
+volta sola con `fit-set` e `free=input` sul modello di partenza, poi resta fisso nei
+manifesti: ritararlo a ogni modifica nasconderebbe i peggioramenti.
+
+Ultimo passo, dopo ogni modifica: `amp-cli level DI.wav` (la DI di Daniele, quella intera)
+controlla che tutti gli ampli con le manopole a 5 suonino allo stesso volume, entro 0,5 dB
+da −27 LUFS (vedi DESIGN.md, «Impostazioni per stile»). Se fallisce, stampa quanti dB
+aggiungere a `level_db` di ogni archetipo in `chain.rs`.
+
+Le catture, i loro render, la DI e i manifesti stanno nei file del progetto (`nam/`), fuori
+dal repository. Insieme ai numeri conviene sempre qualche render da ascoltare.
+
 ## Procedura per un modello nuovo
 
 1. Scrivi il circuito in `chain.rs` con i valori dello schema.

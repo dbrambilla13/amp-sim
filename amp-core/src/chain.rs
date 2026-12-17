@@ -75,7 +75,7 @@ impl Chain {
         // power amp is driven much harder into its clipping.
         gain_taper: 1.0,
         drive_db: 34.0,
-        level_db: -9.3,
+        level_db: -11.4,
     };
 
     /// Reference: 1959 Super Lead, high-treble input (July 1970 drawing). The first cathode is
@@ -104,21 +104,16 @@ impl Chain {
             channel: NormalChannel::SUPER_LEAD,
         }),
         // The second triode's grid hangs straight off the mixer, as on the 1959: no coupling
-        // capacitor of its own. The volume network gives its open-circuit voltage; the grid
-        // sees the network's impedance, about 270k (the 470k mixer plus the wiper, against
-        // the other channel's 470k) bypassed by the two 470 pF. That impedance is what limits
-        // grid current on loud notes; a capacitor of the stage's own, charged through a 68k
-        // stopper, held the grid in cutoff for half the cycle and filled the sound with
-        // second harmonic that the NAM capture does not have.
+        // capacitor or stopper of its own. The amp solves the grid together with the volume
+        // network, so grid current on loud notes flows back through the mixer and the pot and
+        // charges the coupling and mixer capacitors: the bias moves colder after a hard pick
+        // and recovers in a few milliseconds.
         v2: StageValues {
             rk: 820.0,
             ck: 0.68e-6,
             b_plus: 282.0,
             cin: 0.0,
-            // With the network's own output impedance (about 150k at 1 kHz, set by the amp at
-            // run time) this makes the 270k.
-            r_stopper: 120e3,
-            c_stopper: 940e-12,
+            r_stopper: 0.0,
             ..StageValues::ECC83_PREAMP
         },
         v3: None,
@@ -130,7 +125,7 @@ impl Chain {
         power: PowerValues::BRITISH_CRUNCH,
         gain_taper: 100.0,
         drive_db: 22.0,
-        level_db: -15.6,
+        level_db: -15.7,
     };
 
     /// Reference: AC30 with the Top Boost: a gain stage and a cathode follower before the tone
@@ -167,7 +162,7 @@ impl Chain {
         // the preamp.
         gain_taper: 3.5,
         drive_db: -18.0,
-        level_db: -14.1,
+        level_db: -15.0,
     };
 
     /// Reference: Marshall JCM800 2203. The 1959's two stages plus a cold clipper: the input
@@ -215,7 +210,7 @@ impl Chain {
         // the power amp joins in, as on a 2203 with the master up.
         gain_taper: 100.0,
         drive_db: -4.0,
-        level_db: -11.4,
+        level_db: -8.0,
     };
 
     /// Reference: Trainwreck Express. The first triode drives the tone stack straight from its
@@ -251,7 +246,7 @@ impl Chain {
         power: PowerValues::BOUTIQUE_CRUNCH,
         gain_taper: 100.0,
         drive_db: 0.0,
-        level_db: -13.3,
+        level_db: -13.6,
     };
 
     /// Reference: Peavey 5150, lead channel. The input stage, the lead Gain pot behind a mixer
@@ -301,7 +296,7 @@ impl Chain {
         power: PowerValues::MODERN_HIGH_GAIN,
         gain_taper: 100.0,
         drive_db: -25.0,
-        level_db: 21.0,
+        level_db: 18.9,
     };
 
     /// The stage whose plate drives the follower or the stack: the last one.

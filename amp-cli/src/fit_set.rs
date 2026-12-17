@@ -18,6 +18,9 @@
 //! lists what that capture moves alone (its input, a knob whose position is not known). Paths
 //! are relative to the manifest. Every capture is the reference's render of `probe`'s signal.
 //!
+//! A `di <guitar.wav>` line adds a guitar phrase: each capture with `di-ref=<its render>` is
+//! then also scored on it (timbre, envelopes, crest factor, as `amp-cli fit` does).
+//!
 //! The score is the worst capture's distance plus 0.3 times the mean: the fit cannot buy a
 //! better average by giving up one capture. A move of one capture's own value renders only that
 //! capture again, so per-capture inputs cost little.
@@ -28,7 +31,7 @@ use std::path::Path;
 use amp_core::{Archetype, Chain, Factor};
 use anyhow::{Context, Result, bail};
 
-use crate::fit::{Param, Setup, Values, render};
+use crate::fit::{Param, Phrase, Setup, Values, render};
 use crate::probe::{self, Profile};
 
 /// How much the mean counts next to the worst capture.
@@ -39,6 +42,8 @@ const FINEST: f64 = 1.0 / 8.0;
 pub struct Capture {
     pub name: String,
     pub reference: Profile,
+    /// The reference's render of the manifest's DI, if it has one.
+    pub phrase: Option<Phrase>,
     pub values: Values,
     /// What this capture moves alone.
     pub free: Vec<Param>,
@@ -49,6 +54,8 @@ pub struct Set {
     /// Circuit values every capture shares.
     pub shared: Vec<Param>,
     pub captures: Vec<Capture>,
+    /// The guitar phrase (at its rate) that the captures' `di-ref`s are renders of.
+    pub di: Option<(Vec<f32>, u32)>,
 }
 
 /// Read a manifest. `archetype` turns a name into an archetype; `read` loads a reference
@@ -63,6 +70,7 @@ pub fn parse(
     let (mut speaker_load, mut jumped) = (true, false);
     let mut shared = Vec::new();
     let mut lines = Vec::new();
+    let mut di = None;
     for (number, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or("").trim();
         let mut words = line.split_whitespace();
@@ -92,6 +100,12 @@ pub fn parse(
                     shared.push(p);
                 }
             }
+            "di" => {
+                let path = words
+                    .next()
+                    .with_context(|| format!("{}: di what?", at()))?;
+                di = Some(read(&dir.join(path))?);
+            }
             "capture" => lines.push((number + 1, words.map(str::to_string).collect::<Vec<_>>())),
             other => bail!("{}: unknown keyword {other}", at()),
         }
@@ -120,6 +134,7 @@ pub fn parse(
         let reference = Profile::analyse(&x).with_context(|| path.display().to_string())?;
         let mut values = Values::defaults(archetype);
         let mut free = Vec::new();
+        let mut phrase = None;
         for setting in settings {
             let (key, value) = setting
                 .split_once('=')
@@ -128,6 +143,21 @@ pub fn parse(
                 for n in value.split(',') {
                     free.push(param(n).with_context(at)?);
                 }
+                continue;
+            }
+            if key == "di-ref" {
+                let (d, rate) = di
+                    .as_ref()
+                    .with_context(|| format!("{}: di-ref needs a di line before it", at()))?;
+                let (theirs, their_rate) = read(&dir.join(value))?;
+                if their_rate != *rate {
+                    bail!(
+                        "{}: {value} is at {their_rate} Hz, the DI at {rate} Hz",
+                        at()
+                    );
+                }
+                let n = theirs.len().min(d.len());
+                phrase = Some(Phrase::analyse(&theirs[..n], their_rate));
                 continue;
             }
             let p = param(key).with_context(at)?;
@@ -139,6 +169,7 @@ pub fn parse(
         captures.push(Capture {
             name: name.clone(),
             reference,
+            phrase,
             values,
             free,
         });
@@ -147,6 +178,7 @@ pub fn parse(
         setup,
         shared,
         captures,
+        di,
     })
 }
 
@@ -154,10 +186,22 @@ fn param(name: &str) -> Result<Param> {
     Param::parse(name.trim()).with_context(|| format!("unknown parameter {name}"))
 }
 
-/// Distance of one capture with `values` (the probe's total, see [`probe::Distance::total`]).
-pub fn distance(setup: &Setup, values: &Values, reference: &Profile) -> Result<f64> {
+/// Distance of one capture with `values`: the probe's total (see [`probe::Distance::total`]),
+/// plus the DI's as `amp-cli fit` weighs it when the capture has one.
+pub fn distance(
+    setup: &Setup,
+    values: &Values,
+    capture: &Capture,
+    di: Option<&(Vec<f32>, u32)>,
+) -> Result<f64> {
     let out = render(setup, values, &probe::signal(), probe::RATE);
-    Ok(Profile::analyse(&out)?.distance(reference).total())
+    let mut d = Profile::analyse(&out)?.distance(&capture.reference).total();
+    if let (Some(theirs), Some((x, rate))) = (&capture.phrase, di) {
+        let out = render(setup, values, x, *rate);
+        let (timbre, envelope, crest) = Phrase::analyse(&out, *rate).distance(theirs);
+        d += timbre + 0.5 * envelope + 0.1 * crest;
+    }
+    Ok(d)
 }
 
 /// The fit's score for the captures' distances: the worst plus [`MEAN_WEIGHT`] times the mean.
@@ -165,6 +209,29 @@ pub fn objective(distances: &[f64]) -> f64 {
     let worst = distances.iter().copied().fold(0.0, f64::max);
     let mean = distances.iter().sum::<f64>() / distances.len().max(1) as f64;
     worst + MEAN_WEIGHT * mean
+}
+
+/// How much worse counts than better in [`overall_change`]: a change that helps one amp and
+/// hurts another by as much is a loss.
+const REGRESSION_WEIGHT: f64 = 2.0;
+
+/// The overall change of `amp-cli score` from each amp's mean distance before and after, in
+/// percent (negative is better): the mean of each amp's relative change, its worsening counted
+/// [`REGRESSION_WEIGHT`] times. Every amp weighs the same, so helping all of them beats helping
+/// one by as much.
+pub fn overall_change(amps: &[(f64, f64)]) -> f64 {
+    let sum: f64 = amps
+        .iter()
+        .map(|&(before, after)| {
+            let change = 100.0 * (after - before) / before.max(1e-9);
+            if change > 0.0 {
+                REGRESSION_WEIGHT * change
+            } else {
+                change
+            }
+        })
+        .sum();
+    sum / amps.len().max(1) as f64
 }
 
 /// One trial move: a shared value for every capture, or one capture's own value.
@@ -199,7 +266,7 @@ impl Set {
             .enumerate()
             .map(|(i, c)| (i, c.values.clone()))
             .collect();
-        let results = run(&self.setup, &self.captures, &jobs)?;
+        let results = run(self, &jobs)?;
         Ok(results)
     }
 
@@ -244,7 +311,7 @@ impl Set {
                     moves.push((k, m, first..jobs.len()));
                 }
             }
-            let results = run(&self.setup, &self.captures, &jobs)?;
+            let results = run(self, &jobs)?;
             let best = moves
                 .iter()
                 .map(|(k, m, range)| {
@@ -316,14 +383,16 @@ impl Set {
 }
 
 /// Render and score `jobs` (capture index, values) on every core.
-fn run(setup: &Setup, captures: &[Capture], jobs: &[(usize, Values)]) -> Result<Vec<f64>> {
+fn run(set: &Set, jobs: &[(usize, Values)]) -> Result<Vec<f64>> {
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let mut out = Vec::with_capacity(jobs.len());
     for chunk in jobs.chunks(threads) {
         let results: Vec<Result<f64>> = std::thread::scope(|s| {
             let handles: Vec<_> = chunk
                 .iter()
-                .map(|(i, v)| s.spawn(move || distance(setup, v, &captures[*i].reference)))
+                .map(|(i, v)| {
+                    s.spawn(move || distance(&set.setup, v, &set.captures[*i], set.di.as_ref()))
+                })
                 .collect();
             handles
                 .into_iter()
@@ -346,6 +415,17 @@ mod tests {
         // Better on average but worse at its worst: not a better fit.
         assert!(objective(&[5.0, 5.0, 5.0]) < objective(&[2.0, 2.0, 8.0]));
         assert!((objective(&[4.0, 6.0]) - (6.0 + 0.3 * 5.0)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn worse_on_one_amp_costs_more_than_better_on_another() {
+        // 10 % better on one amp and 10 % worse on the other: a loss overall.
+        assert!((overall_change(&[(10.0, 9.0), (10.0, 11.0)]) - 5.0).abs() < 1e-9);
+        // The same 10 % gain spread over two amps beats it on one.
+        assert!(
+            overall_change(&[(10.0, 9.0), (10.0, 9.0)])
+                < overall_change(&[(10.0, 8.0), (10.0, 10.0)]) + 1e-9
+        );
     }
 
     #[test]
@@ -385,6 +465,42 @@ capture b b.wav gain=10 free=input,treble
         // Circuit values start at the archetype's own.
         let chain = Chain::for_archetype(Archetype::BritishLead);
         assert_eq!(a.values.get(Param::Drive), chain.drive_db);
+    }
+
+    #[test]
+    fn a_capture_reads_its_di_reference() {
+        let read = |p: &Path| {
+            let short = p.to_string_lossy().contains("di");
+            Ok((
+                if short {
+                    vec![0.1f32; 48_000]
+                } else {
+                    probe::signal()
+                },
+                probe::RATE,
+            ))
+        };
+        let archetype = |_: &str| Some(Archetype::BritishLead);
+        let set = parse(
+            "archetype lead\ndi di.wav\ncapture a a.wav di-ref=a.di.wav\ncapture b b.wav",
+            Path::new("."),
+            archetype,
+            read,
+        )
+        .unwrap();
+        assert_eq!(set.di.as_ref().map(|d| d.0.len()), Some(48_000));
+        assert!(set.captures[0].phrase.is_some());
+        assert!(set.captures[1].phrase.is_none());
+        // A di-ref with no di line before it is an error.
+        assert!(
+            parse(
+                "archetype lead\ncapture a a.wav di-ref=x.wav",
+                Path::new("."),
+                archetype,
+                read
+            )
+            .is_err()
+        );
     }
 
     #[test]

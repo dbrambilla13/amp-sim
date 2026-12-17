@@ -275,6 +275,12 @@ impl Volume {
         self.output_impedance
     }
 
+    /// The network's resistance seen from the grid within one sample, capacitors included:
+    /// what a DC-coupled grid's current works against ([`Volume::open_circuit`]).
+    pub fn grid_resistance(&self) -> f64 {
+        self.inverse[G][G]
+    }
+
     fn rebuild(&mut self) {
         self.output_impedance = self.values.output_impedance(self.knob, 1e3);
         let mut g = [[0.0; NODES]; NODES];
@@ -294,22 +300,31 @@ impl Volume {
         }
     }
 
-    /// One sample: plate volts in (the normal channel's is ignored unless jumped),
-    /// second-grid volts out.
+    /// One sample with nothing drawing current from the grid node: plate volts in (the normal
+    /// channel's is ignored unless jumped), second-grid volts out.
     #[inline]
     pub fn process(&mut self, vin: f64, vin_normal: f64) -> f64 {
+        let v = self.open_circuit(vin, vin_normal);
+        self.commit(vin, vin_normal, 0.0);
+        v
+    }
+
+    /// The grid node's voltage this sample with no grid current. With grid current `ig` the
+    /// grid sits at `v − grid_resistance · ig`; pass `ig` to [`Volume::commit`]. No state
+    /// changes.
+    #[inline]
+    pub fn open_circuit(&self, vin: f64, vin_normal: f64) -> f64 {
+        let i = self.injections(vin, vin_normal);
+        self.inverse[G].iter().zip(&i).map(|(a, b)| a * b).sum()
+    }
+
+    /// End the sample with `ig` amps flowing out of the grid node into the tube: the grid
+    /// current charges the coupling and mixer capacitors, and the grid's bias moves.
+    #[inline]
+    pub fn commit(&mut self, vin: f64, vin_normal: f64, ig: f64) {
         let caps = self.values.capacitors();
-        let mut i = [0.0; NODES];
-        i[S] = vin / self.values.source;
-        if let Some(n) = self.values.normal {
-            i[S2] = vin_normal / n.source;
-        }
-        for (&j, &(p, q, _)) in self.history.iter().zip(&caps) {
-            i[p] += j;
-            if let Some(q) = q {
-                i[q] -= j;
-            }
-        }
+        let mut i = self.injections(vin, vin_normal);
+        i[G] -= ig;
         let mut v = [0.0; NODES];
         for (vr, row) in v.iter_mut().zip(&self.inverse) {
             *vr = row.iter().zip(&i).map(|(a, b)| a * b).sum();
@@ -318,7 +333,22 @@ impl Volume {
             let across = v[p] - q.map_or(0.0, |q| v[q]);
             *j = 2.0 * gc * across - *j;
         }
-        v[G]
+    }
+
+    #[inline]
+    fn injections(&self, vin: f64, vin_normal: f64) -> [f64; NODES] {
+        let mut i = [0.0; NODES];
+        i[S] = vin / self.values.source;
+        if let Some(n) = self.values.normal {
+            i[S2] = vin_normal / n.source;
+        }
+        for (&j, &(p, q, _)) in self.history.iter().zip(&self.values.capacitors()) {
+            i[p] += j;
+            if let Some(q) = q {
+                i[q] -= j;
+            }
+        }
+        i
     }
 }
 
@@ -328,6 +358,46 @@ mod tests {
 
     fn db(x: f64) -> f64 {
         20.0 * x.log10()
+    }
+
+    /// The pilot and the hit of `spice/crunch_v2_volume.cir`, in volts at the old plate.
+    fn pilot_and_hit(t: f64, hit: f64) -> f64 {
+        let mut x = 0.5 * (6283.185 * t).sin();
+        if t > 0.05 {
+            x += hit * (-(t - 0.05) / 0.04).exp() * (691.15 * (t - 0.05)).sin();
+        }
+        x
+    }
+
+    #[test]
+    fn grid_current_charges_the_network_as_in_ngspice() {
+        // `ngspice -b spice/crunch_v2_volume.cir`. The grid current of the loud hit charges the
+        // coupling and mixer capacitors: the plate's average rises as the stage biases colder.
+        let sr = 176_400.0;
+        let mut volume = Volume::new(VolumeValues::SUPER_LEAD, 1.0, sr);
+        let mut v2 = crate::TriodeStage::new(crate::Chain::BRITISH_CRUNCH.v2, sr);
+        v2.set_source_impedance(volume.grid_resistance());
+        v2.reset();
+        let rest = v2.operating_point().plate;
+        let plate: Vec<f64> = (0..(0.1 * sr) as usize)
+            .map(|i| {
+                let x = pilot_and_hit(i as f64 / sr, 60.0);
+                let grid = volume.open_circuit(x, 0.0);
+                let y = v2.process(grid);
+                volume.commit(x, 0.0, v2.input_current(grid));
+                y + rest
+            })
+            .collect();
+        let window = |from: f64| &plate[(from * sr) as usize..((from + 0.01) * sr) as usize];
+        let min = |w: &[f64]| w.iter().fold(f64::MAX, |m, &x| m.min(x));
+        let avg = |w: &[f64]| w.iter().sum::<f64>() / w.len() as f64;
+        for (got, want) in [
+            (min(window(0.06)), 87.42),
+            (avg(window(0.06)), 182.85),
+            (avg(window(0.09)), 196.07),
+        ] {
+            assert!((got - want).abs() < 0.2, "{got} V, ngspice {want} V");
+        }
     }
 
     #[test]

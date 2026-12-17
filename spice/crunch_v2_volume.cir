@@ -1,0 +1,36 @@
+* British Crunch second triode, its grid straight on the 1959 volume network (knob full): grid current
+* flows back into the network. The circuit of Amp's grid-coupled V2 (amp-core/src/volume.rs test).
+* The plate before it is a source of 38k: a 0.5 V pilot at 1 kHz and a 60 V, 110 Hz hit at 50 ms.
+* Run: ngspice -b spice/crunch_v2_volume.cir
+.param mu=100 ex=1.4 kg1=1060 kp=600 kvb=300
+.param gg=6.06e-4 cg=13.9 xi=1.354
+.func sp(x) {ln(1+exp(x))}
+.func e1(vgk,vpk) {vpk/kp*sp(kp*(1/mu+vgk/sqrt(kvb+vpk*vpk)))}
+bsig src 0 v = {0.5*sin(6283.185*time) + (time>0.05 ? 60*exp(-(time-0.05)/0.04)*sin(691.15*(time-0.05)) : 0)}
+rsrc src s 38k
+cc s pp 4.7n
+rtop pp w 10
+cbr pp w 5n
+rbot w 0 1meg
+rmix w g 470k
+cmix w g 470p
+roth g 0 470k
+coth g 0 470p
+vbp bp 0 282
+ra bp p 100k
+rk k 0 820
+ck k 0 0.68u
+bp p k i = 2/kg1*pwr(max(e1(v(g,k),max(v(p,k),0)),0),ex)
+bg g k i = gg*pwr(sp(cg*v(g,k))/cg,xi)
+cgp g p 1.7p
+cgk g k 1.6p
+cpk p k 0.46p
+.options reltol=1e-5
+.control
+tran 5.6689u 0.3 0 5.6689u
+meas tran min1 min v(p) from=60m to=70m
+meas tran avg1 avg v(p) from=60m to=70m
+meas tran min2 min v(p) from=90m to=100m
+meas tran avg2 avg v(p) from=90m to=100m
+.endc
+.end

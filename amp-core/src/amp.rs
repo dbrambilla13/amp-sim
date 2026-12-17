@@ -48,6 +48,9 @@ pub struct Amp {
     /// The Gain pot as a circuit, on archetypes that have one ([`Chain::volume`]).
     volume: Volume,
     has_volume: bool,
+    /// The second grid hangs straight off the volume network (no coupling capacitor of its
+    /// own): its grid current flows back into the network and charges its capacitors.
+    grid_coupled: bool,
     /// The Gain knob itself (`0..=1`), smoothed, for `volume`.
     gain_knob: Smoothed,
     stack: ToneStack,
@@ -106,6 +109,7 @@ impl Amp {
                 sample_rate as f64 * 4.0,
             ),
             has_volume: false,
+            grid_coupled: false,
             gain_knob: Smoothed::new(controls.gain, SMOOTHING_MS, sample_rate * 4.0),
             stack: ToneStack::new(chain.stack, sample_rate as f64 * 4.0),
             stack_first: false,
@@ -213,12 +217,18 @@ impl Amp {
         self.v4.set_source_impedance(self.v3.output_impedance());
         self.has_follower = chain.follower.is_some();
         self.has_volume = chain.volume.is_some();
+        self.grid_coupled = self.has_volume && chain.v2.cin == 0.0;
         if let Some(values) = chain.volume {
             let values = VolumeValues {
                 normal: normal.map(|n| n.channel),
                 ..values
             };
             self.volume = Volume::new(values, self.gain_knob.target() as f64, rate);
+            if self.grid_coupled {
+                // The stage settled with no source; settle again against the network.
+                self.v2.set_source_impedance(self.volume.grid_resistance());
+                self.v2.reset();
+            }
         }
         if let Some(values) = chain.follower {
             let plate = TriodeStage::new(chain.last_stage(), rate)
@@ -341,6 +351,7 @@ impl Amp {
             gain,
             volume,
             has_volume,
+            grid_coupled,
             gain_knob,
             stack,
             stack_first,
@@ -359,6 +370,7 @@ impl Amp {
         let output_scale = 0.5 / power.values().b_plus * *level_trim;
         let (stack_first, stack_trim, has_follower) = (*stack_first, *stack_trim, *has_follower);
         let (has_volume, has_v3, has_v4, has_normal) = (*has_volume, *has_v3, *has_v4, *has_normal);
+        let grid_coupled = *grid_coupled;
         let drive_trim = *drive_trim;
         let v1_output_impedance = *v1_output_impedance;
         oversampler.process(block, |high_rate| {
@@ -370,7 +382,10 @@ impl Amp {
                 if *knob_clock >= KNOB_UPDATE_EVERY {
                     *knob_clock = 0;
                     stack.set_knobs(bass, mid, treble);
-                    let source = if has_volume {
+                    let source = if grid_coupled {
+                        volume.set_knob(gain_knob);
+                        volume.grid_resistance()
+                    } else if has_volume {
                         volume.set_knob(gain_knob);
                         volume.output_impedance()
                     } else {
@@ -402,11 +417,18 @@ impl Amp {
                     if stack_first {
                         x = stack.process(x);
                     }
-                    x = v2.process(if has_volume {
-                        volume.process(x, normal)
+                    x = if grid_coupled {
+                        let grid = volume.open_circuit(x, normal);
+                        let y = v2.process(grid);
+                        volume.commit(x, normal, v2.input_current(grid));
+                        y
                     } else {
-                        x * gain
-                    });
+                        v2.process(if has_volume {
+                            volume.process(x, normal)
+                        } else {
+                            x * gain
+                        })
+                    };
                     if has_v3 {
                         x = v3.process(x);
                     }

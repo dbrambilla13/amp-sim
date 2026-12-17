@@ -216,7 +216,12 @@ un Newton 2×2.
   guadagno (250 V per ora). A 250 V la valvola non regge la corrente del catodo e
   starebbe in conduzione di griglia anche a riposo.
 - **Uscita**: pilota il tone stack come una sorgente da 1k. Il carico del tone
-  stack sul follower non è modellato.
+  stack sul follower non è modellato. Provato a risolverli insieme (DBR-179): contro
+  ngspice l'errore sui picchi scendeva da 3 V a 0,01 V, ma contro le catture NAM
+  (`amp-cli score`, vedi CALIBRATION.md) il Lead peggiorava del 16 % e il Modern del 5 %,
+  anche ritarando `drive_db`. Non adottato: con i valori di circuito tarati sul modello
+  attuale l'errore del follower è compensato altrove. Va riprovato insieme a una nuova
+  taratura dei valori di circuito (patch nei file del progetto, `fedelta/`).
 
 Validazione con ngspice (`spice/cathode_follower.cir`), con il follower pilotato
 dalla placca di `ECC83_PREAMP` a riposo (170,10 V):
@@ -263,10 +268,16 @@ Il primo stadio prende la chitarra senza condensatore di accoppiamento.
   tra 160 e 400 Hz. È la "croccantezza" del Plexi: i bassi restano fuori dalla saturazione del
   secondo stadio. Introdotta perché all'ascolto il Crunch risultava gommoso.
   La griglia del secondo stadio è attaccata al mixer senza condensatore proprio, come sul
-  1959 (`cin: 0` in `StageValues`: stadio accoppiato in continua). La rete del Volume dà la
-  sua tensione a vuoto; la griglia vede l'impedenza della rete, circa 270k (il 470k del mixer
-  più il cursore, in parallelo al 470k dell'altro canale) bypassata dai due 470 pF
-  (`c_stopper`). È quell'impedenza a limitare la corrente di griglia sulle note forti. Prima
+  1959 (`cin: 0` in `StageValues`: stadio accoppiato in continua). La griglia è un nodo della
+  rete del Volume, risolta insieme allo stadio: nel campione la rete vale una tensione a vuoto
+  dietro una resistenza (`Volume::open_circuit`, `grid_resistance`), lo stadio la usa come
+  sorgente e la sua corrente di griglia torna nella rete (`Volume::commit`). Così sulle note
+  forti la corrente di griglia carica il condensatore d'accoppiamento e quelli del mixer, la
+  griglia scende e lo stadio lavora più freddo per qualche millisecondo, come in ngspice
+  (`spice/crunch_v2_volume.cir`: prima 15 V di errore efficace sulla placca durante il colpo,
+  ora meno di 0,01 V). Prima la rete dava solo la tensione a vuoto e la griglia vedeva una
+  resistenza fissa da 270k con 940 pF: limitava la corrente di griglia ma non aveva memoria.
+  Nell'ampli intero la differenza è piccola (distanza 0,17 sul profilo). Prima
   lo stadio aveva un suo 22 nF caricato attraverso uno stopper da 68k: con le note forti la
   griglia restava interdetta per mezzo ciclo e la seconda armonica saliva fino a −3 dB dalla
   fondamentale, contro i −22…−33 dB del profilo NAM (misurato con `amp-cli probe`, vedi
@@ -660,14 +671,17 @@ con il prefisso `crunch_`, `chime_`, `lead_`, `boutique_` e `modern_`.
 Un progetto salvato prima ritrova le sue manopole sull'American Clean.
 
 Output parte da 0 dB per tutti gli stili: il livello proprio di ogni archetipo
-(`Chain::level_db`) li porta già allo stesso volume a ore 12, −18 LUFS
-(`OUTPUT_TARGET_LUFS`). La misura: chitarra sintetica a singolo e humbucker con Input come
-lo mette Input Auto (picco a 1 V), manopole a ore 12, cassa 4x12 (IR a energia unitaria,
-come nel plugin), loudness BS.1770. Gli stili restano entro ±1 dB; con le casse proprie di
-ogni stile pure, salvo IR molto scure (una del Twin è 7 dB sotto: lì serve Output Auto).
+(`Chain::level_db`) li porta già allo stesso volume a ore 12. Regola (Daniele, dicembre
+2026): con tutte le manopole a 5 ogni ampli deve suonare allo stesso volume sulla sua DI.
+La misura è `amp-cli level <DI.wav>` (vedi CALIBRATION.md): Input come lo mette Input Auto
+(picco a 1 V), manopole a ore 12, cassa approssimata da filtri, loudness BS.1770; il
+bersaglio è −27 LUFS lì, cioè −18 LUFS (`OUTPUT_TARGET_LUFS`) con una IR a energia
+unitaria come nel plugin. Ogni stile entro ±0,5 dB, altrimenti il comando fallisce e
+stampa la correzione di `level_db`. Va rifatto dopo ogni modifica che cambia il livello di
+un ampli, e per ogni ampli nuovo. Con le chitarre sintetiche di
+`archetypes_come_out_at_the_same_loudness_at_noon` (amp-cli) gli stili restano intorno al
+bersaglio ma si allargano su circa 5 dB: il test controlla solo la media.
 −18 LUFS lascia al Clean, che ha i picchi più alti, una pennata forte sotto 0 dBFS.
-`archetypes_come_out_at_the_same_loudness_at_noon` (amp-cli) lo verifica con una cassa
-approssimata da filtri.
 
 Un progetto salvato prima tiene l'Output che aveva (−12 dB su Crunch, Lead, Boutique e
 Modern): lì il volume cambia, e Output Auto lo rimette a posto.
