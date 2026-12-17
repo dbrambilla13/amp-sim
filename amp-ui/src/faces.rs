@@ -8,7 +8,7 @@ use amp_core::Archetype;
 use crate::face::{
     AmpControl::*, Binding, Control, ControlKind, Face, Ink, Rect, Shape, TextSize, pt,
 };
-use crate::rack::ModuleKind;
+use crate::grid::BlockKind;
 
 /// An amp is a head: wide and low, a handle on top, grille cloth with the name plate (which picks
 /// the model), and below it the control panel with the input, the knobs in one row and the power
@@ -204,6 +204,7 @@ pub fn amp(archetype: Archetype) -> Face {
         height: HEAD_H,
         drawing: &HEAD_DRAWING,
         controls,
+        power: Some(Binding::AmpOn),
     }
 }
 
@@ -257,9 +258,101 @@ static PEDAL: [Control; 5] = [
     .bound(Binding::PedalOn),
 ];
 
-/// A 4x12 with the IR loader under it.
-const CAB_W: f32 = 300.0;
-const CAB_H: f32 = 356.0;
+/// The delay: a pedal of the overdrive's size, with the kind on top, Time and Feedback under it,
+/// Tone and Mix below. Not modelled on a particular pedal.
+static DELAY_DRAWING: [Shape; 2] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(88.0, 236.0),
+        text: "DELAY",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+];
+
+static DELAY: [Control; 7] = [
+    Control::widget(ControlKind::Led, "On", Rect::new(83.0, 18.0, 93.0, 28.0))
+        .bound(Binding::DelayOn),
+    Control::widget(
+        ControlKind::Choice,
+        "Type",
+        Rect::new(14.0, 38.0, PEDAL_W - 14.0, 58.0),
+    )
+    .bound(Binding::DelayKind),
+    Control::knob("Time", 54.0, 108.0, 20.0, Binding::DelayTime),
+    Control::knob("Feedback", 122.0, 108.0, 20.0, Binding::DelayFeedback),
+    Control::knob("Tone", 54.0, 180.0, 15.0, Binding::DelayTone),
+    Control::knob("Mix", 122.0, 180.0, 15.0, Binding::DelayMix),
+    Control::widget(
+        ControlKind::Footswitch,
+        "On",
+        Rect::new(66.0, 278.0, 110.0, 322.0),
+    )
+    .bound(Binding::DelayOn),
+];
+
+/// The reverb: the delay's layout, the kind on top, Decay and Mix under it, Tone below.
+static REVERB_DRAWING: [Shape; 2] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(88.0, 236.0),
+        text: "REVERB",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+];
+
+static REVERB: [Control; 6] = [
+    Control::widget(ControlKind::Led, "On", Rect::new(83.0, 18.0, 93.0, 28.0))
+        .bound(Binding::ReverbOn),
+    Control::widget(
+        ControlKind::Choice,
+        "Type",
+        Rect::new(14.0, 38.0, PEDAL_W - 14.0, 58.0),
+    )
+    .bound(Binding::ReverbType),
+    Control::knob("Decay", 54.0, 108.0, 20.0, Binding::ReverbDecay),
+    Control::knob("Mix", 122.0, 108.0, 20.0, Binding::ReverbMix),
+    Control::knob("Tone", 88.0, 180.0, 15.0, Binding::ReverbTone),
+    Control::widget(
+        ControlKind::Footswitch,
+        "On",
+        Rect::new(66.0, 278.0, 110.0, 322.0),
+    )
+    .bound(Binding::ReverbOn),
+];
+
+/// A square 4x12 with a square grille: the speakers as far from each other as from the grille's
+/// edge, the same across and down. The IR loader sits under the cabinet.
+const CAB_W: f32 = 420.0;
+/// The cabinet, square, and the grille inside it.
+const BOX: Rect = Rect::new(10.0, 8.0, CAB_W - 10.0, CAB_W - 12.0);
+const GRILLE: Rect = Rect::new(26.0, 24.0, CAB_W - 26.0, CAB_W - 28.0);
+/// The speakers: gap to the grille's edge and between cones, and cone radius
+/// (`2 * EDGE + GAP + 4 * CONE` is the grille's side).
+const EDGE: f32 = 18.0;
+const GAP: f32 = 12.0;
+const CONE: f32 = 80.0;
+const SPEAKER_X: [f32; 2] = [
+    GRILLE.min.x + EDGE + CONE,
+    GRILLE.min.x + EDGE + 3.0 * CONE + GAP,
+];
+const SPEAKER_Y: [f32; 2] = [
+    GRILLE.min.y + EDGE + CONE,
+    GRILLE.min.y + EDGE + 3.0 * CONE + GAP,
+];
+/// Under the cabinet: the IR row and the status line.
+const IR_Y0: f32 = 436.0;
+const IR_Y1: f32 = 462.0;
+const CAB_H: f32 = 492.0;
 
 const fn speaker(x: f32, y: f32, radius: f32, ink: Ink) -> Shape {
     Shape::Circle {
@@ -269,75 +362,253 @@ const fn speaker(x: f32, y: f32, radius: f32, ink: Ink) -> Shape {
     }
 }
 
-static CAB_DRAWING: [Shape; 14] = [
+static CAB_DRAWING: [Shape; 18] = [
+    // Cabinet and grille cloth.
     Shape::Rect {
-        rect: Rect::new(10.0, 8.0, CAB_W - 10.0, 234.0),
-        radius: 6.0,
+        rect: BOX,
+        radius: 12.0,
         ink: Ink::Primary,
     },
     Shape::Rect {
-        rect: Rect::new(20.0, 18.0, CAB_W - 20.0, 224.0),
-        radius: 2.0,
+        rect: GRILLE,
+        radius: 3.0,
         ink: Ink::Secondary,
     },
-    speaker(96.0, 70.0, 46.0, Ink::Primary),
-    speaker(96.0, 70.0, 12.0, Ink::Primary),
-    speaker(204.0, 70.0, 46.0, Ink::Primary),
-    speaker(204.0, 70.0, 12.0, Ink::Primary),
-    speaker(96.0, 172.0, 46.0, Ink::Primary),
-    speaker(96.0, 172.0, 12.0, Ink::Primary),
-    speaker(204.0, 172.0, 46.0, Ink::Primary),
-    speaker(204.0, 172.0, 12.0, Ink::Primary),
-    speaker(96.0, 70.0, 34.0, Ink::Secondary),
-    speaker(204.0, 70.0, 34.0, Ink::Secondary),
-    speaker(96.0, 172.0, 34.0, Ink::Secondary),
-    speaker(204.0, 172.0, 34.0, Ink::Secondary),
+    // Speakers: frame, cone, surround and dust cap.
+    speaker(SPEAKER_X[0], SPEAKER_Y[0], CONE, Ink::Primary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[0], CONE - 12.0, Ink::Secondary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[0], CONE - 42.0, Ink::Secondary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[0], 17.0, Ink::Primary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[0], CONE, Ink::Primary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[0], CONE - 12.0, Ink::Secondary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[0], CONE - 42.0, Ink::Secondary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[0], 17.0, Ink::Primary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[1], CONE, Ink::Primary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[1], CONE - 12.0, Ink::Secondary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[1], CONE - 42.0, Ink::Secondary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[1], 17.0, Ink::Primary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE, Ink::Primary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE - 12.0, Ink::Secondary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE - 42.0, Ink::Secondary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[1], 17.0, Ink::Primary),
 ];
 
 static CAB: [Control; 5] = [
     Control::widget(
         ControlKind::IrSelect,
         "Impulse response",
-        Rect::new(10.0, 262.0, 242.0, 292.0),
+        Rect::new(10.0, IR_Y0, 214.0, IR_Y1),
     ),
-    Control::widget(
-        ControlKind::Toggle,
-        "On",
-        Rect::new(256.0, 256.0, 284.0, 292.0),
-    )
-    .bound(Binding::CabOn),
     Control::widget(
         ControlKind::OpenFolder,
         "Folder",
-        Rect::new(10.0, 304.0, 124.0, 330.0),
+        Rect::new(224.0, IR_Y0, 292.0, IR_Y1),
     ),
     Control::widget(
         ControlKind::Rescan,
         "Rescan",
-        Rect::new(130.0, 304.0, 244.0, 330.0),
+        Rect::new(300.0, IR_Y0, 368.0, IR_Y1),
     ),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(380.0, 428.0, 408.0, 466.0),
+    )
+    .bound(Binding::CabOn),
     Control::widget(
         ControlKind::IrStatus,
         "",
-        Rect::new(10.0, 338.0, CAB_W - 10.0, 354.0),
+        Rect::new(10.0, 472.0, CAB_W - 10.0, 486.0),
     ),
 ];
 
-/// The face of a module. For the amp, the chosen archetype's.
-pub fn face(kind: ModuleKind, archetype: Archetype) -> Face {
+/// The In block: the guitar's jack and the noise gate.
+const END_W: f32 = 300.0;
+const END_H: f32 = 260.0;
+
+static INPUT_DRAWING: [Shape; 7] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 10.0, END_W - 10.0, END_H - 10.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(END_W / 2.0, 36.0),
+        text: "INPUT",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+    // The jack.
+    Shape::Circle {
+        center: pt(48.0, 130.0),
+        radius: 14.0,
+        ink: Ink::Primary,
+    },
+    Shape::Circle {
+        center: pt(48.0, 130.0),
+        radius: 5.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(48.0, 162.0),
+        text: "GUITAR",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Line(pt(90.0, 62.0), pt(90.0, 230.0), Ink::Secondary),
+    Shape::Text {
+        at: pt(184.0, 70.0),
+        text: "NOISE GATE",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+];
+
+static INPUT: [Control; 4] = [
+    Control::widget(
+        ControlKind::Led,
+        "Gate",
+        Rect::new(240.0, 65.0, 250.0, 75.0),
+    )
+    .bound(Binding::GateOn),
+    Control::knob("Threshold", 140.0, 130.0, 22.0, Binding::GateThreshold),
+    Control::knob("Release", 228.0, 130.0, 22.0, Binding::GateRelease),
+    Control::widget(
+        ControlKind::Toggle,
+        "Gate",
+        Rect::new(170.0, 190.0, 198.0, 226.0),
+    )
+    .bound(Binding::GateOn),
+];
+
+/// The Out block: the two filters and the output jack.
+static OUTPUT_DRAWING: [Shape; 9] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 10.0, END_W - 10.0, END_H - 10.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(END_W / 2.0, 36.0),
+        text: "OUTPUT",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(84.0, 70.0),
+        text: "HIGH-PASS",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Text {
+        at: pt(174.0, 70.0),
+        text: "LOW-PASS",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Line(pt(138.0, 62.0), pt(138.0, 230.0), Ink::Secondary),
+    // The jack.
+    Shape::Circle {
+        center: pt(252.0, 130.0),
+        radius: 14.0,
+        ink: Ink::Primary,
+    },
+    Shape::Circle {
+        center: pt(252.0, 130.0),
+        radius: 5.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(252.0, 162.0),
+        text: "OUT",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Line(pt(222.0, 62.0), pt(222.0, 230.0), Ink::Secondary),
+];
+
+static OUTPUT: [Control; 6] = [
+    Control::widget(
+        ControlKind::Led,
+        "High-pass",
+        Rect::new(118.0, 65.0, 128.0, 75.0),
+    )
+    .bound(Binding::HighPassOn),
+    Control::widget(
+        ControlKind::Led,
+        "Low-pass",
+        Rect::new(202.0, 65.0, 212.0, 75.0),
+    )
+    .bound(Binding::LowPassOn),
+    Control::knob("Frequency", 90.0, 130.0, 22.0, Binding::HighPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(76.0, 190.0, 104.0, 226.0),
+    )
+    .bound(Binding::HighPassOn),
+    Control::knob("Frequency", 180.0, 130.0, 22.0, Binding::LowPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(166.0, 190.0, 194.0, 226.0),
+    )
+    .bound(Binding::LowPassOn),
+];
+
+/// The In block's face.
+pub fn input() -> Face {
+    Face {
+        width: END_W,
+        height: END_H,
+        drawing: &INPUT_DRAWING,
+        controls: &INPUT,
+        power: Some(Binding::GateOn),
+    }
+}
+
+/// The Out block's face.
+pub fn output() -> Face {
+    Face {
+        width: END_W,
+        height: END_H,
+        drawing: &OUTPUT_DRAWING,
+        controls: &OUTPUT,
+        power: None,
+    }
+}
+
+/// The face of a block. For the amp, the chosen archetype's.
+pub fn face(kind: BlockKind, archetype: Archetype) -> Face {
     match kind {
-        ModuleKind::Overdrive => Face {
+        BlockKind::Overdrive => Face {
             width: PEDAL_W,
             height: PEDAL_H,
             drawing: &PEDAL_DRAWING,
             controls: &PEDAL,
+            power: Some(Binding::PedalOn),
         },
-        ModuleKind::Amp => amp(archetype),
-        ModuleKind::Cab => Face {
+        BlockKind::Amp => amp(archetype),
+        BlockKind::Cab => Face {
             width: CAB_W,
             height: CAB_H,
             drawing: &CAB_DRAWING,
             controls: &CAB,
+            power: Some(Binding::CabOn),
+        },
+        BlockKind::Delay => Face {
+            width: PEDAL_W,
+            height: PEDAL_H,
+            drawing: &DELAY_DRAWING,
+            controls: &DELAY,
+            power: Some(Binding::DelayOn),
+        },
+        BlockKind::Reverb => Face {
+            width: PEDAL_W,
+            height: PEDAL_H,
+            drawing: &REVERB_DRAWING,
+            controls: &REVERB,
+            power: Some(Binding::ReverbOn),
         },
     }
 }
@@ -349,8 +620,11 @@ mod tests {
 
     fn all_faces() -> Vec<Face> {
         let mut faces: Vec<Face> = Archetype::ALL.into_iter().map(amp).collect();
-        faces.push(face(ModuleKind::Overdrive, Archetype::default()));
-        faces.push(face(ModuleKind::Cab, Archetype::default()));
+        for kind in BlockKind::ALL {
+            faces.push(face(kind, Archetype::default()));
+        }
+        faces.push(input());
+        faces.push(output());
         faces
     }
 

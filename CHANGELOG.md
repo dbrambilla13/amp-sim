@@ -8,19 +8,65 @@ Ogni versione pubblicata ha qui la sua sezione, `## X.Y.Z`, uguale alla versione
 `Cargo.toml`: il workflow **Release** la copia nelle note della release e non parte se manca.
 Si scrive per chi suona, in inglese e poi in italiano.
 
-## 0.2.1
+## 0.3.0-beta.2
 
 ### English
 
-- **Clean audio restart in the standalone app**: changing audio interface settings (sample rate,
-  buffer size, devices) now stops the audio streams and waits two seconds before reopening them,
-  preventing clicks and artefacts while CoreAudio and USB drivers settle.
+Pre-release, with everything in 0.3.0-beta.1: the website still offers 0.2.0.
+
+- **Clean audio restart in the standalone app**: changing the audio interface settings (devices,
+  sample rate, buffer size) or pressing **Restart audio** stops the streams and waits two seconds
+  before reopening them, so CoreAudio and USB drivers can settle without clicks or artefacts.
+  Several changes in a row restart only once, and the status bar says **Restarting audio…**.
 
 ### Italiano
 
+Pre-release, con tutto quello della 0.3.0-beta.1: il sito offre ancora la 0.2.0.
+
 - **Riavvio audio pulito nell'app standalone**: cambiando le impostazioni della scheda audio
-  (sample rate, dimensione del buffer, dispositivi), l'app ferma gli stream e attende due secondi
-  prima di riaprirli, evitando click e artefatti mentre CoreAudio e i driver si assestano.
+  (dispositivi, sample rate, dimensione del buffer) o premendo **Restart audio**, l'app ferma gli
+  stream e aspetta due secondi prima di riaprirli, così CoreAudio e i driver USB si assestano
+  senza click né artefatti. Più modifiche di fila fanno un solo riavvio, e la barra di stato dice
+  **Restarting audio…**.
+
+## 0.3.0-beta.1
+
+### English
+
+Pre-release, to try the new block grid: the website still offers 0.2.0.
+
+- **Block grid**: the rack becomes a grid of blocks between an **In** and an **Out**. Drag a
+  block to another cell, in any order; switch it off with its light (off is always a clean
+  bypass, the amp too); click it to open its panel.
+- **Parallel branches**: split the signal after any block into up to three branches that run
+  side by side and merge before the Out, each with its own **level** and **pan** (stereo out).
+  Add and remove columns and branches with **+** and **−**.
+- **More copies**: up to 4 overdrives, 2 amps and 2 cabinets, each with its own settings and IR.
+- **New blocks**: **Delay** (analog, tape, digital) and **Reverb** (spring, room, plate, hall).
+- **In** has a **noise gate** and **Out** a **high-pass** and **low-pass** filter, all off by
+  default.
+- **New look**: one design system for plugin and app, flat meters, a square 4x12 cabinet, and an
+  app icon (window, Mac app and Windows `.exe`).
+- Projects and settings saved with 0.2.0 open as before.
+
+### Italiano
+
+Pre-release, per provare la nuova griglia di blocchi: il sito offre ancora la 0.2.0.
+
+- **Griglia di blocchi**: il rack diventa una griglia di blocchi tra un **In** e un **Out**. Un
+  blocco si trascina in un'altra cella, in qualsiasi ordine; la spia lo spegne (spento è sempre
+  un bypass pulito, anche l'ampli); con un clic si apre il suo pannello.
+- **Rami paralleli**: dopo qualunque blocco il segnale si divide in fino a tre rami che girano
+  affiancati e si riuniscono prima dell'Out, ognuno con il suo **livello** e **pan** (uscita
+  stereo). Colonne e rami si aggiungono e tolgono con **+** e **−**.
+- **Più copie**: fino a 4 overdrive, 2 ampli e 2 casse, ognuno con le sue regolazioni e il suo IR.
+- **Blocchi nuovi**: **Delay** (analogico, nastro, digitale) e **Riverbero** (molla, stanza,
+  piastra, sala).
+- **In** ha un **noise gate** e **Out** un filtro **passa-alto** e **passa-basso**, tutti spenti
+  di default.
+- **Look nuovo**: un solo design system per plugin e app, meter piatti, una cassa 4x12 quadrata
+  e l'icona dell'app (finestra, app per Mac ed `.exe` per Windows).
+- I progetti e le impostazioni salvati con la 0.2.0 si aprono come prima.
 
 ## 0.2.0
 

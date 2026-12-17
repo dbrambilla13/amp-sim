@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use amp_core::{Amp, Controls};
-use amp_ir::{CabShared, CabStage, LevelShared, LevelStage};
+use amp_ir::{CABS, CabShared, LevelShared, LevelStage, Rig, RigControls};
+use amp_ui::Grid;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
     BufferSize, Device, FromSample, Sample, SampleFormat, SizedSample, StreamConfig,
@@ -78,19 +78,20 @@ pub fn outputs() -> Vec<DeviceInfo> {
         .collect()
 }
 
-/// What the window and the audio callbacks share.
-/// The amp's controls and switches, as the audio thread needs them.
+/// Every block's controls and the grid, as the audio thread needs them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Live {
-    pub controls: Controls,
-    pub cab: bool,
+    pub rig: RigControls,
+    /// The grid the rig runs.
+    pub grid: Grid,
 }
 
 pub struct Shared {
     /// What the window sets; the output callback reads it with `try_lock` (a busy lock keeps
     /// the previous values for one block).
     pub controls: Mutex<Live>,
-    pub cab: CabShared,
+    /// Each cabinet's IR, loaded off the audio thread.
+    pub cabs: [CabShared; CABS],
     pub levels: LevelShared,
     /// Peaks since the window last looked, as `f32` bits (non-negative, so `fetch_max` works).
     in_peak: AtomicU32,
@@ -105,7 +106,7 @@ impl Shared {
     pub fn new(live: Live) -> Self {
         Self {
             controls: Mutex::new(live),
-            cab: CabShared::default(),
+            cabs: Default::default(),
             levels: LevelShared::default(),
             in_peak: AtomicU32::new(0),
             out_peak: AtomicU32::new(0),
@@ -225,19 +226,19 @@ impl Engine {
 
         let buffer = audio.buffer.max(16);
         let prime = buffer as usize;
-        shared.cab.sample_rate.store(rate, Ordering::Relaxed);
+        for cab in &shared.cabs {
+            cab.sample_rate.store(rate, Ordering::Relaxed);
+        }
         let live = *shared.controls.lock().unwrap_or_else(|e| e.into_inner());
-        let controls = live.controls;
 
         // Fresh state for each attempt: a fixed buffer size first, then the device's own.
         let states = || {
             // The ring holds the guitar's channel for a few buffers; beyond that (two devices
             // drifting apart) the output skips ahead.
             let (producer, consumer) = rtrb::RingBuffer::new(8 * prime + 4 * BLOCK);
-            let mut amp = Amp::new(rate as f32);
-            amp.set_sample_rate(rate as f32);
-            amp.set_controls(controls);
-            amp.reset();
+            let mut rig = Rig::new(rate as f32);
+            rig.set_controls(&live.rig);
+            rig.reset();
             let input = InputState {
                 producer,
                 channels: in_channels as usize,
@@ -245,12 +246,12 @@ impl Engine {
                 shared: shared.clone(),
             };
             let output = OutputState {
-                amp,
-                cab: CabStage::new(rate as f32, BLOCK),
-                cab_on: live.cab,
+                rig,
+                grid: live.grid,
                 levels: LevelStage::new(rate as f32),
                 consumer,
                 mono: vec![0.0; BLOCK],
+                right: vec![0.0; BLOCK],
                 prime,
                 priming: true,
                 channels: out_channels as usize,
@@ -315,12 +316,15 @@ struct InputState {
 }
 
 struct OutputState {
-    amp: Amp,
-    cab: CabStage,
-    cab_on: bool,
+    /// Every block, run the way the grid draws them.
+    rig: Rig,
+    grid: Grid,
     levels: LevelStage,
     consumer: rtrb::Consumer<f32>,
+    /// The guitar, then the left side.
     mono: Vec<f32>,
+    /// The right side, after the reverb.
+    right: Vec<f32>,
     /// Samples the ring must hold before the output starts (again) after running dry.
     prime: usize,
     priming: bool,
@@ -354,10 +358,12 @@ impl OutputState {
         T: SizedSample + FromSample<f32>,
     {
         if let Ok(live) = self.shared.controls.try_lock() {
-            self.amp.set_controls(live.controls);
-            self.cab_on = live.cab;
+            self.rig.set_controls(&live.rig);
+            self.grid = live.grid;
         }
-        self.cab.take_new(&self.shared.cab);
+        for (cab, shared) in self.rig.cabs.iter_mut().zip(&self.shared.cabs) {
+            cab.take_new(shared);
+        }
 
         let frames = data.len() / self.channels;
         if self.priming {
@@ -397,15 +403,21 @@ impl OutputState {
                 self.shared.dropouts.fetch_add(1, Ordering::Relaxed);
             }
             self.levels.before(mono, &self.shared.levels);
-            self.amp.process(mono);
-            self.cab.process(mono, self.cab_on);
+            let right = &mut self.right[..n];
+            self.rig.process(&self.grid, mono, Some(right));
             self.levels.after(mono, &self.shared.levels);
             let out = &mut data[done * self.channels..(done + n) * self.channels];
-            for (frame, &v) in out.chunks_exact_mut(self.channels).zip(mono.iter()) {
-                peak = peak.max(v.abs());
+            for ((frame, &l), &r) in out
+                .chunks_exact_mut(self.channels)
+                .zip(mono.iter())
+                .zip(right.iter())
+            {
+                peak = peak.max(l.abs()).max(r.abs());
                 for (k, s) in frame.iter_mut().enumerate() {
-                    *s = if k == self.first || k == self.first + 1 {
-                        T::from_sample(v)
+                    *s = if k == self.first {
+                        T::from_sample(l)
+                    } else if k == self.first + 1 {
+                        T::from_sample(r)
                     } else {
                         T::EQUILIBRIUM
                     };
@@ -484,8 +496,11 @@ mod tests {
     #[test]
     fn routes_one_input_channel_to_one_output_pair() {
         let shared = Arc::new(Shared::new(Live {
-            controls: Controls::default(),
-            cab: false,
+            rig: RigControls {
+                cabs_on: [false; CABS],
+                ..RigControls::default()
+            },
+            grid: Grid::default(),
         }));
         let (producer, consumer) = rtrb::RingBuffer::new(8192);
         let mut input = InputState {
@@ -494,16 +509,13 @@ mod tests {
             channel: 2,
             shared: shared.clone(),
         };
-        let mut amp = Amp::new(48_000.0);
-        amp.set_controls(Controls::default());
-        amp.reset();
         let mut output = OutputState {
-            amp,
-            cab: CabStage::new(48_000.0, BLOCK),
-            cab_on: false,
+            rig: Rig::new(48_000.0),
+            grid: Grid::default(),
             levels: LevelStage::new(48_000.0),
             consumer,
             mono: vec![0.0; BLOCK],
+            right: vec![0.0; BLOCK],
             prime: 64,
             priming: true,
             channels: 4,

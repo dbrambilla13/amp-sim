@@ -3,23 +3,29 @@
 
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
-use amp_core::{Amp, Archetype, Controls};
-use amp_ui::{ModuleKind, Rack};
+use amp_core::{
+    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls, OverdriveControls,
+    PathControls, ReverbControls, ReverbKind, delay, filters, gate, mix,
+};
+use amp_ui::{BlockId, BlockKind, Grid};
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
 
 mod editor;
 
 use amp_ir as cab;
-use amp_ir::{CabShared, CabStage, LevelShared, LevelStage};
+use amp_ir::{CABS, CabShared, CabStage, LevelShared, LevelStage, RIG_BLOCK, Rig, RigControls};
 
 pub struct AmpPlugin {
     params: Arc<AmpParams>,
-    amp: Amp,
-    cab: CabStage,
-    shared: Arc<CabShared>,
+    /// Every block, run the way the grid draws them.
+    rig: Rig,
+    /// The grid the rig runs, the last one the audio thread could take.
+    grid: Grid,
+    /// Each cabinet's IR, loaded off the audio thread.
+    shared: [Arc<CabShared>; CABS],
     levels: LevelStage,
     level_shared: Arc<LevelShared>,
     /// The layout has two inputs, so Input channel chooses between them.
@@ -48,6 +54,40 @@ enum Style {
     Modern,
 }
 
+/// The delay block's kind. Ids are stored in hosts' projects: never rename them.
+#[derive(Enum, Debug, Clone, Copy, PartialEq)]
+enum DelayType {
+    #[id = "analog"]
+    #[name = "Analog"]
+    Analog,
+    #[id = "tape"]
+    #[name = "Tape"]
+    Tape,
+    #[id = "digital"]
+    #[name = "Digital"]
+    Digital,
+}
+
+impl From<DelayType> for DelayKind {
+    fn from(t: DelayType) -> Self {
+        match t {
+            DelayType::Analog => DelayKind::Analog,
+            DelayType::Tape => DelayKind::Tape,
+            DelayType::Digital => DelayKind::Digital,
+        }
+    }
+}
+
+impl From<DelayKind> for DelayType {
+    fn from(k: DelayKind) -> Self {
+        match k {
+            DelayKind::Analog => DelayType::Analog,
+            DelayKind::Tape => DelayType::Tape,
+            DelayKind::Digital => DelayType::Digital,
+        }
+    }
+}
+
 /// Which of a stereo input's two channels carries the guitar. The amp is mono: the other one is
 /// ignored. On a mono track there is only one, and this does nothing.
 #[derive(Enum, Debug, Clone, Copy, PartialEq)]
@@ -58,6 +98,34 @@ enum InputChannel {
     #[id = "in2"]
     #[name = "Input 2"]
     Two,
+}
+
+/// The reverb's kinds, as the host shows them. Ids are saved in hosts' projects.
+#[derive(Enum, Debug, Clone, Copy, PartialEq)]
+pub(crate) enum ReverbType {
+    #[id = "spring"]
+    #[name = "Spring"]
+    Spring,
+    #[id = "room"]
+    #[name = "Room"]
+    Room,
+    #[id = "plate"]
+    #[name = "Plate"]
+    Plate,
+    #[id = "hall"]
+    #[name = "Hall"]
+    Hall,
+}
+
+impl From<ReverbType> for ReverbKind {
+    fn from(t: ReverbType) -> Self {
+        match t {
+            ReverbType::Spring => ReverbKind::Spring,
+            ReverbType::Room => ReverbKind::Room,
+            ReverbType::Plate => ReverbKind::Plate,
+            ReverbType::Hall => ReverbKind::Hall,
+        }
+    }
 }
 
 impl From<Style> for Archetype {
@@ -94,16 +162,18 @@ struct AmpKnobs {
 }
 
 impl AmpKnobs {
-    fn new() -> Self {
+    /// `prefix` names the amp's copy ("" for the first, "Amp 2 " for the second).
+    fn new(prefix: &str) -> Self {
+        let name = |n: &str| format!("{prefix}{n}");
         Self {
-            gain: knob("Gain"),
-            bass: knob("Bass"),
-            mid: knob("Mid"),
-            treble: knob("Treble"),
-            presence: knob("Presence"),
-            master: knob("Master"),
+            gain: knob(&name("Gain")),
+            bass: knob(&name("Bass")),
+            mid: knob(&name("Mid")),
+            treble: knob(&name("Treble")),
+            presence: knob(&name("Presence")),
+            master: knob(&name("Master")),
             output_db: FloatParam::new(
-                "Output",
+                name("Output"),
                 DEFAULT_OUTPUT_DB,
                 FloatRange::Linear {
                     min: amp_core::OUTPUT_DB_RANGE.0,
@@ -121,14 +191,11 @@ impl AmpKnobs {
 /// ([`amp_core::Chain::level_db`]) already brings it to [`amp_core::OUTPUT_TARGET_LUFS`] at noon.
 const DEFAULT_OUTPUT_DB: f32 = 0.0;
 
-/// Parameter ids are stored in hosts' projects: never rename them. American Clean keeps the
-/// ids every style shared before each had its own set.
+/// One amp block: its style, each style's own knobs, and its switches. The first copy keeps
+/// the ids from before there were copies; American Clean keeps the ids every style shared
+/// before each had its own set. Parameter ids are stored in hosts' projects: never rename them.
 #[derive(Params)]
-struct AmpParams {
-    /// Window size, saved with the project. A new key for the rack window: sizes saved for the
-    /// old one-column window would cut it.
-    #[persist = "editor-state-rack"]
-    editor_state: Arc<EguiState>,
+struct AmpBlock {
     #[id = "style"]
     style: EnumParam<Style>,
     #[nested(group = "American Clean")]
@@ -143,34 +210,256 @@ struct AmpParams {
     boutique: AmpKnobs,
     #[nested(id_prefix = "modern", group = "Modern High Gain")]
     modern: AmpKnobs,
+    #[id = "jumped"]
+    jumped: BoolParam,
+    /// The amp block on, or bypassed (the guitar passes clean).
+    #[id = "amp_on"]
+    amp_on: BoolParam,
+}
+
+impl AmpBlock {
+    fn new(prefix: &str) -> Self {
+        let name = |n: &str| format!("{prefix}{n}");
+        Self {
+            style: EnumParam::new(name("Style"), Style::Clean),
+            clean: AmpKnobs::new(prefix),
+            crunch: AmpKnobs::new(prefix),
+            chime: AmpKnobs::new(prefix),
+            lead: AmpKnobs::new(prefix),
+            boutique: AmpKnobs::new(prefix),
+            modern: AmpKnobs::new(prefix),
+            jumped: BoolParam::new(name("Jumped inputs"), false),
+            amp_on: BoolParam::new(name("Amp"), true),
+        }
+    }
+
+    /// The controls of `style`'s own amp.
+    fn knobs(&self, style: Style) -> &AmpKnobs {
+        match style {
+            Style::Chime => &self.chime,
+            Style::Clean => &self.clean,
+            Style::Crunch => &self.crunch,
+            Style::Lead => &self.lead,
+            Style::Boutique => &self.boutique,
+            Style::Modern => &self.modern,
+        }
+    }
+
+    /// The chosen style's knobs.
+    fn chosen(&self) -> &AmpKnobs {
+        self.knobs(self.style.value())
+    }
+}
+
+/// One overdrive pedal. The first copy keeps the ids from before there were copies.
+#[derive(Params)]
+struct PedalParams {
+    #[id = "od_on"]
+    on: BoolParam,
+    #[id = "od_drive"]
+    drive: FloatParam,
+    #[id = "od_tone"]
+    tone: FloatParam,
+    #[id = "od_level"]
+    level: FloatParam,
+}
+
+impl PedalParams {
+    /// `name` is the copy's: "Overdrive", "Overdrive 2"…
+    fn new(name: &str) -> Self {
+        Self {
+            on: BoolParam::new(name, false),
+            drive: knob(&format!("{name} drive")),
+            tone: knob(&format!("{name} tone")),
+            level: knob(&format!("{name} level")),
+        }
+    }
+}
+
+/// Parameter ids are stored in hosts' projects: never rename them. The first copy of each
+/// block keeps its ids from before there were copies; later copies are prefixed.
+#[derive(Params)]
+struct AmpParams {
+    /// Window size, saved with the project. A new key for the rack window: sizes saved for the
+    /// old one-column window would cut it.
+    #[persist = "editor-state-rack"]
+    editor_state: Arc<EguiState>,
+    #[nested]
+    amp: AmpBlock,
+    #[nested(id_prefix = "amp2", group = "Amp 2")]
+    amp2: AmpBlock,
     #[id = "inch"]
     input_channel: EnumParam<InputChannel>,
     #[id = "input"]
     input_db: FloatParam,
     #[id = "spkload"]
     speaker_load: BoolParam,
-    #[id = "jumped"]
-    jumped: BoolParam,
-    #[id = "od_on"]
-    od_on: BoolParam,
-    #[id = "od_drive"]
-    od_drive: FloatParam,
-    #[id = "od_tone"]
-    od_tone: FloatParam,
-    #[id = "od_level"]
-    od_level: FloatParam,
+    #[nested]
+    pedal: PedalParams,
+    #[nested(id_prefix = "od2", group = "Overdrive 2")]
+    pedal2: PedalParams,
+    #[nested(id_prefix = "od3", group = "Overdrive 3")]
+    pedal3: PedalParams,
+    #[nested(id_prefix = "od4", group = "Overdrive 4")]
+    pedal4: PedalParams,
     #[id = "cab"]
     cab: BoolParam,
+    #[id = "cab2"]
+    cab2: BoolParam,
+    /// The In block's noise gate.
+    #[id = "gate_on"]
+    gate_on: BoolParam,
+    #[id = "gate_thr"]
+    gate_threshold: FloatParam,
+    #[id = "gate_rel"]
+    gate_release: FloatParam,
+    /// The Out block's filters.
+    #[id = "hpf_on"]
+    high_pass_on: BoolParam,
+    #[id = "hpf_hz"]
+    high_pass_hz: FloatParam,
+    #[id = "lpf_on"]
+    low_pass_on: BoolParam,
+    #[id = "lpf_hz"]
+    low_pass_hz: FloatParam,
+    /// The delay, after the cabinet.
+    #[id = "dly_on"]
+    dly_on: BoolParam,
+    #[id = "dly_type"]
+    dly_type: EnumParam<DelayType>,
+    #[id = "dly_time"]
+    dly_time: FloatParam,
+    #[id = "dly_fb"]
+    dly_feedback: FloatParam,
+    #[id = "dly_tone"]
+    dly_tone: FloatParam,
+    #[id = "dly_mix"]
+    dly_mix: FloatParam,
+    /// The reverb block, after the cabinet. Off by default.
+    #[id = "rev_on"]
+    reverb_on: BoolParam,
+    #[id = "rev_type"]
+    reverb_type: EnumParam<ReverbType>,
+    #[id = "rev_decay"]
+    reverb_decay: FloatParam,
+    #[id = "rev_tone"]
+    reverb_tone: FloatParam,
+    #[id = "rev_mix"]
+    reverb_mix: FloatParam,
+    /// Each path's level and pan where it merges: the main row's at Out, a branch's where it
+    /// rejoins (its pan counts only when it runs on to Out).
+    #[id = "row0_lvl"]
+    row0_level: FloatParam,
+    #[id = "row0_pan"]
+    row0_pan: FloatParam,
+    #[id = "row1_lvl"]
+    row1_level: FloatParam,
+    #[id = "row1_pan"]
+    row1_pan: FloatParam,
+    #[id = "row2_lvl"]
+    row2_level: FloatParam,
+    #[id = "row2_pan"]
+    row2_pan: FloatParam,
+    #[id = "row3_lvl"]
+    row3_level: FloatParam,
+    #[id = "row3_pan"]
+    row3_pan: FloatParam,
     /// The cabinet IR's file name in [`cab::ir_dir`], saved with the project.
     #[persist = "cab-ir"]
     cab_ir: Arc<RwLock<String>>,
-    /// The rack's slots ([`Rack::to_bits`]), saved with the project. Atomic: the audio thread
-    /// reads which modules are in it.
+    /// The second cabinet's.
+    #[persist = "cab2-ir"]
+    cab2_ir: Arc<RwLock<String>>,
+    /// The five-slot rack of projects saved before the grid: read only to open them.
     #[persist = "rack"]
     rack: Arc<AtomicU64>,
+    /// The block grid ([`Grid::encode`]), saved with the project; empty in projects saved with
+    /// the rack.
+    #[persist = "grid"]
+    grid: Arc<RwLock<String>>,
+    /// Which blocks are in the grid ([`Blocks`]), for the audio thread: set with the grid and
+    /// in `initialize`, after a project loads.
+    blocks: Arc<AtomicU64>,
+    /// The grid itself for the audio thread, which takes it with `try_lock`.
+    route: Arc<Mutex<Grid>>,
+}
+
+/// Bits of [`AmpParams::blocks`]: a block out of the grid is off. Not saved, so free to
+/// change.
+struct Blocks;
+
+impl Blocks {
+    const INPUT: u64 = 1;
+    const OUTPUT: u64 = 1 << 1;
+
+    /// The bit of one copy of a block: eight per kind, after In and Out.
+    fn bit(id: BlockId) -> u64 {
+        let kind = BlockKind::ALL
+            .iter()
+            .position(|&k| k == id.kind)
+            .unwrap_or(0);
+        1 << (2 + 8 * kind + usize::from(id.copy))
+    }
+
+    fn of(grid: &Grid) -> u64 {
+        let mut bits = (u64::from(grid.has_input()) * Self::INPUT)
+            | (u64::from(grid.has_output()) * Self::OUTPUT);
+        for kind in BlockKind::ALL {
+            for copy in 0..kind.copies() {
+                let id = BlockId::new(kind, copy);
+                if grid.contains(id) {
+                    bits |= Self::bit(id);
+                }
+            }
+        }
+        bits
+    }
 }
 
 const DEFAULT_INPUT_DB: f32 = 12.0;
+
+/// A path's level where it merges, in dB.
+fn path_level(name: &str) -> FloatParam {
+    FloatParam::new(
+        name,
+        0.0,
+        FloatRange::Linear {
+            min: mix::LEVEL_DB_RANGE.0,
+            max: mix::LEVEL_DB_RANGE.1,
+        },
+    )
+    .with_step_size(0.1)
+    .with_unit(" dB")
+    .with_smoother(SmoothingStyle::None)
+}
+
+/// A path's pan, -1 left to 1 right.
+fn path_pan(name: &str) -> FloatParam {
+    FloatParam::new(
+        name,
+        0.0,
+        FloatRange::Linear {
+            min: -1.0,
+            max: 1.0,
+        },
+    )
+    .with_step_size(0.01)
+    .with_smoother(SmoothingStyle::None)
+}
+
+/// A 0–10 knob starting at `default` (`0.0..=1.0`, as in `amp-core`).
+fn knob_at(name: &str, default: f32) -> FloatParam {
+    FloatParam::new(
+        name,
+        default * 10.0,
+        FloatRange::Linear {
+            min: 0.0,
+            max: 10.0,
+        },
+    )
+    .with_step_size(0.1)
+    .with_value_to_string(formatters::v2s_f32_rounded(1))
+}
 
 /// A 0–10 knob, as on the amp. `amp-core` smooths the changes, so no host smoother here.
 fn knob(name: &str) -> FloatParam {
@@ -186,17 +475,27 @@ fn knob(name: &str) -> FloatParam {
     .with_value_to_string(formatters::v2s_f32_rounded(1))
 }
 
+/// A filter's corner frequency, on a logarithmic scale.
+fn frequency(name: &str, default: f32, range: (f32, f32)) -> FloatParam {
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Skewed {
+            min: range.0,
+            max: range.1,
+            factor: FloatRange::skew_factor(-2.0),
+        },
+    )
+    .with_unit(" Hz")
+    .with_value_to_string(formatters::v2s_f32_rounded(0))
+}
+
 impl Default for AmpParams {
     fn default() -> Self {
         Self {
             editor_state: editor::default_state(),
-            style: EnumParam::new("Style", Style::Clean),
-            clean: AmpKnobs::new(),
-            crunch: AmpKnobs::new(),
-            chime: AmpKnobs::new(),
-            lead: AmpKnobs::new(),
-            boutique: AmpKnobs::new(),
-            modern: AmpKnobs::new(),
+            amp: AmpBlock::new(""),
+            amp2: AmpBlock::new("Amp 2 "),
             input_channel: EnumParam::new("Input channel", InputChannel::One),
             // An interface's instrument input reaches 0 dBFS at about 3-5 V: with the strongest
             // strums peaking near -12 dBFS, +12 dB puts about 1 V into the amp, like a guitar.
@@ -212,51 +511,173 @@ impl Default for AmpParams {
             .with_unit(" dB")
             .with_value_to_string(formatters::v2s_f32_rounded(1)),
             speaker_load: BoolParam::new("Speaker load", true),
-            jumped: BoolParam::new("Jumped inputs", false),
-            od_on: BoolParam::new("Overdrive", false),
-            od_drive: knob("Overdrive drive"),
-            od_tone: knob("Overdrive tone"),
-            od_level: knob("Overdrive level"),
+            pedal: PedalParams::new("Overdrive"),
+            pedal2: PedalParams::new("Overdrive 2"),
+            pedal3: PedalParams::new("Overdrive 3"),
+            pedal4: PedalParams::new("Overdrive 4"),
             cab: BoolParam::new("Cab", true),
+            cab2: BoolParam::new("Cab 2", true),
+            gate_on: BoolParam::new("Gate", false),
+            gate_threshold: FloatParam::new(
+                "Gate threshold",
+                gate::DEFAULT_THRESHOLD_DB,
+                FloatRange::Linear {
+                    min: gate::THRESHOLD_DB_RANGE.0,
+                    max: gate::THRESHOLD_DB_RANGE.1,
+                },
+            )
+            .with_step_size(0.5)
+            .with_unit(" dB")
+            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            gate_release: FloatParam::new(
+                "Gate release",
+                gate::DEFAULT_RELEASE_MS,
+                FloatRange::Skewed {
+                    min: gate::RELEASE_MS_RANGE.0,
+                    max: gate::RELEASE_MS_RANGE.1,
+                    factor: FloatRange::skew_factor(-1.0),
+                },
+            )
+            .with_unit(" ms")
+            .with_value_to_string(formatters::v2s_f32_rounded(0)),
+            high_pass_on: BoolParam::new("High-pass", false),
+            high_pass_hz: frequency(
+                "High-pass frequency",
+                filters::DEFAULT_HIGH_PASS_HZ,
+                filters::HIGH_PASS_HZ_RANGE,
+            ),
+            low_pass_on: BoolParam::new("Low-pass", false),
+            low_pass_hz: frequency(
+                "Low-pass frequency",
+                filters::DEFAULT_LOW_PASS_HZ,
+                filters::LOW_PASS_HZ_RANGE,
+            ),
+            dly_on: BoolParam::new("Delay", false),
+            dly_type: EnumParam::new("Delay type", DelayKind::default().into()),
+            dly_time: FloatParam::new(
+                "Delay time",
+                delay::DEFAULT_TIME_MS,
+                FloatRange::Skewed {
+                    min: delay::TIME_MS_RANGE.0,
+                    max: delay::TIME_MS_RANGE.1,
+                    factor: FloatRange::skew_factor(-2.0),
+                },
+            )
+            .with_step_size(1.0)
+            .with_unit(" ms")
+            .with_value_to_string(formatters::v2s_f32_rounded(0)),
+            dly_feedback: knob_at("Delay feedback", DelayControls::default().feedback),
+            dly_tone: knob_at("Delay tone", DelayControls::default().tone),
+            dly_mix: knob_at("Delay mix", DelayControls::default().mix),
+            reverb_on: BoolParam::new("Reverb", false),
+            reverb_type: EnumParam::new("Reverb type", ReverbType::Spring),
+            reverb_decay: knob("Reverb decay"),
+            reverb_tone: knob("Reverb tone"),
+            reverb_mix: FloatParam::new(
+                "Reverb mix",
+                ReverbControls::default().mix * 10.0,
+                FloatRange::Linear {
+                    min: 0.0,
+                    max: 10.0,
+                },
+            )
+            .with_step_size(0.1)
+            .with_value_to_string(formatters::v2s_f32_rounded(1)),
             cab_ir: Arc::new(RwLock::new(String::new())),
-            rack: Arc::new(AtomicU64::new(Rack::default().to_bits())),
+            cab2_ir: Arc::new(RwLock::new(String::new())),
+            rack: Arc::new(AtomicU64::new(amp_ui::grid::DEFAULT_RACK_BITS)),
+            grid: Arc::new(RwLock::new(String::new())),
+            blocks: Arc::new(AtomicU64::new(Blocks::of(&Grid::default()))),
+            route: Arc::new(Mutex::new(Grid::default())),
+            row0_level: path_level("Main level"),
+            row0_pan: path_pan("Main pan"),
+            row1_level: path_level("Branch 1 level"),
+            row1_pan: path_pan("Branch 1 pan"),
+            row2_level: path_level("Branch 2 level"),
+            row2_pan: path_pan("Branch 2 pan"),
+            row3_level: path_level("Branch 3 level"),
+            row3_pan: path_pan("Branch 3 pan"),
         }
     }
 }
 
 impl AmpParams {
-    fn cab_ir(&self) -> String {
-        self.cab_ir
+    /// Copy `copy` of the amp.
+    fn amp(&self, copy: usize) -> &AmpBlock {
+        match copy {
+            0 => &self.amp,
+            _ => &self.amp2,
+        }
+    }
+
+    fn pedal(&self, copy: usize) -> &PedalParams {
+        match copy {
+            0 => &self.pedal,
+            1 => &self.pedal2,
+            2 => &self.pedal3,
+            _ => &self.pedal4,
+        }
+    }
+
+    fn cab_on(&self, copy: usize) -> &BoolParam {
+        match copy {
+            0 => &self.cab,
+            _ => &self.cab2,
+        }
+    }
+
+    fn cab_ir_slot(&self, copy: usize) -> &RwLock<String> {
+        match copy {
+            0 => &self.cab_ir,
+            _ => &self.cab2_ir,
+        }
+    }
+
+    /// Cabinet `copy`'s IR file name.
+    fn cab_ir(&self, copy: usize) -> String {
+        self.cab_ir_slot(copy)
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
 
-    /// The controls of `style`'s own amp.
-    fn knobs(&self, style: Style) -> &AmpKnobs {
-        match style {
-            Style::Chime => &self.chime,
-            Style::Clean => &self.clean,
-            Style::Crunch => &self.crunch,
-            Style::Lead => &self.lead,
-            Style::Boutique => &self.boutique,
-            Style::Modern => &self.modern,
-        }
+    fn set_cab_ir(&self, copy: usize, name: &str) {
+        *self
+            .cab_ir_slot(copy)
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = name.to_owned();
     }
 
-    fn rack(&self) -> Rack {
-        Rack::from_bits(self.rack.load(Ordering::Relaxed))
+    /// The grid, or for a project saved with the rack, the rack as a grid. Not for the audio
+    /// thread: it reads [`AmpParams::blocks`].
+    fn grid(&self) -> Grid {
+        let text = self.grid.read().unwrap_or_else(|e| e.into_inner());
+        Grid::decode(&text)
+            .unwrap_or_else(|| Grid::from_rack_bits(self.rack.load(Ordering::Relaxed)))
     }
 
-    /// A module out of the rack is off.
-    fn controls(&self) -> Controls {
-        let style = self.style.value();
-        let archetype = Archetype::from(style);
-        let k = self.knobs(style);
+    fn set_grid(&self, grid: Grid) {
+        *self.grid.write().unwrap_or_else(|e| e.into_inner()) = grid.encode();
+        self.blocks.store(Blocks::of(&grid), Ordering::Relaxed);
+        *self.route.lock().unwrap_or_else(|e| e.into_inner()) = grid;
+    }
+
+    fn has(&self, bit: u64) -> bool {
+        self.blocks.load(Ordering::Relaxed) & bit != 0
+    }
+
+    fn has_block(&self, kind: BlockKind, copy: usize) -> bool {
+        self.has(Blocks::bit(BlockId::new(kind, copy as u8)))
+    }
+
+    /// Amp `copy`'s controls. A block out of the grid is off.
+    fn amp_controls(&self, copy: usize) -> Controls {
+        let amp = self.amp(copy);
+        let style = amp.style.value();
+        let k = amp.knobs(style);
         let knob = |param: &FloatParam| param.value() / 10.0;
-        let rack = self.rack();
         Controls {
-            archetype,
+            archetype: style.into(),
             gain: knob(&k.gain),
             bass: knob(&k.bass),
             mid: knob(&k.mid),
@@ -266,13 +687,86 @@ impl AmpParams {
             input_db: self.input_db.value(),
             output_db: k.output_db.value(),
             speaker_load: self.speaker_load.value(),
-            jumped: self.jumped.value(),
-            overdrive: amp_core::OverdriveControls {
-                on: self.od_on.value() && rack.contains(ModuleKind::Overdrive),
-                drive: self.od_drive.value() / 10.0,
-                tone: self.od_tone.value() / 10.0,
-                level: self.od_level.value() / 10.0,
-            },
+            jumped: amp.jumped.value(),
+            overdrive: OverdriveControls::default(),
+            amp_on: amp.amp_on.value() && self.has_block(BlockKind::Amp, copy),
+            gate: self.gate(),
+        }
+    }
+
+    fn pedal_controls(&self, copy: usize) -> OverdriveControls {
+        let p = self.pedal(copy);
+        OverdriveControls {
+            on: p.on.value() && self.has_block(BlockKind::Overdrive, copy),
+            drive: p.drive.value() / 10.0,
+            tone: p.tone.value() / 10.0,
+            level: p.level.value() / 10.0,
+        }
+    }
+
+    fn gate(&self) -> GateControls {
+        GateControls {
+            on: self.gate_on.value() && self.has(Blocks::INPUT),
+            threshold_db: self.gate_threshold.value(),
+            release_ms: self.gate_release.value(),
+        }
+    }
+
+    fn reverb(&self) -> ReverbControls {
+        ReverbControls {
+            on: self.reverb_on.value() && self.has_block(BlockKind::Reverb, 0),
+            kind: self.reverb_type.value().into(),
+            decay: self.reverb_decay.value() / 10.0,
+            tone: self.reverb_tone.value() / 10.0,
+            mix: self.reverb_mix.value() / 10.0,
+        }
+    }
+
+    /// A delay out of the grid is off; repeats already sounding fade on their own.
+    fn delay(&self) -> DelayControls {
+        DelayControls {
+            on: self.dly_on.value() && self.has_block(BlockKind::Delay, 0),
+            kind: self.dly_type.value().into(),
+            time_ms: self.dly_time.value(),
+            feedback: self.dly_feedback.value() / 10.0,
+            tone: self.dly_tone.value() / 10.0,
+            mix: self.dly_mix.value() / 10.0,
+        }
+    }
+
+    fn filters(&self) -> FilterControls {
+        let out = self.has(Blocks::OUTPUT);
+        FilterControls {
+            high_pass: self.high_pass_on.value() && out,
+            high_pass_hz: self.high_pass_hz.value(),
+            low_pass: self.low_pass_on.value() && out,
+            low_pass_hz: self.low_pass_hz.value(),
+        }
+    }
+
+    /// Everything the rig needs, read from the parameters. Real-time safe.
+    fn rig(&self) -> RigControls {
+        let path = |level: &FloatParam, pan: &FloatParam| PathControls {
+            level_db: level.value(),
+            pan: pan.value(),
+        };
+        RigControls {
+            gate: self.gate(),
+            input_db: self.input_db.value(),
+            pedals: std::array::from_fn(|i| self.pedal_controls(i)),
+            amps: std::array::from_fn(|i| self.amp_controls(i)),
+            cabs_on: std::array::from_fn(|i| {
+                self.cab_on(i).value() && self.has_block(BlockKind::Cab, i)
+            }),
+            delay: self.delay(),
+            reverb: self.reverb(),
+            filters: self.filters(),
+            paths: [
+                path(&self.row0_level, &self.row0_pan),
+                path(&self.row1_level, &self.row1_pan),
+                path(&self.row2_level, &self.row2_pan),
+                path(&self.row3_level, &self.row3_pan),
+            ],
         }
     }
 }
@@ -281,9 +775,9 @@ impl Default for AmpPlugin {
     fn default() -> Self {
         Self {
             params: Arc::new(AmpParams::default()),
-            amp: Amp::new(48_000.0),
-            cab: CabStage::new(48_000.0, 0),
-            shared: Arc::new(CabShared::default()),
+            rig: Rig::new(48_000.0),
+            grid: Grid::default(),
+            shared: std::array::from_fn(|_| Arc::new(CabShared::default())),
             levels: LevelStage::new(48_000.0),
             level_shared: Arc::new(LevelShared::default()),
             stereo_in: false,
@@ -343,21 +837,25 @@ impl Plugin for AmpPlugin {
         _context: &mut impl InitContext<Self>,
     ) -> bool {
         self.stereo_in = layout.main_input_channels.map(NonZeroU32::get) == Some(2);
-        self.amp.set_sample_rate(buffer_config.sample_rate);
-        self.amp.set_controls(self.params.controls());
-        self.amp.reset();
-        self.cab = CabStage::new(
-            buffer_config.sample_rate,
-            buffer_config.max_buffer_size as usize,
-        );
-        self.load_cab(buffer_config.sample_rate as u32);
+        // After a project loads: which blocks its grid holds.
+        self.params
+            .blocks
+            .store(Blocks::of(&self.params.grid()), Ordering::Relaxed);
+        self.grid = self.params.grid();
+        *self.params.route.lock().unwrap_or_else(|e| e.into_inner()) = self.grid;
+        self.rig.set_sample_rate(buffer_config.sample_rate);
+        for copy in 0..CABS {
+            self.rig.cabs[copy] = CabStage::new(buffer_config.sample_rate, RIG_BLOCK);
+            self.load_cab(copy, buffer_config.sample_rate as u32);
+        }
+        self.rig.set_controls(&self.params.rig());
+        self.rig.reset();
         self.levels = LevelStage::new(buffer_config.sample_rate);
         true
     }
 
     fn reset(&mut self) {
-        self.amp.reset();
-        self.cab.reset();
+        self.rig.reset();
     }
 
     fn process(
@@ -366,8 +864,13 @@ impl Plugin for AmpPlugin {
         _aux: &mut AuxiliaryBuffers,
         _context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
-        self.amp.set_controls(self.params.controls());
-        self.cab.take_new(&self.shared);
+        self.rig.set_controls(&self.params.rig());
+        for (cab, shared) in self.rig.cabs.iter_mut().zip(&self.shared) {
+            cab.take_new(shared);
+        }
+        if let Ok(grid) = self.params.route.try_lock() {
+            self.grid = *grid;
+        }
         let channels = buffer.as_slice();
         if let Some((first, rest)) = channels.split_first_mut() {
             if self.stereo_in && self.params.input_channel.value() == InputChannel::Two {
@@ -376,12 +879,15 @@ impl Plugin for AmpPlugin {
                 }
             }
             self.levels.before(first, &self.level_shared);
-            self.amp.process(first);
-            let cab_on = self.params.cab.value() && self.params.rack().contains(ModuleKind::Cab);
-            self.cab.process(first, cab_on);
-            self.levels.after(first, &self.level_shared);
-            for other in rest {
-                other.copy_from_slice(first);
+            if let Some((second, others)) = rest.split_first_mut() {
+                self.rig.process(&self.grid, first, Some(second));
+                self.levels.after(first, &self.level_shared);
+                for other in others {
+                    other.copy_from_slice(first);
+                }
+            } else {
+                self.rig.process(&self.grid, first, None);
+                self.levels.after(first, &self.level_shared);
             }
         }
         ProcessStatus::Normal
@@ -389,42 +895,38 @@ impl Plugin for AmpPlugin {
 }
 
 impl AmpPlugin {
-    /// Load the saved IR (or, the first time, the first one in the folder) for `sample_rate`.
-    /// Runs in `initialize`, off the audio thread.
-    fn load_cab(&mut self, sample_rate: u32) {
-        self.shared
-            .sample_rate
-            .store(sample_rate, Ordering::Relaxed);
+    /// Load cabinet `copy`'s saved IR (or, the first time, the first one in the folder) for
+    /// `sample_rate`. Runs in `initialize`, off the audio thread.
+    fn load_cab(&mut self, copy: usize, sample_rate: u32) {
+        let shared = &self.shared[copy];
+        shared.sample_rate.store(sample_rate, Ordering::Relaxed);
         let dir = cab::ir_dir();
-        let mut name = self.params.cab_ir();
+        let mut name = self.params.cab_ir(copy);
         if name.is_empty() {
             if let Some(first) = cab::list_irs(&dir).into_iter().next() {
                 name = first;
-                *self
-                    .params
-                    .cab_ir
-                    .write()
-                    .unwrap_or_else(|e| e.into_inner()) = name.clone();
+                self.params.set_cab_ir(copy, &name);
             }
         }
         // A load from the window that the audio thread has not taken yet is superseded.
         let pending = {
-            let mut slot = self.shared.slot.lock().unwrap_or_else(|e| e.into_inner());
+            let mut slot = shared.slot.lock().unwrap_or_else(|e| e.into_inner());
             slot.fresh = false;
             slot.cab.take()
         };
         drop(pending);
-        self.cab.set(None);
+        let stage = &mut self.rig.cabs[copy];
+        stage.set(None);
         if name.is_empty() {
-            self.shared.set_status(String::new());
+            shared.set_status(String::new());
             return;
         }
         match cab::load(&dir, &name, sample_rate) {
             Ok(cab) => {
-                self.shared.set_status(cab::describe(&cab, sample_rate));
-                self.cab.set(Some(Box::new(cab)));
+                shared.set_status(cab::describe(&cab, sample_rate));
+                stage.set(Some(Box::new(cab)));
             }
-            Err(err) => self.shared.set_status(format!("{name}: {err}")),
+            Err(err) => shared.set_status(format!("{name}: {err}")),
         }
     }
 }
@@ -465,10 +967,11 @@ mod vst3_export {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use amp_ir::{AMPS, PEDALS};
 
     #[test]
     fn defaults_are_noon() {
-        let c = AmpParams::default().controls();
+        let c = AmpParams::default().amp_controls(0);
         assert_eq!(c.archetype, Archetype::AmericanClean);
         assert_eq!(c.gain, 0.5);
         assert_eq!(c.input_db, DEFAULT_INPUT_DB);
@@ -481,12 +984,12 @@ mod tests {
         let p = AmpParams::default();
         // Every style starts at the same Output: the archetypes match in level at noon.
         for k in [
-            &p.clean,
-            &p.crunch,
-            &p.chime,
-            &p.lead,
-            &p.boutique,
-            &p.modern,
+            &p.amp.clean,
+            &p.amp.crunch,
+            &p.amp.chime,
+            &p.amp.lead,
+            &p.amp.boutique,
+            &p.amp.modern,
         ] {
             assert_eq!(k.output_db.value(), 0.0);
         }
@@ -504,5 +1007,37 @@ mod tests {
             assert!(ids.iter().any(|i| i == id), "{id} missing from {ids:?}");
         }
         assert!(!ids.iter().any(|i| i == "autoout"));
+    }
+
+    /// The first copy of each block keeps the ids saved before there were copies; the others
+    /// are new and unique.
+    #[test]
+    fn copies_keep_the_old_ids_and_add_new_ones() {
+        let p = AmpParams::default();
+        let ids: Vec<String> = p.param_map().into_iter().map(|(id, _, _)| id).collect();
+        for id in [
+            "style",
+            "jumped",
+            "amp_on",
+            "od_on",
+            "od_drive",
+            "od_tone",
+            "od_level",
+            "cab",
+            "amp2_style",
+            "amp2_gain",
+            "amp2_crunch_gain",
+            "amp2_amp_on",
+            "od2_od_on",
+            "od4_od_level",
+            "cab2",
+        ] {
+            assert!(ids.iter().any(|i| i == id), "{id} missing");
+        }
+        let mut unique = ids.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), ids.len(), "duplicate ids");
+        assert_eq!((PEDALS, AMPS, CABS), (4, 2, 2));
     }
 }

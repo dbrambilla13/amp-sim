@@ -11,13 +11,20 @@ mod archetype;
 mod cab;
 mod chain;
 mod controls;
+pub mod delay;
+pub mod filters;
 mod follower;
+pub mod gate;
+
 mod inverter;
 mod levels;
+pub mod mix;
 mod overdrive;
 mod oversample;
+mod pedal;
 mod pentode;
 mod power;
+pub mod reverb;
 mod smooth;
 mod tonestack;
 mod triode;
@@ -28,17 +35,23 @@ pub use archetype::Archetype;
 pub use cab::{Cabinet, IrError, MAX_IR_SECONDS, prepare_ir};
 pub use chain::{Chain, Jumped};
 pub use controls::Controls;
+pub use delay::{Delay, DelayControls, DelayKind};
+pub use filters::{FilterControls, OutFilters};
 pub use follower::{CathodeFollower, FollowerValues};
+pub use gate::{GateControls, NoiseGate};
 pub use inverter::{InverterValues, PhaseInverter};
 pub use levels::{
     CALIBRATION_SECONDS, CALIBRATION_TARGET_VOLTS, Calibration, INPUT_DB_RANGE, InputCalibrator,
     Loudness, OUTPUT_DB_RANGE, OUTPUT_TARGET_LUFS, OutputCalibrator, calibration_for_peak,
     output_change_for,
 };
+pub use mix::{Fader, PathControls};
 pub use overdrive::{Overdrive, OverdriveControls, OverdriveValues};
 pub use oversample::{Factor, Oversampler};
+pub use pedal::Pedal;
 pub use pentode::{Ayumi, Koren, Pentode};
 pub use power::{Bias, PowerAmp, PowerValues, Presence, Transformer};
+pub use reverb::{Reverb, ReverbControls, ReverbKind};
 pub use smooth::Smoothed;
 pub use tonestack::{Taper, ToneStack, ToneStackValues};
 pub use triode::{OperatingPoint, StageValues, TriodeStage, Tube};

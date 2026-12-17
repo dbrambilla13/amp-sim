@@ -3,7 +3,7 @@
 //! rate, buffer), as amp simulator apps have. Settings are saved and reopened at start.
 //!
 //! The sound is the plugin's: `amp_core::Amp` and the cabinet from `amp_ir`. The window shares the
-//! plugin's rack interface (`amp-ui` and `amp-ui-egui`), drawn with egui (`eframe`), and the
+//! plugin's chain interface (`amp-ui` and `amp-ui-egui`), drawn with egui (`eframe`), and the
 //! audio runs on CoreAudio (WASAPI on Windows) through cpal (see `audio.rs`).
 
 // No console window behind the app on Windows (release builds; debug ones keep it for logs).
@@ -18,16 +18,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use amp_core::{Archetype, Calibration};
-use amp_ir::CalibrationState;
-use amp_ui::{AmpControl, Binding, Host, Rack};
-use amp_ui_egui::theme::{ACCENT, BLACK, GREY, WHITE};
-use eframe::egui::{self, Color32, RichText};
+use amp_ir::{CABS, CalibrationState};
+use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
+use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
+use eframe::egui::{self, RichText};
 
 use audio::{DeviceInfo, Engine, Shared};
-use settings::{BUFFERS, DEFAULT_INPUT_DB, Settings};
+use settings::{BUFFERS, DEFAULT_INPUT_DB, ReverbType, Settings};
 
-const GREEN: Color32 = Color32::from_rgb(0x6c, 0xc0, 0x6c);
-const RED: Color32 = Color32::from_rgb(0xe0, 0x5a, 0x4a);
 const DEFAULT_DEVICE: &str = "System default";
 const BAR_H: f32 = 48.0;
 const STATUS_H: f32 = 30.0;
@@ -38,6 +36,9 @@ const MESSAGE_TIME: Duration = Duration::from_secs(6);
 /// Pause after stopping audio streams before reopening them, so CoreAudio/drivers settle.
 const RESTART_DELAY: Duration = Duration::from_secs(2);
 
+/// The window's icon, in pixels: the system scales it for the title bar and taskbar.
+const ICON_SIZE: u32 = 256;
+
 fn main() -> eframe::Result {
     let rack = amp_ui_egui::natural_size();
     let options = eframe::NativeOptions {
@@ -47,7 +48,12 @@ fn main() -> eframe::Result {
                 rack.x + 2.0 * MARGIN,
                 rack.y + 2.0 * BAR_H + STATUS_H + 2.0 * MARGIN,
             ])
-            .with_min_inner_size([800.0, 480.0]),
+            .with_min_inner_size([800.0, 480.0])
+            .with_icon(Arc::new(egui::IconData {
+                rgba: amp_ui::icon::rgba(ICON_SIZE),
+                width: ICON_SIZE,
+                height: ICON_SIZE,
+            })),
         ..Default::default()
     };
     eframe::run_native(
@@ -78,6 +84,18 @@ struct App {
     pending_restart: Option<Instant>,
     /// Meter readings in dBFS, falling slowly.
     meters: (f32, f32),
+    /// Which copy of each block bindings refer to.
+    selected: Selected,
+}
+
+/// Which copy of each block bindings refer to ([`Host::select`]). Between frames the chain
+/// leaves it on the first copies, or on the block open in the module view: the bottom bar's
+/// Output is that amp's.
+#[derive(Debug, Default, Clone, Copy)]
+struct Selected {
+    pedal: usize,
+    amp: usize,
+    cab: usize,
 }
 
 impl App {
@@ -99,10 +117,13 @@ impl App {
             show_audio: false,
             pending_restart: None,
             meters: (-90.0, -90.0),
+            selected: Selected::default(),
         };
-        if app.settings.amp.cab_ir.is_empty() {
-            if let Some(first) = app.irs.first() {
-                app.settings.amp.cab_ir = first.clone();
+        for copy in 0..CABS {
+            if app.settings.amp.cab(copy).1.is_empty() {
+                if let Some(first) = app.irs.first() {
+                    *app.settings.amp.cab_ir_mut(copy) = first.clone();
+                }
             }
         }
         app.rescan();
@@ -132,6 +153,7 @@ impl App {
     /// for the (possibly new) sample rate.
     fn start_engine(&mut self) {
         self.stop_engine();
+        self.pending_restart = None;
         match Engine::start(&self.settings.audio, self.shared.clone()) {
             Ok(engine) => {
                 self.engine = Some(engine);
@@ -139,9 +161,9 @@ impl App {
             }
             Err(err) => self.engine_error = Some(err),
         }
-        self.shared
-            .cab
-            .select(&self.ir_dir, &self.settings.amp.cab_ir);
+        for (copy, cab) in self.shared.cabs.iter().enumerate() {
+            cab.select(&self.ir_dir, self.settings.amp.cab(copy).1);
+        }
         self.applied = self.settings.clone();
         self.settings.save();
     }
@@ -155,15 +177,27 @@ impl App {
         self.settings.save();
     }
 
+    /// Whether a scheduled restart is due at `now`; clears it when it is.
+    fn restart_due(&mut self, now: Instant) -> bool {
+        match self.pending_restart {
+            Some(at) if now >= at => {
+                self.pending_restart = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Hand the window's changes to the audio thread and save them.
     fn apply(&mut self) {
         if self.settings == self.applied {
             return;
         }
-        if self.settings.amp.cab_ir != self.applied.amp.cab_ir {
-            self.shared
-                .cab
-                .select(&self.ir_dir, &self.settings.amp.cab_ir);
+        for (copy, cab) in self.shared.cabs.iter().enumerate() {
+            let ir = self.settings.amp.cab(copy).1;
+            if ir != self.applied.amp.cab(copy).1 {
+                cab.select(&self.ir_dir, ir);
+            }
         }
         if let Ok(mut c) = self.shared.controls.lock() {
             *c = self.settings.amp.live();
@@ -187,8 +221,9 @@ impl App {
         let (inp, out) = self.shared.take_peaks();
         let db = |p: f32| 20.0 * p.max(1e-5).log10();
         // Peak hold with a fall of about 20 dB a second at 20 frames a second.
-        self.meters.0 = db(inp).max(self.meters.0 - 1.0);
-        self.meters.1 = db(out).max(self.meters.1 - 1.0);
+        let fall = amp_ui::theme::meter::FALL_DB;
+        self.meters.0 = db(inp).max(self.meters.0 - fall);
+        self.meters.1 = db(out).max(self.meters.1 - fall);
     }
 
     fn status_bar(&self, ui: &mut egui::Ui) {
@@ -211,7 +246,7 @@ impl App {
                             r.sample_rate, r.latency_ms
                         ))
                         .small()
-                        .color(GREEN),
+                        .color(OK),
                     );
                     ui.label(
                         RichText::new(format!(
@@ -229,7 +264,11 @@ impl App {
                     );
                 }
                 (_, Some(err)) => {
-                    ui.label(RichText::new(format!("No audio: {err}")).small().color(RED));
+                    ui.label(
+                        RichText::new(format!("No audio: {err}"))
+                            .small()
+                            .color(ALERT),
+                    );
                 }
                 (None, None) if self.pending_restart.is_some() => {
                     ui.label(RichText::new("Restarting audio…").small().color(GREY));
@@ -395,7 +434,7 @@ impl App {
                 }
                 Calibration::OutputChangeDb(db) => {
                     let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
-                    let k = self.settings.amp.knobs_mut();
+                    let k = self.settings.amp.model_mut(self.selected.amp).knobs_mut();
                     k.output_db = ((k.output_db + db) * 10.0)
                         .round()
                         .clamp(lo * 10.0, hi * 10.0)
@@ -414,7 +453,10 @@ impl App {
 impl Host for App {
     fn value(&self, binding: Binding) -> f32 {
         let amp = &self.settings.amp;
-        let k = amp.knobs();
+        let sel = self.selected;
+        let model = amp.model(sel.amp);
+        let k = model.knobs();
+        let pedal = amp.pedal(sel.pedal);
         match binding {
             Binding::Amp(control) => match control {
                 AmpControl::Gain => k.gain / 10.0,
@@ -424,32 +466,58 @@ impl Host for App {
                 AmpControl::Presence => k.presence / 10.0,
                 AmpControl::Master => k.master / 10.0,
             },
-            Binding::Jumped => f32::from(u8::from(amp.jumped)),
-            Binding::PedalOn => f32::from(u8::from(amp.pedal.on)),
-            Binding::PedalDrive => amp.pedal.drive / 10.0,
-            Binding::PedalTone => amp.pedal.tone / 10.0,
-            Binding::PedalLevel => amp.pedal.level / 10.0,
-            Binding::CabOn => f32::from(u8::from(amp.cab)),
+            Binding::Jumped => f32::from(u8::from(model.jumped)),
+            Binding::PedalOn => f32::from(u8::from(pedal.on)),
+            Binding::PedalDrive => pedal.drive / 10.0,
+            Binding::PedalTone => pedal.tone / 10.0,
+            Binding::PedalLevel => pedal.level / 10.0,
+            Binding::CabOn => f32::from(u8::from(amp.cab(sel.cab).0)),
+            Binding::AmpOn => f32::from(u8::from(model.amp_on)),
+            Binding::GateOn => f32::from(u8::from(amp.gate.on)),
+            Binding::GateThreshold => binding.scale().travel(amp.gate.threshold_db),
+            Binding::GateRelease => binding.scale().travel(amp.gate.release_ms),
+            Binding::HighPassOn => f32::from(u8::from(amp.filters.high_pass)),
+            Binding::HighPassHz => binding.scale().travel(amp.filters.high_pass_hz),
+            Binding::LowPassOn => f32::from(u8::from(amp.filters.low_pass)),
+            Binding::LowPassHz => binding.scale().travel(amp.filters.low_pass_hz),
+            Binding::DelayOn => f32::from(u8::from(amp.delay.on)),
+            Binding::DelayKind => binding
+                .scale()
+                .travel(face::delay_kind_index(amp.delay.kind.into()) as f32),
+            Binding::DelayTime => binding.scale().travel(amp.delay.time_ms),
+            Binding::DelayFeedback => amp.delay.feedback / 10.0,
+            Binding::DelayTone => amp.delay.tone / 10.0,
+            Binding::DelayMix => amp.delay.mix / 10.0,
+            Binding::ReverbOn => f32::from(u8::from(amp.reverb.on)),
+            Binding::ReverbType => binding.scale().travel(amp.reverb.kind.index() as f32),
+            Binding::ReverbDecay => amp.reverb.decay / 10.0,
+            Binding::ReverbTone => amp.reverb.tone / 10.0,
+            Binding::ReverbMix => amp.reverb.mix / 10.0,
+            Binding::PathLevel(row) => amp
+                .paths
+                .get(row as usize)
+                .map_or(0.0, |p| binding.scale().travel(p.level_db)),
+            Binding::PathPan(row) => amp
+                .paths
+                .get(row as usize)
+                .map_or(0.5, |p| binding.scale().travel(p.pan)),
         }
     }
 
     fn default_value(&self, binding: Binding) -> f32 {
-        match binding {
-            Binding::Jumped | Binding::PedalOn => 0.0,
-            Binding::CabOn => 1.0,
-            _ => 0.5,
-        }
+        binding.default_travel()
     }
 
     fn begin(&mut self, _: Binding) {}
 
     fn set(&mut self, binding: Binding, value: f32) {
+        let sel = self.selected;
         let amp = &mut self.settings.amp;
         let knob = (value * 10.0).clamp(0.0, 10.0);
         let on = value > 0.5;
         match binding {
             Binding::Amp(control) => {
-                let k = amp.knobs_mut();
+                let k = amp.model_mut(sel.amp).knobs_mut();
                 match control {
                     AmpControl::Gain => k.gain = knob,
                     AmpControl::Bass => k.bass = knob,
@@ -459,31 +527,74 @@ impl Host for App {
                     AmpControl::Master => k.master = knob,
                 }
             }
-            Binding::Jumped => amp.jumped = on,
-            Binding::PedalOn => amp.pedal.on = on,
-            Binding::PedalDrive => amp.pedal.drive = knob,
-            Binding::PedalTone => amp.pedal.tone = knob,
-            Binding::PedalLevel => amp.pedal.level = knob,
-            Binding::CabOn => amp.cab = on,
+            Binding::Jumped => amp.model_mut(sel.amp).jumped = on,
+            Binding::PedalOn => amp.pedal_mut(sel.pedal).on = on,
+            Binding::PedalDrive => amp.pedal_mut(sel.pedal).drive = knob,
+            Binding::PedalTone => amp.pedal_mut(sel.pedal).tone = knob,
+            Binding::PedalLevel => amp.pedal_mut(sel.pedal).level = knob,
+            Binding::CabOn => *amp.cab_on_mut(sel.cab) = on,
+            Binding::AmpOn => amp.model_mut(sel.amp).amp_on = on,
+            Binding::GateOn => amp.gate.on = on,
+            Binding::GateThreshold => amp.gate.threshold_db = binding.scale().plain(value),
+            Binding::GateRelease => amp.gate.release_ms = binding.scale().plain(value),
+            Binding::HighPassOn => amp.filters.high_pass = on,
+            Binding::HighPassHz => amp.filters.high_pass_hz = binding.scale().plain(value),
+            Binding::LowPassOn => amp.filters.low_pass = on,
+            Binding::LowPassHz => amp.filters.low_pass_hz = binding.scale().plain(value),
+            Binding::DelayOn => amp.delay.on = on,
+            Binding::DelayKind => {
+                amp.delay.kind = face::delay_kind_at(binding.scale().plain(value)).into();
+            }
+            Binding::DelayTime => amp.delay.time_ms = binding.scale().plain(value),
+            Binding::DelayFeedback => amp.delay.feedback = knob,
+            Binding::DelayTone => amp.delay.tone = knob,
+            Binding::DelayMix => amp.delay.mix = knob,
+            Binding::ReverbOn => amp.reverb.on = on,
+            Binding::ReverbType => {
+                amp.reverb.kind = ReverbType::from_index(binding.scale().plain(value) as usize)
+            }
+            Binding::ReverbDecay => amp.reverb.decay = knob,
+            Binding::ReverbTone => amp.reverb.tone = knob,
+            Binding::ReverbMix => amp.reverb.mix = knob,
+            Binding::PathLevel(row) => {
+                if let Some(p) = amp.paths.get_mut(row as usize) {
+                    p.level_db = binding.scale().plain(value);
+                }
+            }
+            Binding::PathPan(row) => {
+                if let Some(p) = amp.paths.get_mut(row as usize) {
+                    p.pan = binding.scale().plain(value);
+                }
+            }
         }
     }
 
     fn end(&mut self, _: Binding) {}
 
+    fn select(&mut self, block: BlockId) {
+        let copy = usize::from(block.copy);
+        match block.kind {
+            BlockKind::Overdrive => self.selected.pedal = copy,
+            BlockKind::Amp => self.selected.amp = copy,
+            BlockKind::Cab => self.selected.cab = copy,
+            BlockKind::Delay | BlockKind::Reverb => {}
+        }
+    }
+
     fn archetype(&self) -> Archetype {
-        self.settings.amp.style.archetype()
+        self.settings.amp.model(self.selected.amp).style.archetype()
     }
 
     fn set_archetype(&mut self, archetype: Archetype) {
-        self.settings.amp.style = archetype.into();
+        self.settings.amp.model_mut(self.selected.amp).style = archetype.into();
     }
 
-    fn rack(&self) -> Rack {
-        self.settings.amp.rack()
+    fn grid(&self) -> Grid {
+        self.settings.amp.grid()
     }
 
-    fn set_rack(&mut self, rack: Rack) {
-        self.settings.amp.rack = rack.to_bits();
+    fn set_grid(&mut self, grid: Grid) {
+        self.settings.amp.set_grid(grid);
     }
 
     fn irs(&self) -> &[String] {
@@ -491,11 +602,11 @@ impl Host for App {
     }
 
     fn ir(&self) -> String {
-        self.settings.amp.cab_ir.clone()
+        self.settings.amp.cab(self.selected.cab).1.to_owned()
     }
 
     fn select_ir(&mut self, name: &str) {
-        self.settings.amp.cab_ir = name.to_owned();
+        *self.settings.amp.cab_ir_mut(self.selected.cab) = name.to_owned();
     }
 
     fn rescan_irs(&mut self) {
@@ -510,7 +621,7 @@ impl Host for App {
         if self.irs.is_empty() {
             format!("No IR yet: put .wav files in {}", self.ir_dir.display())
         } else {
-            self.shared.cab.status()
+            self.shared.cabs[self.selected.cab].status()
         }
     }
 }
@@ -559,31 +670,15 @@ fn auto_button(
 }
 
 fn meter(ui: &mut egui::Ui, label: &str, level: f32) {
-    let fill = ((level + 60.0) / 60.0).clamp(0.0, 1.0);
-    let color = if level >= -0.1 {
-        RED
-    } else if level > -12.0 {
-        ACCENT
-    } else {
-        GREEN
-    };
-    ui.add(
-        egui::ProgressBar::new(fill)
-            .desired_width(96.0)
-            .desired_height(16.0)
-            .fill(color)
-            .text(if level <= -59.0 {
-                "—".to_string()
-            } else {
-                format!("{level:.0} dB")
-            }),
-    );
+    amp_ui_egui::meter(ui, level, egui::vec2(96.0, 14.0));
     caption(ui, label);
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.shared.cab.collect();
+        for cab in &self.shared.cabs {
+            cab.collect();
+        }
         self.collect_calibration();
         self.update_meters();
 
@@ -669,7 +764,8 @@ impl eframe::App for App {
                         .on_hover_text("Off when a real cabinet follows the amp");
                     ui.add_space(24.0);
                     caption(ui, "OUTPUT");
-                    let output_db = &mut self.settings.amp.knobs_mut().output_db;
+                    let amp = self.selected.amp;
+                    let output_db = &mut self.settings.amp.model_mut(amp).knobs_mut().output_db;
                     db_slider(
                         ui,
                         output_db,
@@ -695,18 +791,13 @@ impl eframe::App for App {
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BLACK).inner_margin(MARGIN))
-            .show(ctx, |ui| amp_ui_egui::rack(ui, self));
+            .show(ctx, |ui| amp_ui_egui::chain(ui, self));
 
         self.apply();
-        if let Some(at) = self.pending_restart {
-            let now = Instant::now();
-            if now >= at {
-                self.pending_restart = None;
-                self.start_engine();
-            } else {
-                ctx.request_repaint_after(at - now);
-            }
+        if self.restart_due(Instant::now()) {
+            self.start_engine();
         }
+        // Also wakes the window up in time for a pending restart.
         ctx.request_repaint_after(Duration::from_millis(50));
     }
 }
@@ -714,7 +805,7 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use amp_ui::ModuleKind;
+    use settings::Style;
 
     fn test_app() -> App {
         let settings = Settings::default();
@@ -733,11 +824,51 @@ mod tests {
             show_audio: false,
             pending_restart: None,
             meters: (-90.0, -90.0),
+            selected: Selected::default(),
         }
     }
 
     #[test]
-    fn host_updates_knobs_archetype_rack_and_ir() {
+    fn audio_change_stops_streams_and_restarts_later() {
+        let mut app = test_app();
+        app.engine_error = Some("old error".to_owned());
+        app.settings.audio.buffer = 512;
+        app.settings.amp.input_db = -3.0;
+        app.apply();
+
+        // Streams stopped, stale error gone, restart scheduled after the settle delay.
+        assert!(app.engine.is_none());
+        assert!(app.engine_error.is_none());
+        let at = app.pending_restart.expect("restart scheduled");
+        assert_eq!(app.applied, app.settings);
+        // A control moved in the same frame still reaches the audio thread.
+        assert_eq!(
+            *app.shared.controls.lock().unwrap(),
+            app.settings.amp.live()
+        );
+
+        assert!(!app.restart_due(at - Duration::from_millis(1)));
+        assert!(app.restart_due(at));
+        assert!(app.pending_restart.is_none());
+        assert!(!app.restart_due(at + RESTART_DELAY));
+    }
+
+    #[test]
+    fn rapid_audio_changes_push_the_restart_back() {
+        let mut app = test_app();
+        app.settings.audio.buffer = 256;
+        app.apply();
+        let first = app.pending_restart.unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+        app.settings.audio.buffer = 512;
+        app.apply();
+        let second = app.pending_restart.unwrap();
+        assert!(second > first);
+        assert!(!app.restart_due(first));
+    }
+
+    #[test]
+    fn host_updates_knobs_archetype_grid_and_ir() {
         let mut app = test_app();
         assert_eq!(app.archetype(), Archetype::AmericanClean);
 
@@ -746,7 +877,7 @@ mod tests {
 
         app.set(Binding::Amp(AmpControl::Gain), 0.75);
         assert!((app.value(Binding::Amp(AmpControl::Gain)) - 0.75).abs() < 1e-6);
-        assert!((app.settings.amp.modern.gain - 7.5).abs() < 1e-5);
+        assert!((app.settings.amp.model.modern.gain - 7.5).abs() < 1e-5);
 
         // Switching style preserves each style's own knobs.
         app.set_archetype(Archetype::BritishCrunch);
@@ -754,15 +885,52 @@ mod tests {
 
         app.set(Binding::PedalOn, 1.0);
         assert!(app.settings.amp.pedal.on);
-        assert!(app.settings.amp.live().controls.overdrive.on);
+        assert!(app.settings.amp.live().rig.pedals[0].on);
 
-        let mut rack = app.rack();
-        assert!(rack.remove(0));
-        app.set_rack(rack);
-        assert!(!app.rack().contains(ModuleKind::Overdrive));
-        assert!(!app.settings.amp.live().controls.overdrive.on);
+        let mut grid = app.grid();
+        assert!(grid.remove(0, 0));
+        app.set_grid(grid);
+        assert!(!app.grid().contains(BlockId::new(BlockKind::Overdrive, 0)));
+        assert!(!app.settings.amp.live().rig.pedals[0].on);
+
+        // The gate and the filters, in their own units.
+        app.set(Binding::GateOn, 1.0);
+        let hz = Binding::HighPassHz.scale();
+        app.set(Binding::HighPassHz, hz.travel(120.0));
+        assert!((app.settings.amp.filters.high_pass_hz - 120.0).abs() < 0.01);
+        assert!(app.settings.amp.live().rig.gate.on);
+        // Out of the grid, the In block's gate is off.
+        let mut grid = app.grid();
+        grid.set_input(false);
+        app.set_grid(grid);
+        assert!(!app.settings.amp.live().rig.gate.on);
 
         app.select_ir("cab.wav");
         assert_eq!(app.ir(), "cab.wav");
+    }
+
+    /// Bindings follow the selected copy: the second amp and pedal have their own settings.
+    #[test]
+    fn host_selects_copies() {
+        let mut app = test_app();
+        app.select(BlockId::new(BlockKind::Amp, 1));
+        app.set_archetype(Archetype::BritishLead);
+        app.set(Binding::Amp(AmpControl::Gain), 0.9);
+        app.select(BlockId::new(BlockKind::Overdrive, 3));
+        app.set(Binding::PedalOn, 1.0);
+        app.select(BlockId::new(BlockKind::Cab, 1));
+        app.select_ir("cab.wav");
+        app.set(Binding::CabOn, 0.0);
+
+        let amp = &app.settings.amp;
+        assert_eq!(amp.amp2.style, Style::Lead);
+        assert!((amp.amp2.lead.gain - 9.0).abs() < 1e-5);
+        assert_eq!(amp.model.style, Style::Clean);
+        assert!(amp.more_pedals[2].on && !amp.pedal.on);
+        assert_eq!(amp.cab2_ir, "cab.wav");
+        assert!(!amp.cab2 && amp.cab);
+
+        app.select(BlockId::new(BlockKind::Amp, 0));
+        assert_eq!(app.archetype(), Archetype::AmericanClean);
     }
 }

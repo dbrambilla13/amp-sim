@@ -7,10 +7,17 @@ name: Release
 # Runs only by hand, on main: Actions › Release › Run workflow. Merges to main publish nothing;
 # to try main, build it on the Mac with packaging/macos/install.sh. Before running it, a pull
 # request raises `version` in Cargo.toml and adds its `## X.Y.Z` section to CHANGELOG.md.
+# Tick "Pre-release" for a test version (X.Y.Z-beta.N, X.Y.Z-rc.N…): GitHub marks it as a
+# pre-release, so `releases/latest` and the website keep pointing at the last stable one.
 # Steps: docs/DESIGN.md, "Rilasci".
 
 on:
   workflow_dispatch:
+    inputs:
+      prerelease:
+        description: "Pre-release (version with a suffix, e.g. 0.3.0-beta.1; the site keeps the last stable)"
+        type: boolean
+        default: false
 
 concurrency:
   group: release
@@ -30,12 +37,25 @@ jobs:
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::Releases are made from main only."
             exit 1
           fi
           version="$(bash packaging/version.sh)"
+          # A pre-release has a suffix (0.3.0-beta.1) and a stable version has none, so the
+          # two can never take each other's tag.
+          case "$PRERELEASE:$version" in
+            true:*-*|false:*) ;;
+            true:*)
+              echo "::error::A pre-release needs a version with a suffix, e.g. $version-beta.1."
+              exit 1 ;;
+          esac
+          if [ "$PRERELEASE" = false ] && [[ "$version" == *-* ]]; then
+            echo "::error::$version has a suffix: tick Pre-release, or remove the suffix."
+            exit 1
+          fi
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1; then
             echo "::error::v$version is already released: raise the version in Cargo.toml first."
             exit 1
@@ -70,7 +90,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
+          flags=()
+          if [ "$PRERELEASE" = true ]; then
+            flags=(--prerelease)
+          fi
           gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Amp Sim $VERSION" --notes-file notes.md \
+            --title "Amp Sim $VERSION" --notes-file notes.md "${flags[@]}" \
             Amp-Sim-macOS.zip Amp-Sim-Windows.zip

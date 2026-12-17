@@ -4,8 +4,13 @@
 
 use std::path::PathBuf;
 
-use amp_core::{Archetype, Controls};
-use amp_ui::{ModuleKind, Rack};
+use amp_core::{
+    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls, OverdriveControls,
+    PathControls, ReverbControls, ReverbKind,
+};
+use amp_ir::{PEDALS, RigControls};
+use amp_ui::grid::MAX_ROWS;
+use amp_ui::{BlockId, BlockKind, Grid};
 
 use crate::audio::Live;
 use serde::{Deserialize, Serialize};
@@ -136,54 +141,40 @@ impl Default for Pedal {
     }
 }
 
-/// The amp: the style, the guitar's Input, each style's own knobs, the load and the cabinet.
+/// One amp block: its style, each style's own knobs and its switches.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Amp {
+pub struct AmpModel {
     pub style: Style,
-    pub input_db: f32,
     pub clean: Knobs,
     pub crunch: Knobs,
     pub lead: Knobs,
     pub chime: Knobs,
     pub boutique: Knobs,
     pub modern: Knobs,
-    pub speaker_load: bool,
     /// The Crunch's inputs jumped.
-    #[serde(default)]
     pub jumped: bool,
-    /// The overdrive pedal.
-    #[serde(default)]
-    pub pedal: Pedal,
-    pub cab: bool,
-    /// The IR's file name in `amp_ir::ir_dir()`; empty for none.
-    pub cab_ir: String,
-    /// The rack's slots (`Rack::to_bits`).
-    pub rack: u64,
+    /// The amp block on, or bypassed.
+    pub amp_on: bool,
 }
 
-impl Default for Amp {
+impl Default for AmpModel {
     fn default() -> Self {
         Self {
             style: Style::Clean,
-            input_db: DEFAULT_INPUT_DB,
             clean: Knobs::default(),
             crunch: Knobs::default(),
             lead: Knobs::default(),
             chime: Knobs::default(),
             boutique: Knobs::default(),
             modern: Knobs::default(),
-            speaker_load: true,
             jumped: false,
-            pedal: Pedal::default(),
-            cab: true,
-            cab_ir: String::new(),
-            rack: Rack::default().to_bits(),
+            amp_on: true,
         }
     }
 }
 
-impl Amp {
+impl AmpModel {
     /// The chosen style's knobs.
     pub fn knobs(&self) -> &Knobs {
         match self.style {
@@ -206,16 +197,330 @@ impl Amp {
             Style::Modern => &mut self.modern,
         }
     }
+}
 
-    pub fn rack(&self) -> Rack {
-        Rack::from_bits(self.rack)
+/// The rig: the guitar's Input, every block's settings, the grid and the mix. The first copy
+/// of each block keeps the keys saved before there were copies.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Amp {
+    /// The first amp, at the top level as saved before there were two.
+    #[serde(flatten)]
+    pub model: AmpModel,
+    /// The second amp.
+    pub amp2: AmpModel,
+    pub input_db: f32,
+    pub speaker_load: bool,
+    /// The first overdrive pedal.
+    pub pedal: Pedal,
+    /// The other pedals: copies 1, 2 and 3.
+    pub more_pedals: [Pedal; PEDALS - 1],
+    pub cab: bool,
+    /// The IR's file name in `amp_ir::ir_dir()`; empty for none.
+    pub cab_ir: String,
+    /// The second cabinet.
+    pub cab2: bool,
+    pub cab2_ir: String,
+    /// The five-slot rack of settings saved before the grid: read only to open them.
+    pub rack: u64,
+    /// The block grid (`Grid::encode`); empty in settings saved with the rack.
+    pub grid: String,
+    /// The In block's noise gate.
+    pub gate: Gate,
+    /// The delay, after the cabinet.
+    pub delay: Delay,
+    /// The reverb block.
+    pub reverb: ReverbSettings,
+    /// The Out block's filters.
+    pub filters: Filters,
+    /// Each row's level and pan where it merges: the main row first, then the branches.
+    pub paths: [PathMix; MAX_ROWS],
+}
+
+/// A path's level (dB) and pan (-1 left to 1 right), as saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PathMix {
+    pub level_db: f32,
+    pub pan: f32,
+}
+
+impl From<PathMix> for PathControls {
+    fn from(p: PathMix) -> Self {
+        PathControls {
+            level_db: p.level_db,
+            pan: p.pan,
+        }
+    }
+}
+
+/// The delay's kind, as saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DelayType {
+    #[default]
+    Analog,
+    Tape,
+    Digital,
+}
+
+impl From<DelayType> for DelayKind {
+    fn from(t: DelayType) -> Self {
+        match t {
+            DelayType::Analog => DelayKind::Analog,
+            DelayType::Tape => DelayKind::Tape,
+            DelayType::Digital => DelayKind::Digital,
+        }
+    }
+}
+
+impl From<DelayKind> for DelayType {
+    fn from(k: DelayKind) -> Self {
+        match k {
+            DelayKind::Analog => DelayType::Analog,
+            DelayKind::Tape => DelayType::Tape,
+            DelayKind::Digital => DelayType::Digital,
+        }
+    }
+}
+
+/// The delay. Time in milliseconds, knobs 0–10.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Delay {
+    pub on: bool,
+    pub kind: DelayType,
+    pub time_ms: f32,
+    pub feedback: f32,
+    pub tone: f32,
+    pub mix: f32,
+}
+
+/// The reverb block. Knobs 0–10, as on the window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReverbSettings {
+    pub on: bool,
+    pub kind: ReverbType,
+    pub decay: f32,
+    pub tone: f32,
+    pub mix: f32,
+}
+
+impl Default for Delay {
+    fn default() -> Self {
+        let d = DelayControls::default();
+        Self {
+            on: d.on,
+            kind: d.kind.into(),
+            time_ms: d.time_ms,
+            feedback: d.feedback * 10.0,
+            tone: d.tone * 10.0,
+            mix: d.mix * 10.0,
+        }
+    }
+}
+
+/// The reverb's kind, as saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReverbType {
+    #[default]
+    Spring,
+    Room,
+    Plate,
+    Hall,
+}
+
+impl ReverbType {
+    /// In the order of the window's choice ([`amp_ui::REVERB_KINDS`]).
+    const ALL: [ReverbType; 4] = [
+        ReverbType::Spring,
+        ReverbType::Room,
+        ReverbType::Plate,
+        ReverbType::Hall,
+    ];
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|&t| t == self).unwrap_or(0)
     }
 
-    pub fn controls(&self) -> Controls {
-        let k = self.knobs();
-        let rack = self.rack();
+    pub fn from_index(i: usize) -> Self {
+        Self::ALL.get(i).copied().unwrap_or_default()
+    }
+}
+
+impl From<ReverbType> for ReverbKind {
+    fn from(t: ReverbType) -> Self {
+        match t {
+            ReverbType::Spring => ReverbKind::Spring,
+            ReverbType::Room => ReverbKind::Room,
+            ReverbType::Plate => ReverbKind::Plate,
+            ReverbType::Hall => ReverbKind::Hall,
+        }
+    }
+}
+
+impl Default for ReverbSettings {
+    fn default() -> Self {
+        let r = ReverbControls::default();
+        Self {
+            on: r.on,
+            kind: ReverbType::default(),
+            decay: r.decay * 10.0,
+            tone: r.tone * 10.0,
+            mix: r.mix * 10.0,
+        }
+    }
+}
+
+impl ReverbSettings {
+    pub fn controls(&self) -> ReverbControls {
+        ReverbControls {
+            on: self.on,
+            kind: self.kind.into(),
+            decay: self.decay / 10.0,
+            tone: self.tone / 10.0,
+            mix: self.mix / 10.0,
+        }
+    }
+}
+
+/// The In block's noise gate.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Gate {
+    pub on: bool,
+    pub threshold_db: f32,
+    pub release_ms: f32,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        let g = GateControls::default();
+        Self {
+            on: g.on,
+            threshold_db: g.threshold_db,
+            release_ms: g.release_ms,
+        }
+    }
+}
+
+/// The Out block's filters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Filters {
+    pub high_pass: bool,
+    pub high_pass_hz: f32,
+    pub low_pass: bool,
+    pub low_pass_hz: f32,
+}
+
+impl Default for Filters {
+    fn default() -> Self {
+        let f = FilterControls::default();
+        Self {
+            high_pass: f.high_pass,
+            high_pass_hz: f.high_pass_hz,
+            low_pass: f.low_pass,
+            low_pass_hz: f.low_pass_hz,
+        }
+    }
+}
+
+impl Default for Amp {
+    fn default() -> Self {
+        Self {
+            model: AmpModel::default(),
+            amp2: AmpModel::default(),
+            input_db: DEFAULT_INPUT_DB,
+            speaker_load: true,
+            pedal: Pedal::default(),
+            more_pedals: Default::default(),
+            cab: true,
+            cab_ir: String::new(),
+            cab2: true,
+            cab2_ir: String::new(),
+            rack: amp_ui::grid::DEFAULT_RACK_BITS,
+            grid: String::new(),
+            gate: Gate::default(),
+            delay: Delay::default(),
+            reverb: ReverbSettings::default(),
+            filters: Filters::default(),
+            paths: [PathMix::default(); MAX_ROWS],
+        }
+    }
+}
+
+impl Amp {
+    /// Amp `copy`.
+    pub fn model(&self, copy: usize) -> &AmpModel {
+        match copy {
+            0 => &self.model,
+            _ => &self.amp2,
+        }
+    }
+
+    pub fn model_mut(&mut self, copy: usize) -> &mut AmpModel {
+        match copy {
+            0 => &mut self.model,
+            _ => &mut self.amp2,
+        }
+    }
+
+    /// Pedal `copy`.
+    pub fn pedal(&self, copy: usize) -> &Pedal {
+        match copy.checked_sub(1) {
+            None => &self.pedal,
+            Some(i) => &self.more_pedals[i.min(PEDALS - 2)],
+        }
+    }
+
+    pub fn pedal_mut(&mut self, copy: usize) -> &mut Pedal {
+        match copy.checked_sub(1) {
+            None => &mut self.pedal,
+            Some(i) => &mut self.more_pedals[i.min(PEDALS - 2)],
+        }
+    }
+
+    /// Cabinet `copy`: on, and its IR.
+    pub fn cab(&self, copy: usize) -> (bool, &str) {
+        match copy {
+            0 => (self.cab, &self.cab_ir),
+            _ => (self.cab2, &self.cab2_ir),
+        }
+    }
+
+    pub fn cab_on_mut(&mut self, copy: usize) -> &mut bool {
+        match copy {
+            0 => &mut self.cab,
+            _ => &mut self.cab2,
+        }
+    }
+
+    pub fn cab_ir_mut(&mut self, copy: usize) -> &mut String {
+        match copy {
+            0 => &mut self.cab_ir,
+            _ => &mut self.cab2_ir,
+        }
+    }
+
+    /// The grid, or for settings saved with the rack, the rack as a grid.
+    pub fn grid(&self) -> Grid {
+        Grid::decode(&self.grid).unwrap_or_else(|| Grid::from_rack_bits(self.rack))
+    }
+
+    pub fn set_grid(&mut self, grid: Grid) {
+        self.grid = grid.encode();
+    }
+
+    /// Amp `copy`'s controls. A block out of the grid is off.
+    pub fn controls(&self, copy: usize) -> Controls {
+        let m = self.model(copy);
+        let k = m.knobs();
+        let grid = self.grid();
         Controls {
-            archetype: self.style.archetype(),
+            archetype: m.style.archetype(),
             gain: k.gain / 10.0,
             bass: k.bass / 10.0,
             mid: k.mid / 10.0,
@@ -225,22 +530,60 @@ impl Amp {
             input_db: self.input_db,
             output_db: k.output_db,
             speaker_load: self.speaker_load,
-            jumped: self.jumped,
-            overdrive: amp_core::OverdriveControls {
-                on: self.pedal.on && rack.contains(ModuleKind::Overdrive),
-                drive: self.pedal.drive / 10.0,
-                tone: self.pedal.tone / 10.0,
-                level: self.pedal.level / 10.0,
-            },
+            jumped: m.jumped,
+            overdrive: OverdriveControls::default(),
+            amp_on: m.amp_on && grid.contains(BlockId::new(BlockKind::Amp, copy as u8)),
+            gate: self.gate(&grid),
+        }
+    }
+
+    fn gate(&self, grid: &Grid) -> GateControls {
+        GateControls {
+            on: self.gate.on && grid.has_input(),
+            threshold_db: self.gate.threshold_db,
+            release_ms: self.gate.release_ms,
         }
     }
 
     /// What the audio thread needs.
     pub fn live(&self) -> Live {
-        Live {
-            controls: self.controls(),
-            cab: self.cab && self.rack().contains(ModuleKind::Cab),
-        }
+        let grid = self.grid();
+        let has = |kind, copy: usize| grid.contains(BlockId::new(kind, copy as u8));
+        let rig = RigControls {
+            gate: self.gate(&grid),
+            input_db: self.input_db,
+            pedals: std::array::from_fn(|i| {
+                let p = self.pedal(i);
+                OverdriveControls {
+                    on: p.on && has(BlockKind::Overdrive, i),
+                    drive: p.drive / 10.0,
+                    tone: p.tone / 10.0,
+                    level: p.level / 10.0,
+                }
+            }),
+            amps: std::array::from_fn(|i| self.controls(i)),
+            cabs_on: std::array::from_fn(|i| self.cab(i).0 && has(BlockKind::Cab, i)),
+            delay: DelayControls {
+                on: self.delay.on && has(BlockKind::Delay, 0),
+                kind: self.delay.kind.into(),
+                time_ms: self.delay.time_ms,
+                feedback: self.delay.feedback / 10.0,
+                tone: self.delay.tone / 10.0,
+                mix: self.delay.mix / 10.0,
+            },
+            reverb: ReverbControls {
+                on: self.reverb.on && has(BlockKind::Reverb, 0),
+                ..self.reverb.controls()
+            },
+            filters: FilterControls {
+                high_pass: self.filters.high_pass && grid.has_output(),
+                high_pass_hz: self.filters.high_pass_hz,
+                low_pass: self.filters.low_pass && grid.has_output(),
+                low_pass_hz: self.filters.low_pass_hz,
+            },
+            paths: self.paths.map(PathControls::from),
+        };
+        Live { rig, grid }
     }
 }
 
@@ -282,6 +625,10 @@ impl Settings {
     }
 
     pub fn save(&self) {
+        // Tests drive the window's logic: they must not overwrite the player's settings.
+        if cfg!(test) {
+            return;
+        }
         let path = path();
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -301,40 +648,74 @@ mod tests {
         let mut s = Settings::default();
         s.audio.input = Some("Interface".into());
         s.audio.input_channel = 1;
-        s.amp.crunch.gain = 7.5;
+        s.amp.model.crunch.gain = 7.5;
+        s.amp.amp2.style = Style::Lead;
+        s.amp.more_pedals[2].drive = 9.0;
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
         let partial: Settings = serde_json::from_str(r#"{"amp":{"crunch":{"gain":3.0}}}"#).unwrap();
-        assert_eq!(partial.amp.crunch.gain, 3.0);
-        assert_eq!(partial.amp.chime, Knobs::noon(0.0));
+        assert_eq!(partial.amp.model.crunch.gain, 3.0);
+        assert_eq!(partial.amp.model.chime, Knobs::noon(0.0));
         // Settings saved before newer styles or the rack existed start at noon / default rack.
-        assert_eq!(partial.amp.lead, Knobs::noon(0.0));
-        assert_eq!(partial.amp.boutique, Knobs::noon(0.0));
-        assert_eq!(partial.amp.modern, Knobs::noon(0.0));
-        assert_eq!(partial.amp.rack(), Rack::default());
+        assert_eq!(partial.amp.model.lead, Knobs::noon(0.0));
+        assert_eq!(partial.amp.model.boutique, Knobs::noon(0.0));
+        assert_eq!(partial.amp.model.modern, Knobs::noon(0.0));
+        assert!(partial.amp.model.amp_on && partial.amp.cab2);
+        assert_eq!(partial.amp.amp2, AmpModel::default());
+        assert_eq!(partial.amp.grid(), Grid::default());
         assert_eq!(partial.audio.buffer, DEFAULT_BUFFER);
         assert_eq!(partial.amp.input_db, DEFAULT_INPUT_DB);
     }
 
+    /// Settings saved before there were copies: the first amp's keys at the top level.
     #[test]
-    fn removing_modules_from_rack_bypasses_them() {
+    fn old_settings_open_as_the_first_copy() {
+        let old = r#"{"amp":{"style":"Crunch","amp_on":false,"jumped":true,"cab":false}}"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(s.amp.model.style, Style::Crunch);
+        assert!(!s.amp.model.amp_on && s.amp.model.jumped && !s.amp.cab);
+        assert_eq!(s.amp.amp2.style, Style::Clean);
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["amp"]["style"], "Crunch");
+    }
+
+    #[test]
+    fn removing_blocks_from_the_grid_bypasses_them() {
         let mut amp = Amp::default();
         amp.pedal.on = true;
-        assert!(amp.live().controls.overdrive.on);
-        assert!(amp.live().cab);
+        assert!(amp.live().rig.pedals[0].on);
+        assert!(amp.live().rig.cabs_on[0]);
+        assert!(amp.live().rig.amps[0].amp_on);
 
-        let mut rack = amp.rack();
-        assert!(rack.remove(0));
-        assert!(rack.remove(2));
-        amp.rack = rack.to_bits();
+        let mut grid = amp.grid();
+        assert!(grid.remove(0, 0));
+        assert!(grid.remove(0, 1));
+        assert!(grid.remove(0, 2));
+        amp.set_grid(grid);
 
-        assert!(!amp.live().controls.overdrive.on);
-        assert!(!amp.live().cab);
+        assert!(!amp.live().rig.pedals[0].on);
+        assert!(!amp.live().rig.cabs_on[0]);
+        assert!(!amp.live().rig.amps[0].amp_on);
+        // Copies out of the grid are off too.
+        assert!(!amp.live().rig.amps[1].amp_on);
+        assert!(!amp.live().rig.cabs_on[1]);
+    }
+
+    #[test]
+    fn settings_saved_with_the_rack_open_as_a_grid() {
+        let amp = Amp {
+            rack: 0x3_0021,
+            grid: String::new(),
+            ..Amp::default()
+        };
+        let grid = amp.grid();
+        assert_eq!(grid.get(0, 4), Some(BlockId::new(BlockKind::Cab, 0)));
+        assert!(grid.has_input() && grid.has_output());
     }
 
     #[test]
     fn defaults_are_noon() {
-        let c = Amp::default().controls();
+        let c = Amp::default().controls(0);
         assert_eq!(c.archetype, Archetype::AmericanClean);
         assert_eq!(c.gain, 0.5);
         assert!(c.speaker_load);
@@ -344,12 +725,14 @@ mod tests {
     #[test]
     fn each_style_keeps_its_own_knobs() {
         let mut amp = Amp::default();
-        assert_eq!(amp.crunch.output_db, 0.0);
-        amp.style = Style::Crunch;
-        amp.knobs_mut().gain = 8.0;
-        assert_eq!(amp.controls().gain, 0.8);
-        amp.style = Style::Clean;
-        assert_eq!(amp.controls().gain, 0.5);
-        assert_eq!(amp.controls().output_db, 0.0);
+        assert_eq!(amp.model.crunch.output_db, 0.0);
+        amp.model.style = Style::Crunch;
+        amp.model.knobs_mut().gain = 8.0;
+        assert_eq!(amp.controls(0).gain, 0.8);
+        amp.model.style = Style::Clean;
+        assert_eq!(amp.controls(0).gain, 0.5);
+        assert_eq!(amp.controls(0).output_db, 0.0);
+        // The second amp is its own.
+        assert_eq!(amp.controls(1).gain, 0.5);
     }
 }

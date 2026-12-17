@@ -6,17 +6,16 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use nih_plug::prelude::*;
 use nih_plug_egui::egui::{self, RichText};
 use nih_plug_egui::{EguiState, create_egui_editor, widgets::ParamSlider};
 
-use crate::{AmpParams, InputChannel, Style};
+use crate::{AmpParams, DelayType, InputChannel, ReverbType, Style};
 use amp_core::{Archetype, Calibration};
-use amp_ir::{self as cab, CabShared, CalibrationState, LevelShared};
-use amp_ui::{AmpControl, Binding, Host, Rack};
+use amp_ir::{self as cab, CABS, CabShared, CalibrationState, LevelShared};
+use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
 
 const BAR_H: f32 = 48.0;
@@ -33,10 +32,21 @@ pub fn default_state() -> Arc<EguiState> {
     )
 }
 
+/// Which copy of each block bindings refer to ([`Host::select`]). Between frames the chain
+/// leaves it on the first copies, or on the block open in the module view: the bottom bar's
+/// Output is that amp's.
+#[derive(Default, Clone, Copy)]
+struct Selected {
+    pedal: usize,
+    amp: usize,
+    cab: usize,
+}
+
 /// The window's own state: the IR folder and the files found in it.
 struct Gui {
     dir: PathBuf,
     irs: Vec<String>,
+    selected: Selected,
     /// The last calibration's outcome, and when it came.
     message: Option<(String, Instant)>,
 }
@@ -71,23 +81,30 @@ fn style_of(archetype: Archetype) -> Style {
 struct PluginHost<'a> {
     params: &'a AmpParams,
     setter: &'a ParamSetter<'a>,
-    shared: &'a CabShared,
+    shared: &'a [Arc<CabShared>; CABS],
     gui: &'a mut Gui,
 }
 
 /// A host parameter behind a binding.
 enum Target<'a> {
-    /// A 0–10 knob.
-    Knob(&'a FloatParam),
+    /// A float parameter in the binding's own unit ([`Binding::scale`]).
+    Float(&'a FloatParam),
     Switch(&'a BoolParam),
+    /// The delay's kind, a position of [`Binding::DelayKind`].
+    DelayType(&'a EnumParam<DelayType>),
+    /// The reverb's kind: the binding's steps ([`amp_ui::Scale::Steps`]) are its variants.
+    ReverbType(&'a EnumParam<ReverbType>),
 }
 
 impl PluginHost<'_> {
     fn target(&self, binding: Binding) -> Target<'_> {
         let p = self.params;
-        let k = p.knobs(p.style.value());
+        let sel = self.gui.selected;
+        let amp = p.amp(sel.amp);
+        let k = amp.chosen();
+        let pedal = p.pedal(sel.pedal);
         match binding {
-            Binding::Amp(control) => Target::Knob(match control {
+            Binding::Amp(control) => Target::Float(match control {
                 AmpControl::Gain => &k.gain,
                 AmpControl::Bass => &k.bass,
                 AmpControl::Mid => &k.mid,
@@ -95,12 +112,43 @@ impl PluginHost<'_> {
                 AmpControl::Presence => &k.presence,
                 AmpControl::Master => &k.master,
             }),
-            Binding::Jumped => Target::Switch(&p.jumped),
-            Binding::PedalOn => Target::Switch(&p.od_on),
-            Binding::PedalDrive => Target::Knob(&p.od_drive),
-            Binding::PedalTone => Target::Knob(&p.od_tone),
-            Binding::PedalLevel => Target::Knob(&p.od_level),
-            Binding::CabOn => Target::Switch(&p.cab),
+            Binding::Jumped => Target::Switch(&amp.jumped),
+            Binding::PedalOn => Target::Switch(&pedal.on),
+            Binding::PedalDrive => Target::Float(&pedal.drive),
+            Binding::PedalTone => Target::Float(&pedal.tone),
+            Binding::PedalLevel => Target::Float(&pedal.level),
+            Binding::CabOn => Target::Switch(p.cab_on(sel.cab)),
+            Binding::AmpOn => Target::Switch(&amp.amp_on),
+            Binding::GateOn => Target::Switch(&p.gate_on),
+            Binding::GateThreshold => Target::Float(&p.gate_threshold),
+            Binding::GateRelease => Target::Float(&p.gate_release),
+            Binding::HighPassOn => Target::Switch(&p.high_pass_on),
+            Binding::HighPassHz => Target::Float(&p.high_pass_hz),
+            Binding::LowPassOn => Target::Switch(&p.low_pass_on),
+            Binding::LowPassHz => Target::Float(&p.low_pass_hz),
+            Binding::DelayOn => Target::Switch(&p.dly_on),
+            Binding::DelayKind => Target::DelayType(&p.dly_type),
+            Binding::DelayTime => Target::Float(&p.dly_time),
+            Binding::DelayFeedback => Target::Float(&p.dly_feedback),
+            Binding::DelayTone => Target::Float(&p.dly_tone),
+            Binding::DelayMix => Target::Float(&p.dly_mix),
+            Binding::ReverbOn => Target::Switch(&p.reverb_on),
+            Binding::ReverbType => Target::ReverbType(&p.reverb_type),
+            Binding::ReverbDecay => Target::Float(&p.reverb_decay),
+            Binding::ReverbTone => Target::Float(&p.reverb_tone),
+            Binding::ReverbMix => Target::Float(&p.reverb_mix),
+            Binding::PathLevel(row) => Target::Float(match row {
+                0 => &p.row0_level,
+                1 => &p.row1_level,
+                2 => &p.row2_level,
+                _ => &p.row3_level,
+            }),
+            Binding::PathPan(row) => Target::Float(match row {
+                0 => &p.row0_pan,
+                1 => &p.row1_pan,
+                2 => &p.row2_pan,
+                _ => &p.row3_pan,
+            }),
         }
     }
 }
@@ -108,56 +156,89 @@ impl PluginHost<'_> {
 impl Host for PluginHost<'_> {
     fn value(&self, binding: Binding) -> f32 {
         match self.target(binding) {
-            Target::Knob(p) => p.value() / 10.0,
+            Target::Float(p) => binding.scale().travel(p.value()),
             Target::Switch(p) => f32::from(u8::from(p.value())),
+            Target::DelayType(p) => binding
+                .scale()
+                .travel(face::delay_kind_index(p.value().into()) as f32),
+            Target::ReverbType(p) => binding.scale().travel(p.value().to_index() as f32),
         }
     }
 
     fn default_value(&self, binding: Binding) -> f32 {
         match self.target(binding) {
-            Target::Knob(p) => p.default_plain_value() / 10.0,
+            Target::Float(p) => binding.scale().travel(p.default_plain_value()),
             Target::Switch(p) => f32::from(u8::from(p.default_plain_value())),
+            Target::DelayType(p) => binding
+                .scale()
+                .travel(face::delay_kind_index(p.default_plain_value().into()) as f32),
+            Target::ReverbType(p) => binding
+                .scale()
+                .travel(p.default_plain_value().to_index() as f32),
         }
     }
 
     fn begin(&mut self, binding: Binding) {
         match self.target(binding) {
-            Target::Knob(p) => self.setter.begin_set_parameter(p),
+            Target::Float(p) => self.setter.begin_set_parameter(p),
             Target::Switch(p) => self.setter.begin_set_parameter(p),
+            Target::DelayType(p) => self.setter.begin_set_parameter(p),
+            Target::ReverbType(p) => self.setter.begin_set_parameter(p),
         }
     }
 
     fn set(&mut self, binding: Binding, value: f32) {
         match self.target(binding) {
-            Target::Knob(p) => self.setter.set_parameter(p, value * 10.0),
+            Target::Float(p) => self.setter.set_parameter(p, binding.scale().plain(value)),
             Target::Switch(p) => self.setter.set_parameter(p, value > 0.5),
+            Target::ReverbType(p) => {
+                let i = binding.scale().plain(value) as usize;
+                self.setter.set_parameter(p, ReverbType::from_index(i));
+            }
+            Target::DelayType(p) => {
+                let kind = face::delay_kind_at(binding.scale().plain(value));
+                self.setter.set_parameter(p, DelayType::from(kind));
+            }
         }
     }
 
     fn end(&mut self, binding: Binding) {
         match self.target(binding) {
-            Target::Knob(p) => self.setter.end_set_parameter(p),
+            Target::Float(p) => self.setter.end_set_parameter(p),
             Target::Switch(p) => self.setter.end_set_parameter(p),
+            Target::DelayType(p) => self.setter.end_set_parameter(p),
+            Target::ReverbType(p) => self.setter.end_set_parameter(p),
+        }
+    }
+
+    fn select(&mut self, block: BlockId) {
+        let copy = usize::from(block.copy);
+        let sel = &mut self.gui.selected;
+        match block.kind {
+            BlockKind::Overdrive => sel.pedal = copy,
+            BlockKind::Amp => sel.amp = copy,
+            BlockKind::Cab => sel.cab = copy,
+            BlockKind::Delay | BlockKind::Reverb => {}
         }
     }
 
     fn archetype(&self) -> Archetype {
-        self.params.style.value().into()
+        self.params.amp(self.gui.selected.amp).style.value().into()
     }
 
     fn set_archetype(&mut self, archetype: Archetype) {
-        let param = &self.params.style;
+        let param = &self.params.amp(self.gui.selected.amp).style;
         self.setter.begin_set_parameter(param);
         self.setter.set_parameter(param, style_of(archetype));
         self.setter.end_set_parameter(param);
     }
 
-    fn rack(&self) -> Rack {
-        self.params.rack()
+    fn grid(&self) -> Grid {
+        self.params.grid()
     }
 
-    fn set_rack(&mut self, rack: Rack) {
-        self.params.rack.store(rack.to_bits(), Ordering::Relaxed);
+    fn set_grid(&mut self, grid: Grid) {
+        self.params.set_grid(grid);
     }
 
     fn irs(&self) -> &[String] {
@@ -165,16 +246,13 @@ impl Host for PluginHost<'_> {
     }
 
     fn ir(&self) -> String {
-        self.params.cab_ir()
+        self.params.cab_ir(self.gui.selected.cab)
     }
 
     fn select_ir(&mut self, name: &str) {
-        self.shared.select(&self.gui.dir, name);
-        *self
-            .params
-            .cab_ir
-            .write()
-            .unwrap_or_else(|e| e.into_inner()) = name.to_owned();
+        let copy = self.gui.selected.cab;
+        self.shared[copy].select(&self.gui.dir, name);
+        self.params.set_cab_ir(copy, name);
     }
 
     fn rescan_irs(&mut self) {
@@ -189,7 +267,7 @@ impl Host for PluginHost<'_> {
         if self.gui.irs.is_empty() {
             format!("No IR yet: put .wav files in {}", self.gui.dir.display())
         } else {
-            self.shared.status()
+            self.shared[self.gui.selected.cab].status()
         }
     }
 }
@@ -217,12 +295,13 @@ fn choices<T: Enum + PartialEq + Copy + Send + Sync + 'static>(
 
 pub fn create(
     params: Arc<AmpParams>,
-    shared: Arc<CabShared>,
+    shared: [Arc<CabShared>; CABS],
     levels: Arc<LevelShared>,
 ) -> Option<Box<dyn Editor>> {
     let gui = Gui {
         dir: cab::ir_dir(),
         irs: Vec::new(),
+        selected: Selected::default(),
         message: None,
     };
     create_egui_editor(
@@ -233,7 +312,9 @@ pub fn create(
             gui.rescan();
         },
         move |ctx, setter, gui| {
-            shared.collect();
+            for cab in &shared {
+                cab.collect();
+            }
             if let Some(result) = levels.take_calibration() {
                 match result {
                     Calibration::InputDb(db) => {
@@ -242,7 +323,7 @@ pub fn create(
                         setter.end_set_parameter(&params.input_db);
                     }
                     Calibration::OutputChangeDb(db) => {
-                        let output = &params.knobs(params.style.value()).output_db;
+                        let output = &params.amp(gui.selected.amp).chosen().output_db;
                         let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
                         setter.begin_set_parameter(output);
                         setter.set_parameter(output, (output.value() + db).clamp(lo, hi));
@@ -344,7 +425,7 @@ pub fn create(
                         }
                         ui.add_space(24.0);
                         caption(ui, "OUTPUT");
-                        let k = params.knobs(params.style.value());
+                        let k = params.amp(gui.selected.amp).chosen();
                         ui.add(
                             ParamSlider::for_param(&k.output_db, setter).with_width(SLIDER_WIDTH),
                         );
@@ -388,7 +469,7 @@ pub fn create(
                         shared: &shared,
                         gui,
                     };
-                    amp_ui_egui::rack(ui, &mut host);
+                    amp_ui_egui::chain(ui, &mut host);
                 });
         },
     )

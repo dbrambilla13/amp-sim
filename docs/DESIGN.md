@@ -19,7 +19,7 @@ elabora l'audio in tempo reale. Scritto in Rust.
   per un IR registrato scelto dal musicista (vedi «Cassa»), che si spegne quando
   dopo c'è una cassa vera. Nessun IR è incluso: quelli gratuiti trovati non si
   possono ridistribuire.
-- **Riverbero e tremolo** (anche quelli del Twin Reverb).
+- **Tremolo e vibrato** (anche quelli del Twin Reverb). Il riverbero c'è: vedi «Riverbero».
 - Rumore, ronzio, microfonicità.
 
 ## Gli archetipi
@@ -552,7 +552,7 @@ all'ampli arriva circa 1 V.
 
 ## Pedale overdrive
 
-Davanti all'ampli c'è un overdrive verde ispirato al TS808 (`amp-core/src/overdrive.rs`), spento di default. Gira al tasso interno (sovracampionato), prima del primo triodo.
+Davanti all'ampli c'è un overdrive verde ispirato al TS808 (`amp-core/src/overdrive.rs`), spento di default. È un blocco a sé (`amp-core/src/pedal.rs`), con il suo sovracampionamento (lo stesso fattore dell'ampli) e il trim d'ingresso dell'ampli per sentire la chitarra in volt come la sentirebbe l'ampli: così può stare ovunque nella riga, anche dopo l'ampli o la cassa.
 
 - Ingresso: passa alto a 20 Hz (il condensatore d'ingresso del pedale).
 - Stadio di clipping: l'operazionale non invertente con 4,7 kΩ e 56 nF verso massa (passa alto a circa 600 Hz: per questo il TS taglia i bassi e spinge i medi) e, in controreazione, 51 kΩ più il potenziometro Drive da 1 MΩ in parallelo a 51 pF e ai due diodi al silicio in antiparallelo. La tensione sulla controreazione si risolve con Newton a ogni campione (trapezi per i condensatori); l'uscita è l'ingresso più quella tensione, limitata dall'alimentazione a ±4,5 V. I diodi sono simmetrici: armoniche dispari.
@@ -562,6 +562,89 @@ Davanti all'ampli c'è un overdrive verde ispirato al TS808 (`amp-core/src/overd
 Il Drive segue una curva audio, il Tone la curva al quadrato descritta sopra e il Level una lineare; scorrono senza scatti, e con il pedale spento il segnale è identico a prima (test `overdrive_off_leaves_the_amp_untouched`). Nel plugin: interruttore Overdrive e manopole Drive, Tone e Level.
 
 Taratura: lo schema del TS808 dà la struttura; condensatore verso massa, potenziometro Drive, Tone e Level sono stati tarati su nove catture NAM di un TS9 vero a diverse posizioni delle manopole (TONE3000, fuori dal repo), con un segnale di prova a più livelli e frequenze. La distanza media (risposta, guadagno, armoniche) è scesa da 13,6 con i valori dello schema a 5,3. Il vecchio Tone (una quota di alti miscelata) non riusciva a scurire abbastanza: il pedale vero taglia molto sopra 1–2 kHz anche con il Tone a metà. Le prove a orecchio si fanno con `amp-cli render --od --od-drive --od-tone --od-level`.
+
+## Delay
+
+Il blocco delay (`amp-core/src/delay.rs`) sta dopo la cassa e prima dei filtri dell'Out, al
+tasso dell'host: le ripetute portano tutto il suono dell'ampli e restano fuori dalla sua
+saturazione, come con un delay in studio o nel loop effetti. Ordine del segnale nel plugin e
+nell'app: gate, poi i blocchi nell'ordine della riga (di default pedale, ampli, cassa, delay),
+il riverbero sempre per ultimo, i filtri dell'Out. Spento di default; nella griglia è
+un pedale largo 1, una sola copia.
+
+Tre tipi, con gli stessi controlli (Time, Feedback, Tone, Mix) e lo stesso anello di feedback:
+
+| Tipo | Riferimento | Modello | Time |
+| --- | --- | --- | --- |
+| Analog | pedali a BBD (DM-2, Memory Man) | filtro anti-aliasing, chip bucket brigade al suo clock (due da 4096 stadi), filtro di ricostruzione | 20–600 ms |
+| Tape | eco a nastro (Space Echo, Echoplex) | testina di registrazione che satura, nastro con wow e flutter, banda della testina di lettura, motore con inerzia | 50–1000 ms |
+| Digital | | linea pulita letta tra i campioni | 20–2000 ms |
+
+- **Analog**: Time regola il clock come il potenziometro del pedale (`clock = stadi / (2 · tempo)`):
+  a 600 ms il chip gira a 6,8 kHz e le ripetute si scuriscono e fanno aliasing; girando Time il
+  pitch scivola. I due filtri sono Butterworth del quarto ordine a 3,4 kHz (valori tipici di
+  questi pedali, non copiati da uno schema), scritti come somma di sezioni complesse del primo
+  ordine: con l'ingresso tenuto costante nel campione hanno una soluzione esatta in ogni istante,
+  quindi si calcolano proprio sui fronti del clock, che cadono tra i campioni audio. È il metodo
+  di Holters e Parker (DAFx 2018): niente ricampionamento né interpolazione. I secchi saturano
+  dolcemente verso +1,6 dBFS.
+- **Tape**: saturazione morbida alla registrazione; lettura con un passa-alto a 70 Hz e un
+  passa-basso del quarto ordine a 5 kHz con un piccolo picco; la velocità oscilla con un wow
+  casuale lento (rumore filtrato a 1 Hz, ±0,25%) e un flutter a 6,5 Hz (±0,06%). Un cambio di
+  Time arriva in circa 0,6 s, come un motore che accelera. I valori sono tipici, non misurati.
+  Prima idea per una versione più fedele: l'isteresi del nastro (Jiles-Atherton, come ChowTape).
+- **Comune**: Feedback rimanda la ripetuta in ingresso attraverso Tone (passa-basso da 1,2 a
+  16 kHz; sugli originali analogici non c'è, a 10 resta solo il loro circuito) e un passa-alto a
+  90 Hz, quindi le ripetute si scuriscono e si assottigliano; la saturazione del tipo le tiene
+  limitate anche con Feedback al massimo. Mix è il livello delle ripetute sopra il segnale
+  diretto, che passa sempre intero (a 10 la prima ripetuta è forte quanto la nota).
+- **Spento**: il blocco smette di mandare segnale nella linea e le ripetute già partite si
+  spengono da sole (trails). Se non è mai stato acceso l'uscita è uguale all'ingresso, campione
+  per campione. Cambiare tipo mentre suona sfuma il blocco in 10 ms e riparte con le linee vuote.
+- **Parametri dell'host**: `dly_on`, `dly_type` (analog, tape, digital), `dly_time` (ms),
+  `dly_fb`, `dly_tone`, `dly_mix`. Il Time è uno solo per i tre tipi: ognuno lo limita al suo
+  intervallo.
+- **Ascolto**: `amp-cli render in.wav out.wav --cab --delay analog --delay-time 380`.
+
+## Riverbero
+
+Il blocco riverbero (`amp-core/src/reverb.rs`) sta dopo il delay e prima dei filtri dell'Out.
+Entra mono ed esce stereo quando l'uscita ha due canali: ogni lato legge il riverbero da prese
+sue, scorrelate. Il segnale diretto passa sempre intero; Mix aggiunge il riverbero (curva al
+quadrato: a ore 12 il riverbero è a −12 dB). Spento di default; nella griglia è un pedale largo
+1, una sola copia.
+
+Nel riverbero il suono non viene da un circuito ma da molle, lastre o sale, quindi l'approccio è
+ibrido (deciso con Daniele il 17/12/2026): lo schema dove c'è, un modello o un algoritmo nostro
+dove non c'è. Niente IR, per lo stesso problema di licenza della cassa.
+
+| Tipo | Modello | Decay (RT60, da 0 a 10) |
+| --- | --- | --- |
+| Spring | circuito della vasca Fender AB763 / 6G15 attorno a due molle dispersive | 0,8–5 s |
+| Room | FDN a 8 linee, piccolo, poca modulazione, pre-delay 4 ms | 0,3–2,5 s |
+| Plate | FDN più denso e chiaro, pre-delay 1 ms | 0,7–6 s |
+| Hall | FDN grande e modulato, pre-delay 22 ms | 1,2–10 s |
+
+- **Spring**: il driver è una 12AT7 con le due metà in parallelo sul trasformatore della vasca,
+  e prima c'è il condensatore da 500 pF verso 1M, quindi alla vasca arrivano solo medi e alti.
+  Sulle pennate forti il driver satura (lo "splash"). Si risolve con lo stesso stadio a triodo
+  dei preamplificatori: carico di 45,6k e catodo di 4,4k per una metà, B+ alzato perché il
+  trasformatore non fa caduta in continua. La recovery è uno stadio 12AX7 sulla bobina d'uscita
+  (2,25k). La vasca sono due molle, ognuna un anello con 48 allpass "stirati" (Välimäki, Parker
+  e Abel, JAES 2010) che ritardano i bassi più degli alti: ogni eco è un chirp che scende, il
+  "drip". L'anello è filtrato sotto i 4,3 kHz. I guadagni dei due stadi a piccolo segnale si
+  dividono via, così il circuito aggiunge colore e saturazione ma non cambia il livello.
+- **Room, Plate, Hall**: quattro allpass in serie per diffondere, poi una rete di 8 linee con
+  matrice di Householder, guadagni calcolati per l'RT60 e un passa-basso in ogni linea (Tone).
+  La lunghezza delle linee è modulata di poco, perché la coda non suoni metallica.
+- **Comune**: Tone va da scuro a chiaro (smorzamento degli alti nella coda); i tipi sono tarati
+  per suonare forti uguale con lo stesso Mix (entro 6 dB, test `kinds_sound_about_as_loud`).
+  Cambiare tipo sfuma il riverbero in 10 ms e riparte vuoto. Spento, la coda sfuma in 10 ms e
+  il blocco non calcola più niente (niente trails, al contrario del delay).
+- **Parametri dell'host**: `rev_on`, `rev_type` (spring, room, plate, hall), `rev_decay`,
+  `rev_tone`, `rev_mix`.
+- **Ascolto**: `amp-cli render in.wav out.wav --cab --reverb spring --rev-mix 5` (WAV stereo,
+  con la coda).
 
 ## Impostazioni per stile
 
@@ -697,9 +780,9 @@ CPU non cambia in modo misurabile: 23 s di audio in 2,8 s.
 amp-core/    il modello: nessuna dipendenza da plugin o scheda audio
 amp-cli/     elabora WAV offline: test d'ascolto, misure, confronto con ngspice
 amp-ir/      file degli IR della cassa: cartella, lettura WAV, passaggio al thread audio
-amp-ui/      l'interfaccia come dati: rack, moduli, facce; nessuna libreria grafica
+amp-ui/      l'interfaccia come dati: griglia, blocchi, facce; nessuna libreria grafica
 amp-ui-egui/ disegna amp-ui con egui
-amp-plugin/  nih-plug: parametri dell'host → Controls, finestra col rack; si consegna il VST3
+amp-plugin/  nih-plug: parametri dell'host → Controls, finestra con la griglia; si consegna il VST3
 amp-app/     l'app standalone (bin amp-sim-app): audio con cpal, finestra con eframe
 packaging/   Info.plist dell'app per Mac
 xtask/       bundle del plugin: cargo xtask bundle amp-plugin --release
@@ -717,36 +800,41 @@ Regole del percorso audio (`Amp::process` e tutto ciò che chiama):
 
 ## Interfaccia
 
-La finestra del plugin è un **rack**: una riga di 5 slot (il numero sta in
-`amp_ui::SLOTS`, la codifica ne tiene fino a 16), con il segnale che va da
-sinistra (IN) a destra (OUT). Ogni slot è vuoto oppure contiene un modulo:
-**pedale** (l'overdrive), **ampli** o **cassa** (il convolutore per l'IR).
+La finestra del plugin è una **griglia di blocchi** (vedi «Griglia» qui sotto), con il segnale
+che va da sinistra (In) a destra (Out). Ogni cella è vuota oppure contiene un blocco:
+**pedale** (l'overdrive), **ampli**, **cassa** (il convolutore per l'IR), **delay** o **riverbero**.
 
 | Regola | Perché |
 | --- | --- |
-| un modulo per tipo | i parametri dell'host devono essere fissi: con due copie dello stesso pedale l'automazione non saprebbe a quale va |
-| pedali prima dell'ampli, cassa dopo | il DSP fa girare il pedale al livello della chitarra, dentro il sovracampionamento davanti al preamplificatore, e la cassa sull'uscita del finale |
-| l'ampli non si toglie | senza ampli non c'è un percorso dal pedale alla cassa |
+| fino a 4 pedali, 2 ampli e 2 casse; un delay e un riverbero | ogni copia ha i suoi parametri nell'host, che devono essere fissi; il delay e il riverbero stanno a fine catena |
+| rami paralleli dove si vuole, blocchi in qualsiasi ordine; il riverbero sulla riga principale, per ultimo, dopo che tutti i rami si sono uniti | ogni blocco è indipendente e il DSP li fa girare come sono disegnati; il riverbero rende il segnale stereo, e gli altri blocchi sono mono |
+| ogni blocco si toglie, anche l'ampli | un blocco fuori dalla griglia è in bypass; i suoi parametri restano |
 
-Un modulo tolto dal rack è spento; i suoi parametri restano. Il rack si salva
-nel progetto (`persist = "rack"`, un `u64`, 4 bit per slot); i codici dei
-moduli non si rinumerano mai.
-
-**Due viste.** Nella vista **catena** tutti i moduli sono piccoli e in sola
-lettura: qui si sistemano gli slot (sposta, togli, aggiungi). Se la catena non sta
-nella finestra scorre sull'asse x (rotella o trascinamento). Un clic su un modulo
-fa zoomare la camera su quello: nella vista **modulo** si vede solo il modulo che
-si modifica, grande, con i controlli attivi; gli altri restano nascosti. ‹ › (o le
-frecce) scorrono al modulo vicino, Chain (o Esc) torna alla catena. La mini-mappa
-nella barra in alto dice dove si è e porta agli altri moduli.
+**Due viste.** Nella vista **catena** ogni blocco è una piastrella semplice, alta un'unità e
+larga quanto il suo formato: nome (per l'ampli il modello), un disegnino del blocco, una riga su
+com'è regolato (Drive, IR, gate, filtri) e la spia di accensione, che con un clic lo mette in
+bypass (in grigio). Qui si sistema la catena: si trascina una piastrella su un'altra cella per
+spostarla, × la toglie, il + di una cella vuota offre i blocchi; In e Out si tolgono e tornano
+con «+ IN» / «+ OUT». Sotto la griglia: «−» sotto una colonna vuota la toglie, «+ COLUMN» ne aggiunge
+una prima dell'Out, «+ BRANCH» aggiunge un ramo su tutte le colonne che il riverbero lascia
+libere. Sopra ogni ramo, «‹ ›» spostano dove si stacca e dove si riunisce; «×» toglie un ramo
+vuoto. Sotto ancora, per ogni percorso, livello (−30…+6 dB) e pan, trascinando di lato (doppio
+clic: valore di default). La catena accetta solo quello che il DSP sa seguire (`sound_follows`
+in `amp-ui-egui`). Se la
+catena non sta nella finestra scorre sull'asse x (rotella o trascinamento). Un clic su un
+blocco lo fa crescere fino alla vista **modulo**: si vede solo la sua faccia, grande, con i
+controlli attivi. ‹ › (o le frecce) passano al blocco vicino, Chain (o Esc) torna alla catena.
+La mini-mappa nella barra in alto dice dove si è e porta agli altri blocchi.
 
 **Facce.** Ogni modulo è disegnato in modo schematico, linee bianche su nero, con
 un solo colore d'accento (ambra) per le spie e per il valore che si sta
 cambiando. Ogni faccia ha la sua misura e tutte usano la stessa scala, così i
 moduli restano in proporzione: il pedale è alto e stretto, l'ampli è una
 **testata** larga e bassa (maniglia, tela con la targhetta che sceglie il modello,
-pannello con ingresso, manopole in fila e spia), la cassa una 4×12 con il
-caricatore dell'IR sotto. Nei controlli si segue l'originale: nomi e ordine del
+pannello con ingresso, manopole in fila e spia), la cassa una 4×12
+quadrata con la griglia quadrata (i coni distano fra loro quanto dal bordo, in
+orizzontale e in verticale) e sotto la scelta dell'IR, cartella, rescan e interruttore. In ha il jack della chitarra e il noise gate, Out i due filtri
+con le loro spie e il jack d'uscita. Nei controlli si segue l'originale: nomi e ordine del
 pannello. I controlli che l'originale non ha restano, in grigio e nel posto che
 avrebbero su un pannello della stessa famiglia (il Mid del Chime nel tone stack, il
 Master del Crunch prima del volume come sul 2203), perché agiscono sul suono come sempre: toglierli (fermandoli a ore 12)
@@ -762,19 +850,109 @@ cambiava il suono dei progetti già salvati.
 | Modern High Gain | Pre Gain, Low, Mid, High, Post Gain, Presence | |
 
 Non ci sono ancora: il Volume II del 1959 (due volumi al posto di Gain più
-Jumper: tocca la rete del volume nel DSP), il Resonance del 5150, riverbero e
-vibrato del Twin (fuori dal progetto).
+Jumper: tocca la rete del volume nel DSP), il Resonance del 5150, il vibrato del Twin
+(fuori dal progetto); il riverbero è un blocco a sé.
+
+**Griglia.** Il rack di 5 slot è diventato una griglia di blocchi tra un
+blocco **In** e un blocco **Out**, tutti e due removibili (il gate sta nell'In, i filtri
+nell'Out). La riga in alto è la catena principale e attraversa tutte le colonne; ogni riga sotto
+è un **ramo parallelo** che copre un tratto di colonne: il segnale si divide subito prima del
+tratto, passa per i blocchi del ramo insieme alla catena principale e si riunisce subito dopo.
+Così ci si può dividere dopo qualunque blocco e riunirsi prima dell'Out.
+
+| Regola | Valore |
+| --- | --- |
+| righe | fino a 4: la principale e 3 rami |
+| colonne | fino a 8, In e Out esclusi |
+| larghezza dei blocchi (altezza sempre 1) | In e Out ½, pedale 1, cassa 1, ampli 2; 3 è per blocchi futuri |
+| copie per tipo | pedale 4, ampli 2, cassa 2, delay 1, riverbero 1, ognuna con i suoi parametri (i parametri dell'host devono essere fissi) |
+| blocco spento | sempre bypass, anche l'ampli: il segnale passa pulito |
+| unione dei rami | livello e pan per ramo |
+
+La griglia contiene solo dove stanno i blocchi (`amp_ui::grid`); acceso/spento e il mix dei rami
+sono parametri dell'host, così si automatizzano. Si salva nel progetto come testo
+(`persist = "grid"`, `Grid::encode`, che inizia con la versione `g1`); un progetto salvato con il
+rack (`persist = "rack"`, che resta solo per aprirli) si apre con `Grid::from_rack_bits`: gli
+stessi slot nella riga principale, con In e Out. Il thread audio non legge il testo: sa quali
+blocchi ci sono da un `AtomicU64` e prende la griglia stessa (è `Copy`) con `try_lock`,
+tenendo quella di prima se il lock è occupato.
+
+**Percorsi** (`amp_ir::rig`, `amp_core::mix`). Il plugin e l'app fanno girare la griglia con lo
+stesso `Rig`: il gate, poi colonna per colonna (`Grid::for_each_step`) i rami che partono lì
+prendono una copia del segnale della riga principale, girano i blocchi della riga e dei rami,
+e i rami che finiscono lì si sommano alla riga principale al loro livello, in mono. Un ramo che
+arriva all'ultima colonna va all'Out accanto alla riga principale: lì ogni percorso ha anche il
+suo pan (a potenza costante, il centro a guadagno unitario su ogni lato), e l'uscita è stereo.
+Con il riverbero il pan della riga principale bilancia i due lati del suo segnale stereo. Su
+un'uscita mono tutto si somma. Parametri nuovi dell'host: `row0_lvl`…`row3_lvl`,
+`row0_pan`…`row3_pan` (riga 0 la principale).
+
+**Copie** (`Host::select`). Ogni copia di un blocco è un blocco a sé, con i suoi parametri: la
+prima tiene gli id di prima (`style`, `gain`…, `od_on`…, `cab`, `amp_on`, `jumped`, IR in
+`cab-ir`), le altre li hanno nuovi con un prefisso: `amp2_…` per il secondo ampli (stile,
+manopole di ogni stile, `amp2_jumped`, `amp2_amp_on`), `od2_…`, `od3_…`, `od4_…` per i pedali,
+`cab2` e l'IR in `cab2-ir` per la seconda cassa. Le facce non sanno quale copia mostrano: prima
+di disegnare una piastrella o una faccia il renderer chiama `Host::select` con il blocco, e i
+binding, il modello d'ampli e l'IR si riferiscono a quella copia. Tra un frame e l'altro resta
+la prima copia di ogni tipo, o il blocco aperto nella vista modulo: l'Output della barra in basso
+è di quell'ampli. Input, gate, carico del cono e filtri restano uno solo per tutti. Il «+» di
+una cella vuota aggiunge la prima copia libera; le piastrelle delle copie dopo la prima hanno il
+numero nel nome («OVERDRIVE 2», «BRITISH LEAD 2»).
+
+**In, Out e bypass** (`amp_core::gate`, `amp_core::filters`). Il blocco In ha un **noise
+gate**, spento di default: un inseguitore di picco sulla chitarra, prima di ogni blocco,
+lo apre sopra la soglia (−90…−20 dBFS, default −60) e lo chiude 6 dB sotto, dopo 40 ms;
+l'apertura dura mezzo millisecondo, la chiusura il Release (5–500 ms, default 80). Il blocco
+Out ha un **passa-alto** (20–400 Hz, default 80) e un **passa-basso** (2–20 kHz, default 8k),
+12 dB/ottava (Butterworth), spenti di default e dopo la cassa: filtri a variabili di stato in
+forma TPT, che restano stabili mentre si gira la frequenza. Ogni blocco spento è un
+**bypass**, con una dissolvenza breve: l'ampli spento lascia passare quello che riceve al livello d'ingresso, qualunque sia il trim, e non viene calcolato. Parametri nuovi
+dell'host: `amp_on`, `gate_on`, `gate_thr`, `gate_rel`, `hpf_on`, `hpf_hz`, `lpf_on`, `lpf_hz`.
+
+**Design system.** I valori del look stanno in un posto solo, `amp_ui::theme`, senza
+librerie grafiche; `amp_ui_egui::theme` li traduce in colori egui. Niente si disegna con un
+colore che non è lì.
+
+| Token | Dove |
+| --- | --- |
+| `BLACK` | fondo di tutto |
+| `WHITE` | linee e testo principali |
+| `GREY` | linee e testo secondari (circa 7:1 sul nero) |
+| `MUTED` | etichette che restano leggibili ma fanno un passo indietro (mini-mappa) |
+| `OFF` | controlli spenti e quelli che il pannello originale non ha |
+| `BORDER` | bordo di pulsanti e campi a riposo |
+| `DIM` | bordi delle celle e separatori dentro una faccia, bordo dei meter |
+| `RULE` | righe tra le barre della finestra |
+| `FAINT` | trame (tela della griglia) e la parte vuota dei meter |
+| `ACCENT` (ambra) | spie, valore che si sta cambiando, selezione, livello dei meter |
+| `ALERT` (rosso) | qualcosa non va: meter a fondo scala, errore audio |
+| `OK` (verde) | qualcosa funziona, nella barra di stato: audio attivo |
+
+Linee: 1,5 punti per i contorni (`line::NORMAL`), 1 per i dettagli (`line::FINE`), scalate
+con la faccia. I **meter** sono rettangoli piatti: vuoti in `FAINT`, pieni in `ACCENT` da
+−60 dBFS a 0, in `ALERT` a fondo scala, con il livello in dB scritto sopra
+(`amp_ui_egui::meter`); il picco scende di 1 dB per fotogramma.
+
+**Icona.** Una testata a linee bianche su nero, con quattro manopole e la spia ambra, su un
+quadrato arrotondato. È disegnata in codice (`amp_ui::icon::rgba`), così non ci sono immagini
+in git: l'app la usa per la finestra (barra del titolo e barra delle applicazioni su Windows),
+e per il pacchetto Mac `packaging/macos/icon.sh` la scrive a tutte le misure
+(`cargo run -p amp-ui --example icon -- DIR`) e la impacchetta con `iconutil` in
+`AppIcon.icns`. Su Windows `amp-app/build.rs` scrive un `.ico` (`amp_ui::icon::ico`, PNG da 16
+a 256 pixel) e lo incorpora nell'eseguibile con `winresource`, così Esplora file, il menu Start e
+i collegamenti mostrano l'icona; le due dipendenze di build servono solo compilando su Windows.
+I plugin (VST3, CLAP) non hanno un'icona: le DAW non ne mostrano.
 
 **Stack.** egui, lo stesso dell'app standalone, per ora. Le primitive sono
 separate dal disegno, così cambiare toolkit vuol dire scrivere un renderer e
 basta:
 
-- `amp-ui`: il rack, i tipi di modulo e le facce come dati (forme, controlli
+- `amp-ui`: la griglia, i tipi di blocco e le facce come dati (forme, controlli
   con nome originale, posizione e parametro collegato, in unità della faccia;
   la testata è 600 × 260, il pedale 176 × 360). Nessuna libreria grafica. Il trait `Host` è ciò che un renderer
   legge e cambia.
-- `amp-ui-egui`: disegna il rack con egui: le due viste sono la stessa fila di
-  moduli vista da una camera che zooma e scorre.
+- `amp-ui-egui`: disegna la griglia con egui (`chain.rs`: le piastrelle e lo zoom sulla
+  faccia; `lib.rs`: le facce e i controlli).
   `cargo run -p amp-ui-egui --example preview` lo apre in una finestra sua, con
   valori in memoria, per lavorare sull'aspetto senza un host.
 - `amp-plugin`: implementa `Host` sui parametri dell'host e aggiunge le due
@@ -783,7 +961,7 @@ basta:
   apre la finestra vera del plugin senza host, per guardarla (per suonare c'è
   l'app).
 - `amp-app`: implementa `Host` sulle impostazioni salvate in `settings.json`
-  e usa lo stesso rack e le stesse barre del plugin, con in più i misuratori
+  e usa la stessa griglia e le stesse barre del plugin, con in più i misuratori
   d'ingresso e d'uscita, la barra di stato dell'audio e il pannello apribile
   **Audio settings**.
 
@@ -885,7 +1063,9 @@ prove su un Mac sono rimaste mute per questo. L'app ha invece un pannello
 
 - dispositivo d'ingresso e d'uscita (o quelli di sistema), l'ingresso della
   chitarra tra tutti quelli del dispositivo, la coppia d'uscite, sample rate e
-  buffer (32–1024); ogni cambio riapre l'audio, e tutto si salva in
+  buffer (32–1024); ogni cambio (e il pulsante **Restart audio**) chiude subito gli
+  stream e li riapre dopo due secondi, perché CoreAudio e i driver USB si assestino:
+  cambi di fila spostano in avanti l'unico riavvio. Tutto si salva in
   `~/Library/Application Support/Amp Sim/settings.json` con i controlli;
 - ogni dispositivo si apre con tutti i suoi canali (cpal, CoreAudio). La
   callback d'ingresso prende il canale della chitarra e lo spinge in un ring
@@ -897,8 +1077,8 @@ prove su un Mac sono rimaste mute per questo. L'app ha invece un pannello
 - misuratori di picco d'ingresso e d'uscita e lo stato dell'audio (o l'errore)
   in cima alla finestra, così si vede subito se arriva segnale.
 
-I controlli, tutti e sei gli stili e il rack sono quelli del plugin (con i moduli
-fuori dal rack spenti e gli stessi valori di partenza); la cassa e la cartella
+I controlli, tutti e sei gli stili e la griglia sono quelli del plugin (con i blocchi
+fuori dalla griglia spenti e gli stessi valori di partenza); la cassa e la cartella
 degli IR sono le stesse (`amp-ir`), e tutto si salva in `settings.json`.
 
 **Finestra del plugin**: egui tramite `nih_plug_egui`, su OpenGL. Ogni widget è
@@ -948,6 +1128,14 @@ della versione corrente, così non si alza la versione senza scrivere le novità
    `Amp-Sim-macOS.zip` e `Amp-Sim-Windows.zip`.
 
 Nomi fissi perché il sito scarica sempre da `releases/latest/download/<nome>`.
+
+**Pre-release.** Per una versione di prova si mette in `Cargo.toml` una versione con un
+suffisso (`0.3.0-beta.1`, `0.3.0-rc.1`), con la sua sezione `## 0.3.0-beta.1` nel changelog, e
+si lancia Release con la casella **Pre-release**. Il workflow rifiuta un suffisso senza la
+casella e la casella senza suffisso. GitHub la segna come pre-release: `releases/latest`, e
+quindi il sito e `install.sh --release`, restano sull'ultima versione stabile; la pre-release si
+scarica dalla pagina Releases. Per una build senza release basta lanciare a mano i workflow
+macOS o Windows su un branch e scaricare gli artifact.
 
 **Pacchetti.** Mac: la cartella `Amp Sim` con `Amp Sim.vst3`, `Amp Sim.app` (universali, firma
 ad hoc), `install.sh` e `Install Amp Sim.command`, che lancia `install.sh --bundles` sulla
