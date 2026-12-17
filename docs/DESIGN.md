@@ -1127,6 +1127,14 @@ della versione corrente, così non si alza la versione senza scrivere le novità
 
 Nomi fissi perché il sito scarica sempre da `releases/latest/download/<nome>`.
 
+**Pre-release.** Per una versione di prova si mette in `Cargo.toml` una versione con un
+suffisso (`0.3.0-beta.1`, `0.3.0-rc.1`), con la sua sezione `## 0.3.0-beta.1` nel changelog, e
+si lancia Release con la casella **Pre-release**. Il workflow rifiuta un suffisso senza la
+casella e la casella senza suffisso. GitHub la segna come pre-release: `releases/latest`, e
+quindi il sito e `install.sh --release`, restano sull'ultima versione stabile; la pre-release si
+scarica dalla pagina Releases. Per una build senza release basta lanciare a mano i workflow
+macOS o Windows su un branch e scaricare gli artifact.
+
 **Pacchetti.** Mac: la cartella `Amp Sim` con `Amp Sim.vst3`, `Amp Sim.app` (universali, firma
 ad hoc), `install.sh` e `Install Amp Sim.command`, che lancia `install.sh --bundles` sulla
 cartella: installa, toglie la quarantena, rifirma se serve e scarica gli IR. Windows: la
