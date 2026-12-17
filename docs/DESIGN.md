@@ -938,8 +938,10 @@ quadrato arrotondato. È disegnata in codice (`amp_ui::icon::rgba`), così non c
 in git: l'app la usa per la finestra (barra del titolo e barra delle applicazioni su Windows),
 e per il pacchetto Mac `packaging/macos/icon.sh` la scrive a tutte le misure
 (`cargo run -p amp-ui --example icon -- DIR`) e la impacchetta con `iconutil` in
-`AppIcon.icns`. L'eseguibile di Windows non ha ancora l'icona incorporata (serve una risorsa
-`.ico` al momento della compilazione).
+`AppIcon.icns`. Su Windows `amp-app/build.rs` scrive un `.ico` (`amp_ui::icon::ico`, PNG da 16
+a 256 pixel) e lo incorpora nell'eseguibile con `winresource`, così Esplora file, il menu Start e
+i collegamenti mostrano l'icona; le due dipendenze di build servono solo compilando su Windows.
+I plugin (VST3, CLAP) non hanno un'icona: le DAW non ne mostrano.
 
 **Stack.** egui, lo stesso dell'app standalone, per ora. Le primitive sono
 separate dal disegno, così cambiare toolkit vuol dire scrivere un renderer e
@@ -1124,6 +1126,14 @@ della versione corrente, così non si alza la versione senza scrivere le novità
    `Amp-Sim-macOS.zip` e `Amp-Sim-Windows.zip`.
 
 Nomi fissi perché il sito scarica sempre da `releases/latest/download/<nome>`.
+
+**Pre-release.** Per una versione di prova si mette in `Cargo.toml` una versione con un
+suffisso (`0.3.0-beta.1`, `0.3.0-rc.1`), con la sua sezione `## 0.3.0-beta.1` nel changelog, e
+si lancia Release con la casella **Pre-release**. Il workflow rifiuta un suffisso senza la
+casella e la casella senza suffisso. GitHub la segna come pre-release: `releases/latest`, e
+quindi il sito e `install.sh --release`, restano sull'ultima versione stabile; la pre-release si
+scarica dalla pagina Releases. Per una build senza release basta lanciare a mano i workflow
+macOS o Windows su un branch e scaricare gli artifact.
 
 **Pacchetti.** Mac: la cartella `Amp Sim` con `Amp Sim.vst3`, `Amp Sim.app` (universali, firma
 ad hoc), `install.sh` e `Install Amp Sim.command`, che lancia `install.sh --bundles` sulla
