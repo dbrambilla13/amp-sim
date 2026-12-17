@@ -40,6 +40,8 @@ struct Selected {
     pedal: usize,
     amp: usize,
     cab: usize,
+    delay: usize,
+    reverb: usize,
 }
 
 /// The window's own state: the IR folder and the files found in it.
@@ -103,6 +105,8 @@ impl PluginHost<'_> {
         let amp = p.amp(sel.amp);
         let k = amp.chosen();
         let pedal = p.pedal(sel.pedal);
+        let delay = p.delay(sel.delay);
+        let reverb = p.reverb(sel.reverb);
         match binding {
             Binding::Amp(control) => Target::Float(match control {
                 AmpControl::Gain => &k.gain,
@@ -126,17 +130,17 @@ impl PluginHost<'_> {
             Binding::HighPassHz => Target::Float(&p.high_pass_hz),
             Binding::LowPassOn => Target::Switch(&p.low_pass_on),
             Binding::LowPassHz => Target::Float(&p.low_pass_hz),
-            Binding::DelayOn => Target::Switch(&p.dly_on),
-            Binding::DelayKind => Target::DelayType(&p.dly_type),
-            Binding::DelayTime => Target::Float(&p.dly_time),
-            Binding::DelayFeedback => Target::Float(&p.dly_feedback),
-            Binding::DelayTone => Target::Float(&p.dly_tone),
-            Binding::DelayMix => Target::Float(&p.dly_mix),
-            Binding::ReverbOn => Target::Switch(&p.reverb_on),
-            Binding::ReverbType => Target::ReverbType(&p.reverb_type),
-            Binding::ReverbDecay => Target::Float(&p.reverb_decay),
-            Binding::ReverbTone => Target::Float(&p.reverb_tone),
-            Binding::ReverbMix => Target::Float(&p.reverb_mix),
+            Binding::DelayOn => Target::Switch(&delay.on),
+            Binding::DelayKind => Target::DelayType(&delay.kind),
+            Binding::DelayTime => Target::Float(&delay.time),
+            Binding::DelayFeedback => Target::Float(&delay.feedback),
+            Binding::DelayTone => Target::Float(&delay.tone),
+            Binding::DelayMix => Target::Float(&delay.mix),
+            Binding::ReverbOn => Target::Switch(&reverb.on),
+            Binding::ReverbType => Target::ReverbType(&reverb.kind),
+            Binding::ReverbDecay => Target::Float(&reverb.decay),
+            Binding::ReverbTone => Target::Float(&reverb.tone),
+            Binding::ReverbMix => Target::Float(&reverb.mix),
             Binding::PathLevel(row) => Target::Float(match row {
                 0 => &p.row0_level,
                 1 => &p.row1_level,
@@ -218,7 +222,8 @@ impl Host for PluginHost<'_> {
             BlockKind::Overdrive => sel.pedal = copy,
             BlockKind::Amp => sel.amp = copy,
             BlockKind::Cab => sel.cab = copy,
-            BlockKind::Delay | BlockKind::Reverb => {}
+            BlockKind::Delay => sel.delay = copy,
+            BlockKind::Reverb => sel.reverb = copy,
         }
     }
 

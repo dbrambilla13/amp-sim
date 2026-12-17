@@ -100,8 +100,8 @@ impl BlockKind {
             BlockKind::Overdrive => 4,
             BlockKind::Amp => 2,
             BlockKind::Cab => 2,
-            BlockKind::Delay => 1,
-            BlockKind::Reverb => 1,
+            BlockKind::Delay => 4,
+            BlockKind::Reverb => 4,
         }
     }
 
@@ -281,6 +281,18 @@ impl Grid {
                 }
             }
         }
+    }
+
+    /// The reverb that runs stereo on a stereo Out: the main row's last block, when it is a
+    /// reverb and every branch has merged before its column. Every other reverb runs mono,
+    /// like the other blocks.
+    pub fn stereo_reverb(&self) -> Option<BlockId> {
+        let (col, id) = (0..self.cols())
+            .rev()
+            .find_map(|c| self.cells[0][c].map(|id| (c, id)))?;
+        let merged =
+            (1..self.rows()).all(|r| self.spans[r].is_none_or(|s| (s.last as usize) < col));
+        (id.kind == BlockKind::Reverb && merged).then_some(id)
     }
 
     /// The first copy of `kind` not in the grid, for adding one.
@@ -733,5 +745,23 @@ mod tests {
         let g = Grid::decode("g1;3;io;o0,z0,a0").expect("unknown kind becomes empty");
         assert_eq!(g.get(0, 1), None);
         assert_eq!(g.get(0, 2), Some(id(Amp, 0)));
+    }
+
+    #[test]
+    fn only_a_reverb_last_on_the_main_row_after_every_merge_is_stereo() {
+        let mut g = Grid::default();
+        assert_eq!(g.stereo_reverb(), None, "the last block is the cabinet");
+        assert!(g.place(id(Reverb, 0), 0, 4));
+        assert_eq!(g.stereo_reverb(), Some(id(Reverb, 0)));
+        assert!(g.place(id(Reverb, 1), 0, 3));
+        assert_eq!(
+            g.stereo_reverb(),
+            Some(id(Reverb, 0)),
+            "the one before is mono"
+        );
+        assert!(g.add_branch(Span { first: 1, last: 3 }));
+        assert_eq!(g.stereo_reverb(), Some(id(Reverb, 0)));
+        assert!(g.set_span(1, Span { first: 1, last: 4 }));
+        assert_eq!(g.stereo_reverb(), None, "a branch still runs beside it");
     }
 }

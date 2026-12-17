@@ -96,6 +96,8 @@ struct Selected {
     pedal: usize,
     amp: usize,
     cab: usize,
+    delay: usize,
+    reverb: usize,
 }
 
 impl App {
@@ -457,6 +459,8 @@ impl Host for App {
         let model = amp.model(sel.amp);
         let k = model.knobs();
         let pedal = amp.pedal(sel.pedal);
+        let delay = amp.delay(sel.delay);
+        let reverb = amp.reverb(sel.reverb);
         match binding {
             Binding::Amp(control) => match control {
                 AmpControl::Gain => k.gain / 10.0,
@@ -480,19 +484,19 @@ impl Host for App {
             Binding::HighPassHz => binding.scale().travel(amp.filters.high_pass_hz),
             Binding::LowPassOn => f32::from(u8::from(amp.filters.low_pass)),
             Binding::LowPassHz => binding.scale().travel(amp.filters.low_pass_hz),
-            Binding::DelayOn => f32::from(u8::from(amp.delay.on)),
+            Binding::DelayOn => f32::from(u8::from(delay.on)),
             Binding::DelayKind => binding
                 .scale()
-                .travel(face::delay_kind_index(amp.delay.kind.into()) as f32),
-            Binding::DelayTime => binding.scale().travel(amp.delay.time_ms),
-            Binding::DelayFeedback => amp.delay.feedback / 10.0,
-            Binding::DelayTone => amp.delay.tone / 10.0,
-            Binding::DelayMix => amp.delay.mix / 10.0,
-            Binding::ReverbOn => f32::from(u8::from(amp.reverb.on)),
-            Binding::ReverbType => binding.scale().travel(amp.reverb.kind.index() as f32),
-            Binding::ReverbDecay => amp.reverb.decay / 10.0,
-            Binding::ReverbTone => amp.reverb.tone / 10.0,
-            Binding::ReverbMix => amp.reverb.mix / 10.0,
+                .travel(face::delay_kind_index(delay.kind.into()) as f32),
+            Binding::DelayTime => binding.scale().travel(delay.time_ms),
+            Binding::DelayFeedback => delay.feedback / 10.0,
+            Binding::DelayTone => delay.tone / 10.0,
+            Binding::DelayMix => delay.mix / 10.0,
+            Binding::ReverbOn => f32::from(u8::from(reverb.on)),
+            Binding::ReverbType => binding.scale().travel(reverb.kind.index() as f32),
+            Binding::ReverbDecay => reverb.decay / 10.0,
+            Binding::ReverbTone => reverb.tone / 10.0,
+            Binding::ReverbMix => reverb.mix / 10.0,
             Binding::PathLevel(row) => amp
                 .paths
                 .get(row as usize)
@@ -541,21 +545,23 @@ impl Host for App {
             Binding::HighPassHz => amp.filters.high_pass_hz = binding.scale().plain(value),
             Binding::LowPassOn => amp.filters.low_pass = on,
             Binding::LowPassHz => amp.filters.low_pass_hz = binding.scale().plain(value),
-            Binding::DelayOn => amp.delay.on = on,
+            Binding::DelayOn => amp.delay_mut(sel.delay).on = on,
             Binding::DelayKind => {
-                amp.delay.kind = face::delay_kind_at(binding.scale().plain(value)).into();
+                amp.delay_mut(sel.delay).kind =
+                    face::delay_kind_at(binding.scale().plain(value)).into();
             }
-            Binding::DelayTime => amp.delay.time_ms = binding.scale().plain(value),
-            Binding::DelayFeedback => amp.delay.feedback = knob,
-            Binding::DelayTone => amp.delay.tone = knob,
-            Binding::DelayMix => amp.delay.mix = knob,
-            Binding::ReverbOn => amp.reverb.on = on,
+            Binding::DelayTime => amp.delay_mut(sel.delay).time_ms = binding.scale().plain(value),
+            Binding::DelayFeedback => amp.delay_mut(sel.delay).feedback = knob,
+            Binding::DelayTone => amp.delay_mut(sel.delay).tone = knob,
+            Binding::DelayMix => amp.delay_mut(sel.delay).mix = knob,
+            Binding::ReverbOn => amp.reverb_mut(sel.reverb).on = on,
             Binding::ReverbType => {
-                amp.reverb.kind = ReverbType::from_index(binding.scale().plain(value) as usize)
+                amp.reverb_mut(sel.reverb).kind =
+                    ReverbType::from_index(binding.scale().plain(value) as usize)
             }
-            Binding::ReverbDecay => amp.reverb.decay = knob,
-            Binding::ReverbTone => amp.reverb.tone = knob,
-            Binding::ReverbMix => amp.reverb.mix = knob,
+            Binding::ReverbDecay => amp.reverb_mut(sel.reverb).decay = knob,
+            Binding::ReverbTone => amp.reverb_mut(sel.reverb).tone = knob,
+            Binding::ReverbMix => amp.reverb_mut(sel.reverb).mix = knob,
             Binding::PathLevel(row) => {
                 if let Some(p) = amp.paths.get_mut(row as usize) {
                     p.level_db = binding.scale().plain(value);
@@ -577,7 +583,8 @@ impl Host for App {
             BlockKind::Overdrive => self.selected.pedal = copy,
             BlockKind::Amp => self.selected.amp = copy,
             BlockKind::Cab => self.selected.cab = copy,
-            BlockKind::Delay | BlockKind::Reverb => {}
+            BlockKind::Delay => self.selected.delay = copy,
+            BlockKind::Reverb => self.selected.reverb = copy,
         }
     }
 
