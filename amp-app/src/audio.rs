@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use amp_core::{Amp, Controls};
+use amp_core::{Amp, Controls, FilterControls, OutFilters};
 use amp_ir::{CabShared, CabStage, LevelShared, LevelStage};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
@@ -84,6 +84,8 @@ pub fn outputs() -> Vec<DeviceInfo> {
 pub struct Live {
     pub controls: Controls,
     pub cab: bool,
+    /// The Out block's filters, after the cabinet.
+    pub filters: FilterControls,
 }
 
 pub struct Shared {
@@ -248,6 +250,12 @@ impl Engine {
                 amp,
                 cab: CabStage::new(rate as f32, BLOCK),
                 cab_on: live.cab,
+                out_filters: {
+                    let mut f = OutFilters::new(rate as f32);
+                    f.set_controls(live.filters);
+                    f.reset();
+                    f
+                },
                 levels: LevelStage::new(rate as f32),
                 consumer,
                 mono: vec![0.0; BLOCK],
@@ -318,6 +326,7 @@ struct OutputState {
     amp: Amp,
     cab: CabStage,
     cab_on: bool,
+    out_filters: OutFilters,
     levels: LevelStage,
     consumer: rtrb::Consumer<f32>,
     mono: Vec<f32>,
@@ -356,6 +365,7 @@ impl OutputState {
         if let Ok(live) = self.shared.controls.try_lock() {
             self.amp.set_controls(live.controls);
             self.cab_on = live.cab;
+            self.out_filters.set_controls(live.filters);
         }
         self.cab.take_new(&self.shared.cab);
 
@@ -399,6 +409,7 @@ impl OutputState {
             self.levels.before(mono, &self.shared.levels);
             self.amp.process(mono);
             self.cab.process(mono, self.cab_on);
+            self.out_filters.process(mono);
             self.levels.after(mono, &self.shared.levels);
             let out = &mut data[done * self.channels..(done + n) * self.channels];
             for (frame, &v) in out.chunks_exact_mut(self.channels).zip(mono.iter()) {
@@ -486,6 +497,7 @@ mod tests {
         let shared = Arc::new(Shared::new(Live {
             controls: Controls::default(),
             cab: false,
+            filters: FilterControls::default(),
         }));
         let (producer, consumer) = rtrb::RingBuffer::new(8192);
         let mut input = InputState {
@@ -501,6 +513,7 @@ mod tests {
             amp,
             cab: CabStage::new(48_000.0, BLOCK),
             cab_on: false,
+            out_filters: OutFilters::new(48_000.0),
             levels: LevelStage::new(48_000.0),
             consumer,
             mono: vec![0.0; BLOCK],

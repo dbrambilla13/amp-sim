@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use amp_core::{Archetype, Controls};
+use amp_core::{Archetype, Controls, FilterControls, GateControls};
 use amp_ui::{ModuleKind, Rack};
 
 use crate::audio::Live;
@@ -160,6 +160,54 @@ pub struct Amp {
     pub cab_ir: String,
     /// The rack's slots (`Rack::to_bits`).
     pub rack: u64,
+    /// The amp block on, or bypassed.
+    pub amp_on: bool,
+    /// The In block's noise gate.
+    pub gate: Gate,
+    /// The Out block's filters.
+    pub filters: Filters,
+}
+
+/// The In block's noise gate.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Gate {
+    pub on: bool,
+    pub threshold_db: f32,
+    pub release_ms: f32,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        let g = GateControls::default();
+        Self {
+            on: g.on,
+            threshold_db: g.threshold_db,
+            release_ms: g.release_ms,
+        }
+    }
+}
+
+/// The Out block's filters.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Filters {
+    pub high_pass: bool,
+    pub high_pass_hz: f32,
+    pub low_pass: bool,
+    pub low_pass_hz: f32,
+}
+
+impl Default for Filters {
+    fn default() -> Self {
+        let f = FilterControls::default();
+        Self {
+            high_pass: f.high_pass,
+            high_pass_hz: f.high_pass_hz,
+            low_pass: f.low_pass,
+            low_pass_hz: f.low_pass_hz,
+        }
+    }
 }
 
 impl Default for Amp {
@@ -179,6 +227,9 @@ impl Default for Amp {
             cab: true,
             cab_ir: String::new(),
             rack: Rack::default().to_bits(),
+            amp_on: true,
+            gate: Gate::default(),
+            filters: Filters::default(),
         }
     }
 }
@@ -232,6 +283,12 @@ impl Amp {
                 tone: self.pedal.tone / 10.0,
                 level: self.pedal.level / 10.0,
             },
+            amp_on: self.amp_on,
+            gate: GateControls {
+                on: self.gate.on,
+                threshold_db: self.gate.threshold_db,
+                release_ms: self.gate.release_ms,
+            },
         }
     }
 
@@ -240,6 +297,12 @@ impl Amp {
         Live {
             controls: self.controls(),
             cab: self.cab && self.rack().contains(ModuleKind::Cab),
+            filters: FilterControls {
+                high_pass: self.filters.high_pass,
+                high_pass_hz: self.filters.high_pass_hz,
+                low_pass: self.filters.low_pass,
+                low_pass_hz: self.filters.low_pass_hz,
+            },
         }
     }
 }

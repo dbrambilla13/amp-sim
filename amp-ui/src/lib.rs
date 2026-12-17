@@ -5,6 +5,7 @@
 
 pub mod face;
 pub mod faces;
+pub mod grid;
 pub mod icon;
 pub mod rack;
 pub mod theme;

@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
-use amp_core::{Amp, Archetype, Controls};
+use amp_core::{Amp, Archetype, Controls, FilterControls, GateControls, OutFilters, filters, gate};
 use amp_ui::{ModuleKind, Rack};
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
@@ -19,6 +19,8 @@ pub struct AmpPlugin {
     params: Arc<AmpParams>,
     amp: Amp,
     cab: CabStage,
+    /// The Out block's filters, after the cabinet.
+    out_filters: OutFilters,
     shared: Arc<CabShared>,
     levels: LevelStage,
     level_shared: Arc<LevelShared>,
@@ -161,6 +163,25 @@ struct AmpParams {
     od_level: FloatParam,
     #[id = "cab"]
     cab: BoolParam,
+    /// The amp block on, or bypassed (the guitar passes clean).
+    #[id = "amp_on"]
+    amp_on: BoolParam,
+    /// The In block's noise gate.
+    #[id = "gate_on"]
+    gate_on: BoolParam,
+    #[id = "gate_thr"]
+    gate_threshold: FloatParam,
+    #[id = "gate_rel"]
+    gate_release: FloatParam,
+    /// The Out block's filters.
+    #[id = "hpf_on"]
+    high_pass_on: BoolParam,
+    #[id = "hpf_hz"]
+    high_pass_hz: FloatParam,
+    #[id = "lpf_on"]
+    low_pass_on: BoolParam,
+    #[id = "lpf_hz"]
+    low_pass_hz: FloatParam,
     /// The cabinet IR's file name in [`cab::ir_dir`], saved with the project.
     #[persist = "cab-ir"]
     cab_ir: Arc<RwLock<String>>,
@@ -184,6 +205,21 @@ fn knob(name: &str) -> FloatParam {
     )
     .with_step_size(0.1)
     .with_value_to_string(formatters::v2s_f32_rounded(1))
+}
+
+/// A filter's corner frequency, on a logarithmic scale.
+fn frequency(name: &str, default: f32, range: (f32, f32)) -> FloatParam {
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Skewed {
+            min: range.0,
+            max: range.1,
+            factor: FloatRange::skew_factor(-2.0),
+        },
+    )
+    .with_unit(" Hz")
+    .with_value_to_string(formatters::v2s_f32_rounded(0))
 }
 
 impl Default for AmpParams {
@@ -218,6 +254,42 @@ impl Default for AmpParams {
             od_tone: knob("Overdrive tone"),
             od_level: knob("Overdrive level"),
             cab: BoolParam::new("Cab", true),
+            amp_on: BoolParam::new("Amp", true),
+            gate_on: BoolParam::new("Gate", false),
+            gate_threshold: FloatParam::new(
+                "Gate threshold",
+                gate::DEFAULT_THRESHOLD_DB,
+                FloatRange::Linear {
+                    min: gate::THRESHOLD_DB_RANGE.0,
+                    max: gate::THRESHOLD_DB_RANGE.1,
+                },
+            )
+            .with_step_size(0.5)
+            .with_unit(" dB")
+            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            gate_release: FloatParam::new(
+                "Gate release",
+                gate::DEFAULT_RELEASE_MS,
+                FloatRange::Skewed {
+                    min: gate::RELEASE_MS_RANGE.0,
+                    max: gate::RELEASE_MS_RANGE.1,
+                    factor: FloatRange::skew_factor(-1.0),
+                },
+            )
+            .with_unit(" ms")
+            .with_value_to_string(formatters::v2s_f32_rounded(0)),
+            high_pass_on: BoolParam::new("High-pass", false),
+            high_pass_hz: frequency(
+                "High-pass frequency",
+                filters::DEFAULT_HIGH_PASS_HZ,
+                filters::HIGH_PASS_HZ_RANGE,
+            ),
+            low_pass_on: BoolParam::new("Low-pass", false),
+            low_pass_hz: frequency(
+                "Low-pass frequency",
+                filters::DEFAULT_LOW_PASS_HZ,
+                filters::LOW_PASS_HZ_RANGE,
+            ),
             cab_ir: Arc::new(RwLock::new(String::new())),
             rack: Arc::new(AtomicU64::new(Rack::default().to_bits())),
         }
@@ -273,6 +345,21 @@ impl AmpParams {
                 tone: self.od_tone.value() / 10.0,
                 level: self.od_level.value() / 10.0,
             },
+            amp_on: self.amp_on.value(),
+            gate: GateControls {
+                on: self.gate_on.value(),
+                threshold_db: self.gate_threshold.value(),
+                release_ms: self.gate_release.value(),
+            },
+        }
+    }
+
+    fn filters(&self) -> FilterControls {
+        FilterControls {
+            high_pass: self.high_pass_on.value(),
+            high_pass_hz: self.high_pass_hz.value(),
+            low_pass: self.low_pass_on.value(),
+            low_pass_hz: self.low_pass_hz.value(),
         }
     }
 }
@@ -283,6 +370,7 @@ impl Default for AmpPlugin {
             params: Arc::new(AmpParams::default()),
             amp: Amp::new(48_000.0),
             cab: CabStage::new(48_000.0, 0),
+            out_filters: OutFilters::new(48_000.0),
             shared: Arc::new(CabShared::default()),
             levels: LevelStage::new(48_000.0),
             level_shared: Arc::new(LevelShared::default()),
@@ -351,6 +439,9 @@ impl Plugin for AmpPlugin {
             buffer_config.max_buffer_size as usize,
         );
         self.load_cab(buffer_config.sample_rate as u32);
+        self.out_filters.set_sample_rate(buffer_config.sample_rate);
+        self.out_filters.set_controls(self.params.filters());
+        self.out_filters.reset();
         self.levels = LevelStage::new(buffer_config.sample_rate);
         true
     }
@@ -358,6 +449,7 @@ impl Plugin for AmpPlugin {
     fn reset(&mut self) {
         self.amp.reset();
         self.cab.reset();
+        self.out_filters.reset();
     }
 
     fn process(
@@ -379,6 +471,8 @@ impl Plugin for AmpPlugin {
             self.amp.process(first);
             let cab_on = self.params.cab.value() && self.params.rack().contains(ModuleKind::Cab);
             self.cab.process(first, cab_on);
+            self.out_filters.set_controls(self.params.filters());
+            self.out_filters.process(first);
             self.levels.after(first, &self.level_shared);
             for other in rest {
                 other.copy_from_slice(first);

@@ -1,4 +1,4 @@
-use crate::{Archetype, OverdriveControls};
+use crate::{Archetype, GateControls, OverdriveControls};
 
 /// The controls every archetype shares.
 ///
@@ -28,6 +28,10 @@ pub struct Controls {
     pub jumped: bool,
     /// The overdrive pedal in front of the amp.
     pub overdrive: OverdriveControls,
+    /// The amp on, or bypassed: off, the guitar (after the pedal) passes clean.
+    pub amp_on: bool,
+    /// The In block's noise gate, before the pedal.
+    pub gate: GateControls,
 }
 
 impl Default for Controls {
@@ -45,6 +49,8 @@ impl Default for Controls {
             speaker_load: true,
             jumped: false,
             overdrive: OverdriveControls::default(),
+            amp_on: true,
+            gate: GateControls::default(),
         }
     }
 }
@@ -76,6 +82,7 @@ impl Controls {
             } else {
                 self.output_db.clamp(-60.0, 24.0)
             },
+            gate: self.gate.clamped(),
             ..self
         }
     }

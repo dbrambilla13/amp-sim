@@ -432,6 +432,7 @@ fn render(args: Args) -> Result<()> {
             tone: args.od_tone / 10.0,
             level: args.od_level / 10.0,
         },
+        ..Controls::default()
     });
     amp.reset();
 
