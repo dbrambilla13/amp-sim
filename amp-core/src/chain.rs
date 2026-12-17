@@ -353,7 +353,7 @@ impl Chain {
         power: PowerValues::AMERICAN_LEAD,
         gain_taper: 100.0,
         drive_db: -1.0,
-        level_db: -6.9,
+        level_db: -6.6,
     };
 
     /// Reference: Friedman Small Box, channel 2. No published schematic: the topology is the
@@ -391,7 +391,7 @@ impl Chain {
         power: PowerValues::BOUTIQUE_LEAD,
         gain_taper: 100.0,
         drive_db: -1.0,
-        level_db: -12.5,
+        level_db: -11.5,
     };
 
     /// The stage whose plate drives the follower or the stack: the last one.
