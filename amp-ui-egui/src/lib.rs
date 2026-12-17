@@ -1177,6 +1177,8 @@ pub fn meter(ui: &mut Ui, level_db: f32, size: Vec2) -> Response {
     );
     let text = if level_db <= FLOOR_DB + 1.0 {
         "—".to_string()
+    } else if level_db >= CLIP_DB {
+        "CLIP".to_string()
     } else {
         format!("{level_db:.0} dB")
     };
