@@ -2,11 +2,15 @@
 //!
 //! Not a copy of a pedal or a unit: a reverb of our own, built from standard pieces.
 //!
-//! - **Spring**: two springs, each a feedback loop with a chain of stretched allpass filters
-//!   (Välimäki, Parker and Abel, "Parametric spring reverberation effect", JAES 2010). The
-//!   chain delays the low frequencies more than the high ones, so every echo is a falling chirp:
-//!   the "drip" of a tank, loudest on picked attacks. The input is high-passed like a tank's
-//!   driver, and the loop is low-passed under the transition frequency.
+//! - **Spring**: the circuit around the tank of a blackface Fender (AB763 Twin Reverb, 6G15),
+//!   solved like the amp's stages, and the tank as a model. The driver is a 12AT7 (both
+//!   halves in parallel) on the tank's transformer, fed through 500 pF into 1M: only the
+//!   mids and highs reach the tank, and on hard picks the driver clips, which gives the
+//!   "splash". The recovery is a 12AX7 stage after the tank. The tank is two springs, each a
+//!   feedback loop with a chain of stretched allpass filters (Välimäki, Parker and Abel,
+//!   "Parametric spring reverberation effect", JAES 2010). The chain delays the low
+//!   frequencies more than the high ones, so every echo is a falling chirp: the "drip", and
+//!   the loop is low-passed under the transition frequency.
 //! - **Room**, **Plate**, **Hall**: an eight-line feedback delay network (Jot) with a
 //!   Householder matrix, behind four series allpass diffusers. They differ in line lengths,
 //!   diffusion, pre-delay, modulation and the decay range: a room is small and short, a plate
@@ -18,7 +22,7 @@
 
 use std::f32::consts::TAU;
 
-use crate::Smoothed;
+use crate::{Smoothed, StageValues, TriodeStage, Tube};
 
 /// The kinds of reverb.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -138,8 +142,44 @@ const SPRING_STAGES: usize = 48;
 const SPRING_ALLPASS: f32 = -0.62;
 /// Transition frequency: the chirps sit under it, and the loop is cut above it.
 const SPRING_TRANSITION_HZ: f32 = 4_300.0;
-/// The tank's driver and pickup do not pass the low end.
-const SPRING_HIGH_PASS_HZ: f32 = 180.0;
+/// The driver: a 12AT7 with both halves in parallel, plate on the reverb transformer's
+/// primary (about 22.8k reflected from the tank's 8 Ω), 2.2k cathode bypassed by 25 µF,
+/// 500 pF from the channel into a 1M grid leak. Modelled as one half: twice the load and the
+/// cathode resistor, half the capacitor. The transformer has almost no DC drop, so the
+/// supply is raised to put the plate near the AB763's 400 V.
+const DRIVER: StageValues = StageValues {
+    tube: Tube::ECC81,
+    b_plus: 490.0,
+    ra: 45.6e3,
+    rk: 4.4e3,
+    ck: 12.5e-6,
+    cin: 500e-12,
+    r_leak: 1e6,
+    // No stopper on the AB763: this is the wiring and the channel's source impedance.
+    r_stopper: 1e3,
+    c_stopper: 0.0,
+    c_plate: 0.0,
+};
+/// The recovery: a 12AX7 stage, its grid on the tank's output coil (DC-coupled, 2.25k).
+const RECOVERY: StageValues = StageValues {
+    tube: Tube::ECC83,
+    b_plus: 300.0,
+    ra: 100e3,
+    rk: 1.5e3,
+    ck: 25e-6,
+    cin: 0.0,
+    r_leak: 1e6,
+    // The tank's output coil.
+    r_stopper: 2.25e3,
+    c_stopper: 0.0,
+    c_plate: 0.0,
+};
+/// Volts at the driver's grid for a sample of 1.0 after the cabinet. The plugin's output sits
+/// near -18 LUFS, so strong strums put several volts on the grid, as a Twin's channel does at
+/// a loud setting: the driver clips on the hardest picks.
+const DRIVER_VOLTS: f64 = 12.0;
+/// Volts the tank's output coil gives for a sample of 1.0 out of a spring: tens of mV.
+const RECOVERY_VOLTS: f64 = 0.05;
 /// The network's input loses the lowest rumble, which a reverb only muddies.
 const NETWORK_HIGH_PASS_HZ: f32 = 90.0;
 const SPRING_WET: f32 = 1.45;
@@ -353,7 +393,6 @@ impl Spring {
     }
 }
 
-#[derive(Debug, Clone)]
 pub struct Reverb {
     sample_rate: f32,
     controls: ReverbControls,
@@ -371,6 +410,13 @@ pub struct Reverb {
     dampers: [OnePole; LINES],
     input_high_pass: [OnePole; 2],
     springs: [Spring; 2],
+    driver: TriodeStage,
+    /// One recovery per spring: the stereo output reads each spring on its own.
+    recovery: [TriodeStage; 2],
+    /// Small-signal gains of the driver and of the recovery, so the circuit adds its colour
+    /// and its clipping but the levels stay those of [`ReverbKind`].
+    driver_gain: f64,
+    recovery_gain: f64,
     stretch: usize,
     mod_depth: f32,
     /// Two quadrature oscillators (cos, sin) for the modulation.
@@ -406,6 +452,13 @@ impl Reverb {
             dampers: [OnePole::default(); LINES],
             input_high_pass: [OnePole::default(); 2],
             springs: Default::default(),
+            driver: TriodeStage::new(DRIVER, sample_rate as f64),
+            recovery: [
+                TriodeStage::new(RECOVERY, sample_rate as f64),
+                TriodeStage::new(RECOVERY, sample_rate as f64),
+            ],
+            driver_gain: 1.0,
+            recovery_gain: 1.0,
             stretch: 1,
             mod_depth: 0.0,
             osc: [(1.0, 0.0); 2],
@@ -444,6 +497,12 @@ impl Reverb {
             Spring::new(sample_rate, SPRING_MS[1]),
         ];
         self.stretch = stretch_for(sample_rate);
+        self.driver.set_sample_rate(sample_rate as f64);
+        self.driver_gain = small_signal_gain(&mut self.driver, sample_rate);
+        for r in &mut self.recovery {
+            r.set_sample_rate(sample_rate as f64);
+        }
+        self.recovery_gain = small_signal_gain(&mut self.recovery[0], sample_rate);
         for (step, hz) in self.osc_step.iter_mut().zip([MOD_HZ.0, MOD_HZ.1]) {
             let w = TAU * hz / sample_rate;
             *step = (w.cos(), w.sin());
@@ -517,13 +576,8 @@ impl Reverb {
         for (len, ms) in self.line_len.iter_mut().zip(LINE_MS) {
             *len = samples(ms * sh.size) + self.mod_depth + 1.0;
         }
-        let high_pass = if self.kind == ReverbKind::Spring {
-            SPRING_HIGH_PASS_HZ
-        } else {
-            NETWORK_HIGH_PASS_HZ
-        };
         for f in &mut self.input_high_pass {
-            f.set(high_pass, sr);
+            f.set(NETWORK_HIGH_PASS_HZ, sr);
         }
         self.update_loops();
     }
@@ -575,6 +629,10 @@ impl Reverb {
         }
         for s in &mut self.springs {
             s.clear();
+        }
+        self.driver.reset();
+        for r in &mut self.recovery {
+            r.reset();
         }
         self.osc = [(1.0, 0.0); 2];
     }
@@ -691,6 +749,24 @@ impl Reverb {
         }
         self.after_fade();
     }
+}
+
+/// Gain magnitude of `stage` for a small 1 kHz tone, then the stage is reset. Off the audio
+/// thread (a few thousand samples).
+fn small_signal_gain(stage: &mut TriodeStage, sample_rate: f32) -> f64 {
+    stage.reset();
+    let amp = 0.01;
+    let w = std::f64::consts::TAU * 1_000.0 / sample_rate as f64;
+    let n = (sample_rate * 0.1) as usize;
+    let mut peak = 0.0f64;
+    for i in 0..n {
+        let y = stage.process(amp * (w * i as f64).sin());
+        if i > n / 2 {
+            peak = peak.max(y.abs());
+        }
+    }
+    stage.reset();
+    (peak / amp).max(1e-6)
 }
 
 /// The spring allpasses' stretch K: their first phase wrap falls on the transition frequency.
