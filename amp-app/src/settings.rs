@@ -5,9 +5,10 @@
 use std::path::PathBuf;
 
 use amp_core::{
-    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls, ReverbControls,
-    ReverbKind,
+    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls, PathControls,
+    ReverbControls, ReverbKind,
 };
+use amp_ui::grid::MAX_ROWS;
 use amp_ui::{BlockId, BlockKind, Grid};
 
 use crate::audio::Live;
@@ -175,6 +176,25 @@ pub struct Amp {
     pub reverb: ReverbSettings,
     /// The Out block's filters.
     pub filters: Filters,
+    /// Each row's level and pan where it merges: the main row first, then the branches.
+    pub paths: [PathMix; MAX_ROWS],
+}
+
+/// A path's level (dB) and pan (-1 left to 1 right), as saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PathMix {
+    pub level_db: f32,
+    pub pan: f32,
+}
+
+impl From<PathMix> for PathControls {
+    fn from(p: PathMix) -> Self {
+        PathControls {
+            level_db: p.level_db,
+            pan: p.pan,
+        }
+    }
 }
 
 /// The delay's kind, as saved.
@@ -374,6 +394,7 @@ impl Default for Amp {
             delay: Delay::default(),
             reverb: ReverbSettings::default(),
             filters: Filters::default(),
+            paths: [PathMix::default(); MAX_ROWS],
         }
     }
 }
@@ -466,7 +487,8 @@ impl Amp {
                 low_pass: self.filters.low_pass && self.grid().has_output(),
                 low_pass_hz: self.filters.low_pass_hz,
             },
-            row: self.grid().pack_row(),
+            paths: self.paths.map(PathControls::from),
+            grid: self.grid(),
         }
     }
 }
