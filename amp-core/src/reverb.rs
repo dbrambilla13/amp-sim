@@ -175,9 +175,9 @@ const RECOVERY: StageValues = StageValues {
     c_plate: 0.0,
 };
 /// Volts at the driver's grid for a sample of 1.0 after the cabinet. The plugin's output sits
-/// near -18 LUFS, so strong strums put several volts on the grid, as a Twin's channel does at
-/// a loud setting: the driver clips on the hardest picks.
-const DRIVER_VOLTS: f64 = 12.0;
+/// near -18 LUFS, so strong strums put ten volts or more on the grid, as a Twin's channel does
+/// at a loud setting: the driver (biased near -9 V) clips on the hardest picks.
+const DRIVER_VOLTS: f64 = 24.0;
 /// Volts the tank's output coil gives for a sample of 1.0 out of a spring: tens of mV.
 const RECOVERY_VOLTS: f64 = 0.05;
 /// The network's input loses the lowest rumble, which a reverb only muddies.
@@ -932,6 +932,30 @@ mod tests {
         };
         let (lo, hi) = (centroid(&lows), centroid(&highs));
         assert!(lo > hi + 0.002 * SR, "lows {lo} highs {hi}");
+    }
+
+    #[test]
+    fn spring_driver_clips_hard_picks() {
+        // Ten times the input gives clearly less than ten times the wet signal: the 12AT7
+        // driver saturates, as on a Fender tank at a loud setting.
+        let wet_db = |level: f32| {
+            let mut r = reverb(on(ReverbKind::Spring));
+            let mut x: Vec<f32> = (0..(0.5 * SR) as usize)
+                .map(|i| {
+                    let t = i as f32 / SR;
+                    level * (t * 440.0 * TAU).sin() * (-t * 8.0).exp()
+                })
+                .collect();
+            let dry = x.clone();
+            r.process(&mut x);
+            let wet: Vec<f32> = x.iter().zip(&dry).map(|(a, b)| a - b).collect();
+            energy_db(&wet)
+        };
+        let soft = wet_db(0.05);
+        let hard = wet_db(1.0);
+        let gain = hard - soft;
+        assert!(gain < 26.0 - 2.0, "{gain:.1} dB for +26 dB in");
+        assert!(gain > 10.0, "{gain:.1} dB");
     }
 
     #[test]

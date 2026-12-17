@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use amp_core::{Archetype, Calibration};
 use amp_ir::CalibrationState;
-use amp_ui::{AmpControl, Binding, Grid, Host};
+use amp_ui::{AmpControl, Binding, Grid, Host, face};
 use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
 use eframe::egui::{self, RichText};
 
@@ -424,6 +424,14 @@ impl Host for App {
             Binding::HighPassHz => binding.scale().travel(amp.filters.high_pass_hz),
             Binding::LowPassOn => f32::from(u8::from(amp.filters.low_pass)),
             Binding::LowPassHz => binding.scale().travel(amp.filters.low_pass_hz),
+            Binding::DelayOn => f32::from(u8::from(amp.delay.on)),
+            Binding::DelayKind => binding
+                .scale()
+                .travel(face::delay_kind_index(amp.delay.kind.into()) as f32),
+            Binding::DelayTime => binding.scale().travel(amp.delay.time_ms),
+            Binding::DelayFeedback => amp.delay.feedback / 10.0,
+            Binding::DelayTone => amp.delay.tone / 10.0,
+            Binding::DelayMix => amp.delay.mix / 10.0,
             Binding::ReverbOn => f32::from(u8::from(amp.reverb.on)),
             Binding::ReverbType => binding.scale().travel(amp.reverb.kind.index() as f32),
             Binding::ReverbDecay => amp.reverb.decay / 10.0,
@@ -468,6 +476,14 @@ impl Host for App {
             Binding::HighPassHz => amp.filters.high_pass_hz = binding.scale().plain(value),
             Binding::LowPassOn => amp.filters.low_pass = on,
             Binding::LowPassHz => amp.filters.low_pass_hz = binding.scale().plain(value),
+            Binding::DelayOn => amp.delay.on = on,
+            Binding::DelayKind => {
+                amp.delay.kind = face::delay_kind_at(binding.scale().plain(value)).into();
+            }
+            Binding::DelayTime => amp.delay.time_ms = binding.scale().plain(value),
+            Binding::DelayFeedback => amp.delay.feedback = knob,
+            Binding::DelayTone => amp.delay.tone = knob,
+            Binding::DelayMix => amp.delay.mix = knob,
             Binding::ReverbOn => amp.reverb.on = on,
             Binding::ReverbType => {
                 amp.reverb.kind = ReverbType::from_index(binding.scale().plain(value) as usize)

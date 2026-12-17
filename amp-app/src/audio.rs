@@ -11,7 +11,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use amp_core::{Amp, Controls, FilterControls, OutFilters, Reverb, ReverbControls};
+use amp_core::{
+    Amp, Controls, Delay, DelayControls, FilterControls, OutFilters, Reverb, ReverbControls,
+};
 use amp_ir::{CabShared, CabStage, LevelShared, LevelStage};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
@@ -84,6 +86,8 @@ pub fn outputs() -> Vec<DeviceInfo> {
 pub struct Live {
     pub controls: Controls,
     pub cab: bool,
+    /// The delay, after the cabinet.
+    pub delay: DelayControls,
     /// The reverb block, after the cabinet.
     pub reverb: ReverbControls,
     /// The Out block's filters, after the effects.
@@ -252,6 +256,12 @@ impl Engine {
                 amp,
                 cab: CabStage::new(rate as f32, BLOCK),
                 cab_on: live.cab,
+                delay: {
+                    let mut d = Delay::new(rate as f32);
+                    d.set_controls(live.delay);
+                    d.reset();
+                    d
+                },
                 reverb: {
                     let mut r = Reverb::new(rate as f32);
                     r.set_controls(live.reverb);
@@ -335,6 +345,7 @@ struct OutputState {
     amp: Amp,
     cab: CabStage,
     cab_on: bool,
+    delay: Delay,
     reverb: Reverb,
     /// The Out block's filters, left and right.
     out_filters: [OutFilters; 2],
@@ -379,6 +390,7 @@ impl OutputState {
         if let Ok(live) = self.shared.controls.try_lock() {
             self.amp.set_controls(live.controls);
             self.cab_on = live.cab;
+            self.delay.set_controls(live.delay);
             self.reverb.set_controls(live.reverb);
             for f in &mut self.out_filters {
                 f.set_controls(live.filters);
@@ -426,6 +438,7 @@ impl OutputState {
             self.levels.before(mono, &self.shared.levels);
             self.amp.process(mono);
             self.cab.process(mono, self.cab_on);
+            self.delay.process(mono);
             let right = &mut self.right[..n];
             // The reverb's wet signal is stereo on the output pair.
             self.reverb.process_stereo(mono, right);
@@ -524,6 +537,7 @@ mod tests {
         let shared = Arc::new(Shared::new(Live {
             controls: Controls::default(),
             cab: false,
+            delay: DelayControls::default(),
             reverb: ReverbControls::default(),
             filters: FilterControls::default(),
         }));
@@ -541,6 +555,7 @@ mod tests {
             amp,
             cab: CabStage::new(48_000.0, BLOCK),
             cab_on: false,
+            delay: Delay::new(48_000.0),
             reverb: Reverb::new(48_000.0),
             out_filters: [OutFilters::new(48_000.0), OutFilters::new(48_000.0)],
             levels: LevelStage::new(48_000.0),

@@ -19,7 +19,7 @@ elabora l'audio in tempo reale. Scritto in Rust.
   per un IR registrato scelto dal musicista (vedi «Cassa»), che si spegne quando
   dopo c'è una cassa vera. Nessun IR è incluso: quelli gratuiti trovati non si
   possono ridistribuire.
-- **Riverbero e tremolo** (anche quelli del Twin Reverb).
+- **Tremolo e vibrato** (anche quelli del Twin Reverb). Il riverbero c'è: vedi «Riverbero».
 - Rumore, ronzio, microfonicità.
 
 ## Gli archetipi
@@ -563,6 +563,88 @@ Il Drive segue una curva audio, il Tone la curva al quadrato descritta sopra e i
 
 Taratura: lo schema del TS808 dà la struttura; condensatore verso massa, potenziometro Drive, Tone e Level sono stati tarati su nove catture NAM di un TS9 vero a diverse posizioni delle manopole (TONE3000, fuori dal repo), con un segnale di prova a più livelli e frequenze. La distanza media (risposta, guadagno, armoniche) è scesa da 13,6 con i valori dello schema a 5,3. Il vecchio Tone (una quota di alti miscelata) non riusciva a scurire abbastanza: il pedale vero taglia molto sopra 1–2 kHz anche con il Tone a metà. Le prove a orecchio si fanno con `amp-cli render --od --od-drive --od-tone --od-level`.
 
+## Delay
+
+Il blocco delay (`amp-core/src/delay.rs`) sta dopo la cassa e prima dei filtri dell'Out, al
+tasso dell'host: le ripetute portano tutto il suono dell'ampli e restano fuori dalla sua
+saturazione, come con un delay in studio o nel loop effetti. Ordine del segnale nel plugin e
+nell'app: gate, pedale, ampli, cassa, delay, riverbero, filtri dell'Out. Spento di default; nella griglia è
+un pedale largo 1, una sola copia.
+
+Tre tipi, con gli stessi controlli (Time, Feedback, Tone, Mix) e lo stesso anello di feedback:
+
+| Tipo | Riferimento | Modello | Time |
+| --- | --- | --- | --- |
+| Analog | pedali a BBD (DM-2, Memory Man) | filtro anti-aliasing, chip bucket brigade al suo clock (due da 4096 stadi), filtro di ricostruzione | 20–600 ms |
+| Tape | eco a nastro (Space Echo, Echoplex) | testina di registrazione che satura, nastro con wow e flutter, banda della testina di lettura, motore con inerzia | 50–1000 ms |
+| Digital | | linea pulita letta tra i campioni | 20–2000 ms |
+
+- **Analog**: Time regola il clock come il potenziometro del pedale (`clock = stadi / (2 · tempo)`):
+  a 600 ms il chip gira a 6,8 kHz e le ripetute si scuriscono e fanno aliasing; girando Time il
+  pitch scivola. I due filtri sono Butterworth del quarto ordine a 3,4 kHz (valori tipici di
+  questi pedali, non copiati da uno schema), scritti come somma di sezioni complesse del primo
+  ordine: con l'ingresso tenuto costante nel campione hanno una soluzione esatta in ogni istante,
+  quindi si calcolano proprio sui fronti del clock, che cadono tra i campioni audio. È il metodo
+  di Holters e Parker (DAFx 2018): niente ricampionamento né interpolazione. I secchi saturano
+  dolcemente verso +1,6 dBFS.
+- **Tape**: saturazione morbida alla registrazione; lettura con un passa-alto a 70 Hz e un
+  passa-basso del quarto ordine a 5 kHz con un piccolo picco; la velocità oscilla con un wow
+  casuale lento (rumore filtrato a 1 Hz, ±0,25%) e un flutter a 6,5 Hz (±0,06%). Un cambio di
+  Time arriva in circa 0,6 s, come un motore che accelera. I valori sono tipici, non misurati.
+  Prima idea per una versione più fedele: l'isteresi del nastro (Jiles-Atherton, come ChowTape).
+- **Comune**: Feedback rimanda la ripetuta in ingresso attraverso Tone (passa-basso da 1,2 a
+  16 kHz; sugli originali analogici non c'è, a 10 resta solo il loro circuito) e un passa-alto a
+  90 Hz, quindi le ripetute si scuriscono e si assottigliano; la saturazione del tipo le tiene
+  limitate anche con Feedback al massimo. Mix è il livello delle ripetute sopra il segnale
+  diretto, che passa sempre intero (a 10 la prima ripetuta è forte quanto la nota).
+- **Spento**: il blocco smette di mandare segnale nella linea e le ripetute già partite si
+  spengono da sole (trails). Se non è mai stato acceso l'uscita è uguale all'ingresso, campione
+  per campione. Cambiare tipo mentre suona sfuma il blocco in 10 ms e riparte con le linee vuote.
+- **Parametri dell'host**: `dly_on`, `dly_type` (analog, tape, digital), `dly_time` (ms),
+  `dly_fb`, `dly_tone`, `dly_mix`. Il Time è uno solo per i tre tipi: ognuno lo limita al suo
+  intervallo.
+- **Ascolto**: `amp-cli render in.wav out.wav --cab --delay analog --delay-time 380`.
+
+## Riverbero
+
+Il blocco riverbero (`amp-core/src/reverb.rs`) sta dopo il delay e prima dei filtri dell'Out.
+Entra mono ed esce stereo quando l'uscita ha due canali: ogni lato legge il riverbero da prese
+sue, scorrelate. Il segnale diretto passa sempre intero; Mix aggiunge il riverbero (curva al
+quadrato: a ore 12 il riverbero è a −12 dB). Spento di default; nella griglia è un pedale largo
+1, una sola copia.
+
+Nel riverbero il suono non viene da un circuito ma da molle, lastre o sale, quindi l'approccio è
+ibrido (deciso con Daniele il 17/12/2026): lo schema dove c'è, un modello o un algoritmo nostro
+dove non c'è. Niente IR, per lo stesso problema di licenza della cassa.
+
+| Tipo | Modello | Decay (RT60, da 0 a 10) |
+| --- | --- | --- |
+| Spring | circuito della vasca Fender AB763 / 6G15 attorno a due molle dispersive | 0,8–5 s |
+| Room | FDN a 8 linee, piccolo, poca modulazione, pre-delay 4 ms | 0,3–2,5 s |
+| Plate | FDN più denso e chiaro, pre-delay 1 ms | 0,7–6 s |
+| Hall | FDN grande e modulato, pre-delay 22 ms | 1,2–10 s |
+
+- **Spring**: il driver è una 12AT7 con le due metà in parallelo sul trasformatore della vasca,
+  e prima c'è il condensatore da 500 pF verso 1M, quindi alla vasca arrivano solo medi e alti.
+  Sulle pennate forti il driver satura (lo "splash"). Si risolve con lo stesso stadio a triodo
+  dei preamplificatori: carico di 45,6k e catodo di 4,4k per una metà, B+ alzato perché il
+  trasformatore non fa caduta in continua. La recovery è uno stadio 12AX7 sulla bobina d'uscita
+  (2,25k). La vasca sono due molle, ognuna un anello con 48 allpass "stirati" (Välimäki, Parker
+  e Abel, JAES 2010) che ritardano i bassi più degli alti: ogni eco è un chirp che scende, il
+  "drip". L'anello è filtrato sotto i 4,3 kHz. I guadagni dei due stadi a piccolo segnale si
+  dividono via, così il circuito aggiunge colore e saturazione ma non cambia il livello.
+- **Room, Plate, Hall**: quattro allpass in serie per diffondere, poi una rete di 8 linee con
+  matrice di Householder, guadagni calcolati per l'RT60 e un passa-basso in ogni linea (Tone).
+  La lunghezza delle linee è modulata di poco, perché la coda non suoni metallica.
+- **Comune**: Tone va da scuro a chiaro (smorzamento degli alti nella coda); i tipi sono tarati
+  per suonare forti uguale con lo stesso Mix (entro 6 dB, test `kinds_sound_about_as_loud`).
+  Cambiare tipo sfuma il riverbero in 10 ms e riparte vuoto. Spento, la coda sfuma in 10 ms e
+  il blocco non calcola più niente (niente trails, al contrario del delay).
+- **Parametri dell'host**: `rev_on`, `rev_type` (spring, room, plate, hall), `rev_decay`,
+  `rev_tone`, `rev_mix`.
+- **Ascolto**: `amp-cli render in.wav out.wav --cab --reverb spring --rev-mix 5` (WAV stereo,
+  con la coda).
+
 ## Impostazioni per stile
 
 Ogni stile ha le sue manopole (Gain, Bass, Mid, Treble, Presence, Master) e il suo Output:
@@ -719,12 +801,12 @@ Regole del percorso audio (`Amp::process` e tutto ciò che chiama):
 
 La finestra del plugin è una **griglia di blocchi** (vedi «Griglia» qui sotto), con il segnale
 che va da sinistra (In) a destra (Out). Ogni cella è vuota oppure contiene un blocco:
-**pedale** (l'overdrive), **ampli** o **cassa** (il convolutore per l'IR).
+**pedale** (l'overdrive), **ampli**, **cassa** (il convolutore per l'IR), **delay** o **riverbero**.
 
 | Regola | Perché |
 | --- | --- |
-| per ora una copia per tipo | il suono ha un pedale, un ampli e una cassa; le altre copie arrivano con il routing |
-| per ora pedale, ampli, cassa in quest'ordine, su una riga | il DSP li fa girare in quest'ordine: il pedale al livello della chitarra, dentro il sovracampionamento davanti al preamplificatore, la cassa sull'uscita del finale |
+| per ora una copia per tipo | il suono ha un pedale, un ampli, una cassa, un delay e un riverbero; le altre copie arrivano con il routing |
+| per ora pedale, ampli, cassa, delay, riverbero in quest'ordine, su una riga | il DSP li fa girare in quest'ordine: il pedale al livello della chitarra, dentro il sovracampionamento davanti al preamplificatore, la cassa sull'uscita del finale, il delay e il riverbero dopo la cassa |
 | ogni blocco si toglie, anche l'ampli | un blocco fuori dalla griglia è in bypass; i suoi parametri restano |
 
 **Due viste.** Nella vista **catena** ogni blocco è una piastrella semplice, alta un'unità e
@@ -733,7 +815,7 @@ com'è regolato (Drive, IR, gate, filtri) e la spia di accensione, che con un cl
 bypass (in grigio). Qui si sistema la catena: si trascina una piastrella su un'altra cella per
 spostarla, × la toglie, il + di una cella vuota offre i blocchi; In e Out si tolgono e tornano
 con «+ IN» / «+ OUT». Finché il suono non segue la griglia, la catena accetta solo l'ordine che
-il DSP rispetta (pedale, ampli, cassa, su una riga: `sound_follows` in `amp-ui-egui`). Se la
+il DSP rispetta (pedale, ampli, cassa, delay, riverbero, su una riga: `sound_follows` in `amp-ui-egui`). Se la
 catena non sta nella finestra scorre sull'asse x (rotella o trascinamento). Un clic su un
 blocco lo fa crescere fino alla vista **modulo**: si vede solo la sua faccia, grande, con i
 controlli attivi. ‹ › (o le frecce) passano al blocco vicino, Chain (o Esc) torna alla catena.
@@ -761,8 +843,8 @@ cambiava il suono dei progetti già salvati.
 | Modern High Gain | Pre Gain, Low, Mid, High, Post Gain, Presence | |
 
 Non ci sono ancora: il Volume II del 1959 (due volumi al posto di Gain più
-Jumper: tocca la rete del volume nel DSP), il Resonance del 5150, riverbero e
-vibrato del Twin (fuori dal progetto).
+Jumper: tocca la rete del volume nel DSP), il Resonance del 5150, il vibrato del Twin
+(fuori dal progetto); il riverbero è un blocco a sé.
 
 **Griglia.** Il rack di 5 slot è diventato una griglia di blocchi tra un
 blocco **In** e un blocco **Out**, tutti e due removibili (il gate sta nell'In, i filtri
@@ -776,7 +858,7 @@ Così ci si può dividere dopo qualunque blocco e riunirsi prima dell'Out.
 | righe | fino a 4: la principale e 3 rami |
 | colonne | fino a 8, In e Out esclusi |
 | larghezza dei blocchi (altezza sempre 1) | In e Out ½, pedale 1, cassa 1, ampli 2; 3 è per blocchi futuri |
-| copie per tipo | pedale 4, ampli 2, cassa 2, ognuna con i suoi parametri (i parametri dell'host devono essere fissi) |
+| copie per tipo | pedale 4, ampli 2, cassa 2, delay 1, riverbero 1, ognuna con i suoi parametri (i parametri dell'host devono essere fissi) |
 | blocco spento | sempre bypass, anche l'ampli: il segnale passa pulito |
 | unione dei rami | livello e pan per ramo |
 

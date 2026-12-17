@@ -6,7 +6,7 @@
 
 use amp_core::Archetype;
 use amp_ui::face::{self, Ink, Shape, TextSize};
-use amp_ui::{Binding, Control, ControlKind, Face, Host, Scale, faces};
+use amp_ui::{Binding, Control, ControlKind, Face, Host, faces};
 use egui::{
     Align2, Color32, CornerRadius, FontId, Id, Painter, PopupCloseBehavior, Pos2, Rect, Response,
     Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
@@ -318,53 +318,6 @@ fn knob(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, i
     }
 }
 
-/// A column of names, one per step of the binding: the chosen one in the accent with a mark
-/// beside it. A click picks a name.
-fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
-    let Some(binding) = control.binding else {
-        return;
-    };
-    let Scale::Steps(names) = binding.scale() else {
-        return;
-    };
-    let rect = xf.r(control.rect);
-    let n = names.len().max(1);
-    let row = rect.height() / n as f32;
-    let chosen = binding.scale().plain(host.value(binding)) as usize;
-    let p = &d.p;
-    for (i, name) in names.iter().enumerate() {
-        let cell = Rect::from_min_size(
-            pos2(rect.left(), rect.top() + row * i as f32),
-            vec2(rect.width(), row),
-        );
-        let response = interact(ui, d, cell, id.with(i), Sense::click());
-        if response.as_ref().is_some_and(Response::clicked) && i != chosen {
-            gesture(host, binding, binding.scale().travel(i as f32));
-        }
-        let hovered = response.as_ref().is_some_and(Response::hovered);
-        let ink = if i == chosen {
-            ACCENT
-        } else if hovered {
-            WHITE
-        } else {
-            GREY
-        };
-        let mark = pos2(cell.left() + xf.s(5.0), cell.center().y);
-        if i == chosen {
-            p.circle_filled(mark, xf.s(2.5), ACCENT);
-        } else {
-            p.circle_stroke(mark, xf.s(2.5), Stroke::new(xf.s(1.0), ink));
-        }
-        p.text(
-            pos2(cell.left() + xf.s(13.0), cell.center().y),
-            Align2::LEFT_CENTER,
-            name.to_uppercase(),
-            xf.font(9.5),
-            ink,
-        );
-    }
-}
-
 fn toggle(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
     let Some(binding) = control.binding else {
         return;
@@ -397,6 +350,52 @@ fn toggle(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
     };
     p.rect_filled(lever.shrink(xf.s(3.0)), CornerRadius::ZERO, WHITE);
     caption(d, xf, rect, control.label, None, WHITE);
+}
+
+/// A row of named positions: the chosen one outlined and lit, a click on another picks it.
+fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
+    let Some(binding) = control.binding else {
+        return;
+    };
+    let face::Scale::Steps(names) = binding.scale() else {
+        return;
+    };
+    let scale = binding.scale();
+    let rect = xf.r(control.rect);
+    let chosen = scale.plain(host.value(binding)) as usize;
+    let w = rect.width() / names.len() as f32;
+    for (i, name) in names.iter().enumerate() {
+        let cell = Rect::from_min_size(
+            pos2(rect.left() + i as f32 * w, rect.top()),
+            vec2(w, rect.height()),
+        )
+        .shrink2(vec2(xf.s(1.5), 0.0));
+        let response = interact(ui, d, cell, id.with(i), Sense::click());
+        if response.as_ref().is_some_and(Response::clicked) && i != chosen {
+            gesture(host, binding, scale.travel(i as f32));
+        }
+        let hovered = response.as_ref().is_some_and(Response::hovered);
+        let (edge, ink) = if i == chosen {
+            (WHITE, ACCENT)
+        } else if hovered {
+            (GREY, WHITE)
+        } else {
+            (DIM, GREY)
+        };
+        d.p.rect_stroke(
+            cell,
+            CornerRadius::same(2),
+            Stroke::new(xf.s(1.0), edge),
+            StrokeKind::Inside,
+        );
+        d.p.text(
+            cell.center(),
+            Align2::CENTER_CENTER,
+            name.to_uppercase(),
+            xf.font(8.5),
+            ink,
+        );
+    }
 }
 
 fn footswitch(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {

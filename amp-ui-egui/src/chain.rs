@@ -178,6 +178,7 @@ fn title(item: Item, host: &dyn Host) -> String {
             BlockKind::Amp => host.archetype().display_name().to_uppercase(),
             BlockKind::Overdrive => "OVERDRIVE".into(),
             BlockKind::Cab => "CAB".into(),
+            BlockKind::Delay => "DELAY".into(),
             BlockKind::Reverb => "REVERB".into(),
         },
     }
@@ -212,6 +213,12 @@ fn detail(item: Item, host: &dyn Host) -> String {
         Item::Block(id) => match id.kind {
             BlockKind::Amp => faces::amp_subtitle(host.archetype()).into(),
             BlockKind::Overdrive => format!("Drive {}", fmt(B::PedalDrive)),
+            // Short enough for a one-unit tile: "Analog 380", "Digital 2000".
+            BlockKind::Delay => format!(
+                "{} {:.0}",
+                fmt(B::DelayKind),
+                B::DelayTime.scale().plain(host.value(B::DelayTime))
+            ),
             BlockKind::Cab => {
                 let ir = host.ir();
                 if ir.is_empty() { "No IR".into() } else { ir }
@@ -222,13 +229,14 @@ fn detail(item: Item, host: &dyn Host) -> String {
 }
 
 /// Whether the sound can follow `grid`. The DSP still runs its blocks in a fixed order (pedal,
-/// amp, cabinet) on one path, so the chain keeps that order until routing follows the grid.
+/// amp, cabinet, delay) on one path, so the chain keeps that order until routing follows the grid.
 fn sound_follows(grid: &Grid) -> bool {
     let stage = |kind: BlockKind| match kind {
         BlockKind::Overdrive => 0,
         BlockKind::Amp => 1,
         BlockKind::Cab => 2,
-        BlockKind::Reverb => 3,
+        BlockKind::Delay => 3,
+        BlockKind::Reverb => 4,
     };
     let mut last = 0;
     for c in 0..grid.cols() {
@@ -819,6 +827,25 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
                     2.5 * u,
                     light,
                 );
+            }
+            BlockKind::Delay => {
+                // A pedal with its repeats fading out to the right.
+                let body = Rect::from_center_size(c + vec2(-6.0, 0.0) * u, vec2(26.0, 38.0) * u);
+                p.rect_stroke(
+                    body,
+                    CornerRadius::same((3.0 * s) as u8),
+                    line,
+                    StrokeKind::Middle,
+                );
+                p.circle_stroke(body.center() + vec2(0.0, 8.0) * u, 5.0 * u, line);
+                for (i, fade) in [0.8, 0.55, 0.3].into_iter().enumerate() {
+                    let x = body.right() + (6.0 + 6.0 * i as f32) * u;
+                    p.circle_filled(
+                        pos2(x, body.top() + 9.0 * u),
+                        2.0 * u,
+                        ink.gamma_multiply(fade),
+                    );
+                }
             }
             BlockKind::Cab => {
                 let body = Rect::from_center_size(c, vec2(40.0, 40.0) * u);

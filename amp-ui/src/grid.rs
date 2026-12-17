@@ -34,6 +34,8 @@ pub enum BlockKind {
     Amp,
     /// A cabinet: a convolver for a recorded IR.
     Cab,
+    /// The delay pedal, after the cabinet.
+    Delay,
     /// The reverb pedal, after the cabinet.
     Reverb,
 }
@@ -63,10 +65,11 @@ impl Width {
 pub const END_WIDTH: Width = Width::Half;
 
 impl BlockKind {
-    pub const ALL: [BlockKind; 4] = [
+    pub const ALL: [BlockKind; 5] = [
         BlockKind::Overdrive,
         BlockKind::Amp,
         BlockKind::Cab,
+        BlockKind::Delay,
         BlockKind::Reverb,
     ];
 
@@ -76,6 +79,7 @@ impl BlockKind {
             BlockKind::Overdrive => "Overdrive",
             BlockKind::Amp => "Amp",
             BlockKind::Cab => "Cabinet IR",
+            BlockKind::Delay => "Delay",
             BlockKind::Reverb => "Reverb",
         }
     }
@@ -85,6 +89,7 @@ impl BlockKind {
             BlockKind::Overdrive => Width::One,
             BlockKind::Amp => Width::Two,
             BlockKind::Cab => Width::One,
+            BlockKind::Delay => Width::One,
             BlockKind::Reverb => Width::One,
         }
     }
@@ -95,6 +100,7 @@ impl BlockKind {
             BlockKind::Overdrive => 4,
             BlockKind::Amp => 2,
             BlockKind::Cab => 2,
+            BlockKind::Delay => 1,
             BlockKind::Reverb => 1,
         }
     }
@@ -106,6 +112,7 @@ impl BlockKind {
             BlockKind::Overdrive => 'o',
             BlockKind::Amp => 'a',
             BlockKind::Cab => 'c',
+            BlockKind::Delay => 'd',
             BlockKind::Reverb => 'r',
         }
     }

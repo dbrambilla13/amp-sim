@@ -4,7 +4,10 @@
 
 use std::path::PathBuf;
 
-use amp_core::{Archetype, Controls, FilterControls, GateControls, ReverbControls, ReverbKind};
+use amp_core::{
+    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls, ReverbControls,
+    ReverbKind,
+};
 use amp_ui::{BlockId, BlockKind, Grid};
 
 use crate::audio::Live;
@@ -166,10 +169,54 @@ pub struct Amp {
     pub amp_on: bool,
     /// The In block's noise gate.
     pub gate: Gate,
+    /// The delay, after the cabinet.
+    pub delay: Delay,
     /// The reverb block.
     pub reverb: ReverbSettings,
     /// The Out block's filters.
     pub filters: Filters,
+}
+
+/// The delay's kind, as saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DelayType {
+    #[default]
+    Analog,
+    Tape,
+    Digital,
+}
+
+impl From<DelayType> for DelayKind {
+    fn from(t: DelayType) -> Self {
+        match t {
+            DelayType::Analog => DelayKind::Analog,
+            DelayType::Tape => DelayKind::Tape,
+            DelayType::Digital => DelayKind::Digital,
+        }
+    }
+}
+
+impl From<DelayKind> for DelayType {
+    fn from(k: DelayKind) -> Self {
+        match k {
+            DelayKind::Analog => DelayType::Analog,
+            DelayKind::Tape => DelayType::Tape,
+            DelayKind::Digital => DelayType::Digital,
+        }
+    }
+}
+
+/// The delay. Time in milliseconds, knobs 0–10.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Delay {
+    pub on: bool,
+    pub kind: DelayType,
+    pub time_ms: f32,
+    pub feedback: f32,
+    pub tone: f32,
+    pub mix: f32,
 }
 
 /// The reverb block. Knobs 0–10, as on the window.
@@ -181,6 +228,20 @@ pub struct ReverbSettings {
     pub decay: f32,
     pub tone: f32,
     pub mix: f32,
+}
+
+impl Default for Delay {
+    fn default() -> Self {
+        let d = DelayControls::default();
+        Self {
+            on: d.on,
+            kind: d.kind.into(),
+            time_ms: d.time_ms,
+            feedback: d.feedback * 10.0,
+            tone: d.tone * 10.0,
+            mix: d.mix * 10.0,
+        }
+    }
 }
 
 /// The reverb's kind, as saved.
@@ -310,6 +371,7 @@ impl Default for Amp {
             grid: String::new(),
             amp_on: true,
             gate: Gate::default(),
+            delay: Delay::default(),
             reverb: ReverbSettings::default(),
             filters: Filters::default(),
         }
@@ -386,6 +448,14 @@ impl Amp {
         Live {
             controls: self.controls(),
             cab: self.cab && self.grid().contains(BlockId::new(BlockKind::Cab, 0)),
+            delay: DelayControls {
+                on: self.delay.on && self.grid().contains(BlockId::new(BlockKind::Delay, 0)),
+                kind: self.delay.kind.into(),
+                time_ms: self.delay.time_ms,
+                feedback: self.delay.feedback / 10.0,
+                tone: self.delay.tone / 10.0,
+                mix: self.delay.mix / 10.0,
+            },
             reverb: ReverbControls {
                 on: self.reverb.on && self.grid().contains(BlockId::new(BlockKind::Reverb, 0)),
                 ..self.reverb.controls()
