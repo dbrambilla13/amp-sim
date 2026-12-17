@@ -5,7 +5,8 @@ holds the decisions (three archetypes, shared controls, touch feel first, simula
 no cabinet or reverb) and the build order. Update it in the same change when a decision moves.
 
 Write code in Ponytail mode: follow `docs/PONYTAIL.md` (the smallest complete change). The rules
-below win where they differ.
+below win where they differ. Its skills (`/ponytail`, `/ponytail-review`, `/ponytail-audit`, …) are
+in `.claude/skills/ponytail*`.
 
 - `amp-core` holds all the sound. It must not depend on plugin or audio-device crates.
 - Nothing reached from `Amp::process` allocates, locks or blocks. Size buffers in `new` /
