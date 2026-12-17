@@ -8,7 +8,9 @@ name: Release
 # to try main, build it on the Mac with packaging/macos/install.sh. Before running it, a pull
 # request raises `version` in Cargo.toml and adds its `## X.Y.Z` section to CHANGELOG.md.
 # Tick "Pre-release" for a test version (X.Y.Z-beta.N, X.Y.Z-rc.N…): GitHub marks it as a
-# pre-release, so `releases/latest` and the website keep pointing at the last stable one.
+# pre-release, so `releases/latest` and the website keep pointing at the last stable one. When
+# GitHub's macOS runners don't start, a pre-release can tick "Windows only" and ship without the
+# Mac package.
 # Steps: docs/DESIGN.md, "Rilasci".
 
 on:
@@ -16,6 +18,10 @@ on:
     inputs:
       prerelease:
         description: "Pre-release (version with a suffix, e.g. 0.3.0-beta.1; the site keeps the last stable)"
+        type: boolean
+        default: false
+      skip_macos:
+        description: "Windows only, without the Mac build (pre-releases only, when GitHub's macOS runners don't start)"
         type: boolean
         default: false
 
@@ -38,9 +44,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ inputs.prerelease }}
+          SKIP_MACOS: ${{ inputs.skip_macos }}
         run: |
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::Releases are made from main only."
+            exit 1
+          fi
+          # A stable version always ships for both systems.
+          if [ "$SKIP_MACOS" = true ] && [ "$PRERELEASE" != true ]; then
+            echo "::error::Only a pre-release can leave out the Mac build."
             exit 1
           fi
           version="$(bash packaging/version.sh)"
@@ -70,6 +82,7 @@ jobs:
 
   macos:
     needs: prepare
+    if: ${{ !inputs.skip_macos }}
     uses: ./.github/workflows/macos.yml
 
   windows:
@@ -78,6 +91,10 @@ jobs:
 
   publish:
     needs: [prepare, macos, windows]
+    # Runs past a skipped Mac build only when it was left out on purpose.
+    if: >-
+      ${{ always() && needs.prepare.result == 'success' && needs.windows.result == 'success' &&
+      (needs.macos.result == 'success' || (inputs.skip_macos && needs.macos.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -91,11 +108,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
           PRERELEASE: ${{ inputs.prerelease }}
+          SKIP_MACOS: ${{ inputs.skip_macos }}
         run: |
+          assets=(Amp-Sim-Windows.zip)
+          if [ "$SKIP_MACOS" = true ]; then
+            {
+              echo
+              echo "This pre-release has no Mac package: on a Mac, build main with packaging/macos/install.sh."
+              echo
+              echo "Questa pre-release non ha il pacchetto per Mac: sul Mac si compila main con packaging/macos/install.sh."
+            } >> notes.md
+          else
+            assets=(Amp-Sim-macOS.zip "${assets[@]}")
+          fi
           flags=()
           if [ "$PRERELEASE" = true ]; then
             flags=(--prerelease)
           fi
           gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Amp Sim $VERSION" --notes-file notes.md "${flags[@]}" \
-            Amp-Sim-macOS.zip Amp-Sim-Windows.zip
+            --title "Amp Sim $VERSION" --notes-file notes.md "${flags[@]}" "${assets[@]}"
