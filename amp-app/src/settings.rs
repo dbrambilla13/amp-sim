@@ -4,7 +4,10 @@
 
 use std::path::PathBuf;
 
-use amp_core::{Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls};
+use amp_core::{
+    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls, ReverbControls,
+    ReverbKind,
+};
 use amp_ui::{BlockId, BlockKind, Grid};
 
 use crate::audio::Live;
@@ -168,6 +171,8 @@ pub struct Amp {
     pub gate: Gate,
     /// The delay, after the cabinet.
     pub delay: Delay,
+    /// The reverb block.
+    pub reverb: ReverbSettings,
     /// The Out block's filters.
     pub filters: Filters,
 }
@@ -214,6 +219,17 @@ pub struct Delay {
     pub mix: f32,
 }
 
+/// The reverb block. Knobs 0–10, as on the window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReverbSettings {
+    pub on: bool,
+    pub kind: ReverbType,
+    pub decay: f32,
+    pub tone: f32,
+    pub mix: f32,
+}
+
 impl Default for Delay {
     fn default() -> Self {
         let d = DelayControls::default();
@@ -224,6 +240,71 @@ impl Default for Delay {
             feedback: d.feedback * 10.0,
             tone: d.tone * 10.0,
             mix: d.mix * 10.0,
+        }
+    }
+}
+
+/// The reverb's kind, as saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReverbType {
+    #[default]
+    Spring,
+    Room,
+    Plate,
+    Hall,
+}
+
+impl ReverbType {
+    /// In the order of the window's choice ([`amp_ui::REVERB_KINDS`]).
+    const ALL: [ReverbType; 4] = [
+        ReverbType::Spring,
+        ReverbType::Room,
+        ReverbType::Plate,
+        ReverbType::Hall,
+    ];
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|&t| t == self).unwrap_or(0)
+    }
+
+    pub fn from_index(i: usize) -> Self {
+        Self::ALL.get(i).copied().unwrap_or_default()
+    }
+}
+
+impl From<ReverbType> for ReverbKind {
+    fn from(t: ReverbType) -> Self {
+        match t {
+            ReverbType::Spring => ReverbKind::Spring,
+            ReverbType::Room => ReverbKind::Room,
+            ReverbType::Plate => ReverbKind::Plate,
+            ReverbType::Hall => ReverbKind::Hall,
+        }
+    }
+}
+
+impl Default for ReverbSettings {
+    fn default() -> Self {
+        let r = ReverbControls::default();
+        Self {
+            on: r.on,
+            kind: ReverbType::default(),
+            decay: r.decay * 10.0,
+            tone: r.tone * 10.0,
+            mix: r.mix * 10.0,
+        }
+    }
+}
+
+impl ReverbSettings {
+    pub fn controls(&self) -> ReverbControls {
+        ReverbControls {
+            on: self.on,
+            kind: self.kind.into(),
+            decay: self.decay / 10.0,
+            tone: self.tone / 10.0,
+            mix: self.mix / 10.0,
         }
     }
 }
@@ -291,6 +372,7 @@ impl Default for Amp {
             amp_on: true,
             gate: Gate::default(),
             delay: Delay::default(),
+            reverb: ReverbSettings::default(),
             filters: Filters::default(),
         }
     }
@@ -373,6 +455,10 @@ impl Amp {
                 feedback: self.delay.feedback / 10.0,
                 tone: self.delay.tone / 10.0,
                 mix: self.delay.mix / 10.0,
+            },
+            reverb: ReverbControls {
+                on: self.reverb.on && self.grid().contains(BlockId::new(BlockKind::Reverb, 0)),
+                ..self.reverb.controls()
             },
             filters: FilterControls {
                 high_pass: self.filters.high_pass && self.grid().has_output(),

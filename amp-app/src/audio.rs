@@ -11,7 +11,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use amp_core::{Amp, Controls, Delay, DelayControls, FilterControls, OutFilters};
+use amp_core::{
+    Amp, Controls, Delay, DelayControls, FilterControls, OutFilters, Reverb, ReverbControls,
+};
 use amp_ir::{CabShared, CabStage, LevelShared, LevelStage};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
@@ -86,7 +88,9 @@ pub struct Live {
     pub cab: bool,
     /// The delay, after the cabinet.
     pub delay: DelayControls,
-    /// The Out block's filters, after the delay.
+    /// The reverb block, after the cabinet.
+    pub reverb: ReverbControls,
+    /// The Out block's filters, after the effects.
     pub filters: FilterControls,
 }
 
@@ -258,15 +262,22 @@ impl Engine {
                     d.reset();
                     d
                 },
-                out_filters: {
+                reverb: {
+                    let mut r = Reverb::new(rate as f32);
+                    r.set_controls(live.reverb);
+                    r.reset();
+                    r
+                },
+                out_filters: std::array::from_fn(|_| {
                     let mut f = OutFilters::new(rate as f32);
                     f.set_controls(live.filters);
                     f.reset();
                     f
-                },
+                }),
                 levels: LevelStage::new(rate as f32),
                 consumer,
                 mono: vec![0.0; BLOCK],
+                right: vec![0.0; BLOCK],
                 prime,
                 priming: true,
                 channels: out_channels as usize,
@@ -335,10 +346,15 @@ struct OutputState {
     cab: CabStage,
     cab_on: bool,
     delay: Delay,
-    out_filters: OutFilters,
+    reverb: Reverb,
+    /// The Out block's filters, left and right.
+    out_filters: [OutFilters; 2],
     levels: LevelStage,
     consumer: rtrb::Consumer<f32>,
+    /// The guitar, then the left side.
     mono: Vec<f32>,
+    /// The right side, after the reverb.
+    right: Vec<f32>,
     /// Samples the ring must hold before the output starts (again) after running dry.
     prime: usize,
     priming: bool,
@@ -375,7 +391,10 @@ impl OutputState {
             self.amp.set_controls(live.controls);
             self.cab_on = live.cab;
             self.delay.set_controls(live.delay);
-            self.out_filters.set_controls(live.filters);
+            self.reverb.set_controls(live.reverb);
+            for f in &mut self.out_filters {
+                f.set_controls(live.filters);
+            }
         }
         self.cab.take_new(&self.shared.cab);
 
@@ -420,14 +439,24 @@ impl OutputState {
             self.amp.process(mono);
             self.cab.process(mono, self.cab_on);
             self.delay.process(mono);
-            self.out_filters.process(mono);
+            let right = &mut self.right[..n];
+            // The reverb's wet signal is stereo on the output pair.
+            self.reverb.process_stereo(mono, right);
+            self.out_filters[0].process(mono);
+            self.out_filters[1].process(right);
             self.levels.after(mono, &self.shared.levels);
             let out = &mut data[done * self.channels..(done + n) * self.channels];
-            for (frame, &v) in out.chunks_exact_mut(self.channels).zip(mono.iter()) {
-                peak = peak.max(v.abs());
+            for ((frame, &l), &r) in out
+                .chunks_exact_mut(self.channels)
+                .zip(mono.iter())
+                .zip(right.iter())
+            {
+                peak = peak.max(l.abs()).max(r.abs());
                 for (k, s) in frame.iter_mut().enumerate() {
-                    *s = if k == self.first || k == self.first + 1 {
-                        T::from_sample(v)
+                    *s = if k == self.first {
+                        T::from_sample(l)
+                    } else if k == self.first + 1 {
+                        T::from_sample(r)
                     } else {
                         T::EQUILIBRIUM
                     };
@@ -509,6 +538,7 @@ mod tests {
             controls: Controls::default(),
             cab: false,
             delay: DelayControls::default(),
+            reverb: ReverbControls::default(),
             filters: FilterControls::default(),
         }));
         let (producer, consumer) = rtrb::RingBuffer::new(8192);
@@ -526,10 +556,12 @@ mod tests {
             cab: CabStage::new(48_000.0, BLOCK),
             cab_on: false,
             delay: Delay::new(48_000.0),
-            out_filters: OutFilters::new(48_000.0),
+            reverb: Reverb::new(48_000.0),
+            out_filters: [OutFilters::new(48_000.0), OutFilters::new(48_000.0)],
             levels: LevelStage::new(48_000.0),
             consumer,
             mono: vec![0.0; BLOCK],
+            right: vec![0.0; BLOCK],
             prime: 64,
             priming: true,
             channels: 4,

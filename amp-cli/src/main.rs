@@ -1,6 +1,7 @@
 //! `render`: a WAV file through the amplifier. The input is mixed to mono; the output is a mono
 //! 32-bit float WAV at the input's rate. With `--ir` or `--cab` the result also goes through a
-//! cabinet IR, for listening only, and with `--delay` through the delay block after it.
+//! cabinet IR, for listening only, and with `--delay` through the delay block after it. With
+//! `--reverb` the reverb follows, the file is stereo and runs on until the tail has died.
 //!
 //! `synth`: a synthetic guitar DI (single coil or humbucker) for repeatable tests.
 //!
@@ -17,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 use amp_core::{
     Amp, Archetype, Chain, Controls, Delay, DelayControls, DelayKind, Factor, OverdriveControls,
+    Reverb, ReverbControls, ReverbKind,
 };
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -211,6 +213,38 @@ struct Args {
     /// the peak at or below -1 dBFS.
     #[arg(long, allow_negative_numbers = true)]
     normalize: Option<f32>,
+    /// The reverb after the cabinet; the output becomes stereo.
+    #[arg(long, value_enum)]
+    reverb: Option<ReverbType>,
+    /// Reverb Decay, 0–10.
+    #[arg(long, default_value_t = 5.0)]
+    rev_decay: f32,
+    /// Reverb Tone, 0–10.
+    #[arg(long, default_value_t = 5.0)]
+    rev_tone: f32,
+    /// Reverb Mix, 0–10.
+    #[arg(long, default_value_t = 3.0)]
+    rev_mix: f32,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+#[value(rename_all = "lower")]
+enum ReverbType {
+    Spring,
+    Room,
+    Plate,
+    Hall,
+}
+
+impl From<ReverbType> for ReverbKind {
+    fn from(t: ReverbType) -> Self {
+        match t {
+            ReverbType::Spring => ReverbKind::Spring,
+            ReverbType::Room => ReverbKind::Room,
+            ReverbType::Plate => ReverbKind::Plate,
+            ReverbType::Hall => ReverbKind::Hall,
+        }
+    }
 }
 
 fn parse_factor(s: &str) -> Result<usize, String> {
@@ -514,6 +548,26 @@ fn render(args: Args) -> Result<()> {
         }
     }
 
+    let mut right = None;
+    if let Some(kind) = args.reverb {
+        let mut reverb = Reverb::new(sample_rate as f32);
+        reverb.set_controls(ReverbControls {
+            on: true,
+            kind: kind.into(),
+            decay: args.rev_decay / 10.0,
+            tone: args.rev_tone / 10.0,
+            mix: args.rev_mix / 10.0,
+        });
+        reverb.reset();
+        let tail = (reverb.rt60() as f64 * sample_rate as f64) as usize;
+        out.resize(out.len() + tail, 0.0);
+        let mut r = vec![0.0; out.len()];
+        for (l, r) in out.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)) {
+            reverb.process_stereo(l, r);
+        }
+        right = Some(r);
+    }
+
     if let Some(target_db) = args.normalize {
         let rms = (out.iter().map(|&v| (v as f64).powi(2)).sum::<f64>() / out.len().max(1) as f64)
             .sqrt() as f32;
@@ -521,11 +575,23 @@ fn render(args: Args) -> Result<()> {
         if rms > 0.0 {
             let gain = (10f32.powf(target_db / 20.0) / rms).min(10f32.powf(-1.0 / 20.0) / peak);
             out.iter_mut().for_each(|v| *v *= gain);
+            if let Some(r) = &mut right {
+                r.iter_mut().for_each(|v| *v *= gain);
+            }
         }
     }
 
-    write_mono(&args.output, &out, sample_rate)?;
-    let peak = out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    let peak = match &right {
+        Some(r) => {
+            write_stereo(&args.output, &out, r, sample_rate)?;
+            r.iter().fold(0.0f32, |m, s| m.max(s.abs()))
+        }
+        None => {
+            write_mono(&args.output, &out, sample_rate)?;
+            0.0
+        }
+    };
+    let peak = out.iter().fold(peak, |m, s| m.max(s.abs()));
     eprintln!(
         "{} → {} ({} samples, {} Hz, peak {:.1} dBFS)",
         args.input.display(),
@@ -560,6 +626,26 @@ fn write_mono(path: &Path, samples: &[f32], sample_rate: u32) -> Result<()> {
         .with_context(|| format!("cannot write {}", path.display()))?;
     for &s in samples {
         writer.write_sample(s)?;
+    }
+    writer.finalize()?;
+    Ok(())
+}
+
+fn write_stereo(path: &Path, left: &[f32], right: &[f32], sample_rate: u32) -> Result<()> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(path, spec)
+        .with_context(|| format!("cannot write {}", path.display()))?;
+    for (&l, &r) in left.iter().zip(right) {
+        writer.write_sample(l)?;
+        writer.write_sample(r)?;
     }
     writer.finalize()?;
     Ok(())

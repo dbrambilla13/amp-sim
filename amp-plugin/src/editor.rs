@@ -12,7 +12,7 @@ use nih_plug::prelude::*;
 use nih_plug_egui::egui::{self, RichText};
 use nih_plug_egui::{EguiState, create_egui_editor, widgets::ParamSlider};
 
-use crate::{AmpParams, DelayType, InputChannel, Style};
+use crate::{AmpParams, DelayType, InputChannel, ReverbType, Style};
 use amp_core::{Archetype, Calibration};
 use amp_ir::{self as cab, CabShared, CalibrationState, LevelShared};
 use amp_ui::{AmpControl, Binding, Grid, Host, face};
@@ -81,6 +81,8 @@ enum Target<'a> {
     Switch(&'a BoolParam),
     /// The delay's kind, a position of [`Binding::DelayKind`].
     DelayType(&'a EnumParam<DelayType>),
+    /// The reverb's kind: the binding's steps ([`amp_ui::Scale::Steps`]) are its variants.
+    ReverbType(&'a EnumParam<ReverbType>),
 }
 
 impl PluginHost<'_> {
@@ -116,6 +118,11 @@ impl PluginHost<'_> {
             Binding::DelayFeedback => Target::Float(&p.dly_feedback),
             Binding::DelayTone => Target::Float(&p.dly_tone),
             Binding::DelayMix => Target::Float(&p.dly_mix),
+            Binding::ReverbOn => Target::Switch(&p.reverb_on),
+            Binding::ReverbType => Target::ReverbType(&p.reverb_type),
+            Binding::ReverbDecay => Target::Float(&p.reverb_decay),
+            Binding::ReverbTone => Target::Float(&p.reverb_tone),
+            Binding::ReverbMix => Target::Float(&p.reverb_mix),
         }
     }
 }
@@ -128,6 +135,7 @@ impl Host for PluginHost<'_> {
             Target::DelayType(p) => binding
                 .scale()
                 .travel(face::delay_kind_index(p.value().into()) as f32),
+            Target::ReverbType(p) => binding.scale().travel(p.value().to_index() as f32),
         }
     }
 
@@ -138,6 +146,9 @@ impl Host for PluginHost<'_> {
             Target::DelayType(p) => binding
                 .scale()
                 .travel(face::delay_kind_index(p.default_plain_value().into()) as f32),
+            Target::ReverbType(p) => binding
+                .scale()
+                .travel(p.default_plain_value().to_index() as f32),
         }
     }
 
@@ -146,6 +157,7 @@ impl Host for PluginHost<'_> {
             Target::Float(p) => self.setter.begin_set_parameter(p),
             Target::Switch(p) => self.setter.begin_set_parameter(p),
             Target::DelayType(p) => self.setter.begin_set_parameter(p),
+            Target::ReverbType(p) => self.setter.begin_set_parameter(p),
         }
     }
 
@@ -153,6 +165,10 @@ impl Host for PluginHost<'_> {
         match self.target(binding) {
             Target::Float(p) => self.setter.set_parameter(p, binding.scale().plain(value)),
             Target::Switch(p) => self.setter.set_parameter(p, value > 0.5),
+            Target::ReverbType(p) => {
+                let i = binding.scale().plain(value) as usize;
+                self.setter.set_parameter(p, ReverbType::from_index(i));
+            }
             Target::DelayType(p) => {
                 let kind = face::delay_kind_at(binding.scale().plain(value));
                 self.setter.set_parameter(p, DelayType::from(kind));
@@ -165,6 +181,7 @@ impl Host for PluginHost<'_> {
             Target::Float(p) => self.setter.end_set_parameter(p),
             Target::Switch(p) => self.setter.end_set_parameter(p),
             Target::DelayType(p) => self.setter.end_set_parameter(p),
+            Target::ReverbType(p) => self.setter.end_set_parameter(p),
         }
     }
 

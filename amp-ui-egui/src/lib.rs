@@ -185,10 +185,10 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
         match control.kind {
             ControlKind::Knob => knob(ui, host, d, xf, control, id),
             ControlKind::Toggle => toggle(ui, host, d, xf, control, id),
-            ControlKind::Choice => choice(ui, host, d, xf, control, id),
             ControlKind::Footswitch => footswitch(ui, host, d, xf, control, id),
             ControlKind::Led => led(host, d, xf, control),
             ControlKind::ModelSelect => model_select(ui, host, d, xf, control, id),
+            ControlKind::Choice => choice(ui, host, d, xf, control, id),
             ControlKind::IrSelect => ir_select(ui, host, d, xf, control, id),
             ControlKind::OpenFolder => {
                 if text_button(ui, d, xf, control, id) {

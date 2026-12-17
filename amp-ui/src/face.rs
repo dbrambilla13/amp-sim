@@ -147,7 +147,18 @@ pub enum Binding {
     DelayFeedback,
     DelayTone,
     DelayMix,
+    /// The reverb block.
+    ReverbOn,
+    /// Which reverb: one of [`REVERB_KINDS`].
+    ReverbType,
+    ReverbDecay,
+    ReverbTone,
+    ReverbMix,
 }
+
+/// The reverb's kinds, in the order of [`Binding::ReverbType`]'s steps.
+pub const REVERB_KINDS: [amp_core::ReverbKind; 4] = amp_core::ReverbKind::ALL;
+const REVERB_NAMES: [&str; 4] = ["Spring", "Room", "Plate", "Hall"];
 
 /// What a binding's `0.0..=1.0` stands for.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -234,7 +245,12 @@ impl Binding {
             | Binding::PedalOn
             | Binding::GateOn
             | Binding::HighPassOn
-            | Binding::LowPassOn => 0.0,
+            | Binding::LowPassOn
+            | Binding::ReverbOn
+            | Binding::ReverbType => 0.0,
+            Binding::ReverbDecay => amp_core::ReverbControls::default().decay,
+            Binding::ReverbTone => amp_core::ReverbControls::default().tone,
+            Binding::ReverbMix => amp_core::ReverbControls::default().mix,
             Binding::GateThreshold => s.travel(gate::DEFAULT_THRESHOLD_DB),
             Binding::GateRelease => s.travel(gate::DEFAULT_RELEASE_MS),
             Binding::HighPassHz => s.travel(filters::DEFAULT_HIGH_PASS_HZ),
@@ -252,7 +268,11 @@ impl Binding {
             | Binding::PedalLevel
             | Binding::DelayFeedback
             | Binding::DelayTone
-            | Binding::DelayMix => Scale::Knob,
+            | Binding::DelayMix
+            | Binding::ReverbDecay
+            | Binding::ReverbTone
+            | Binding::ReverbMix => Scale::Knob,
+            Binding::ReverbType => Scale::Steps(&REVERB_NAMES),
             Binding::DelayKind => Scale::Steps(&DELAY_KINDS),
             Binding::DelayTime => Scale::Log {
                 min: delay::TIME_MS_RANGE.0,
@@ -266,7 +286,8 @@ impl Binding {
             | Binding::CabOn
             | Binding::GateOn
             | Binding::HighPassOn
-            | Binding::LowPassOn => Scale::Switch,
+            | Binding::LowPassOn
+            | Binding::ReverbOn => Scale::Switch,
             Binding::GateThreshold => Scale::Linear {
                 min: gate::THRESHOLD_DB_RANGE.0,
                 max: gate::THRESHOLD_DB_RANGE.1,

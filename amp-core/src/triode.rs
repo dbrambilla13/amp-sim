@@ -59,6 +59,23 @@ impl Tube {
         c_pk: 0.46e-12,
     };
 
+    /// 12AT7: Koren's plate-current parameters (as in LiveSPICE's `Tubes.xml`), the 12AX7's
+    /// grid current, datasheet capacitances. Lower mu and more current than the 12AX7: Fender
+    /// drives reverb tanks and phase inverters with it.
+    pub const ECC81: Tube = Tube {
+        mu: 60.0,
+        ex: 1.35,
+        kg1: 460.0,
+        kp: 300.0,
+        kvb: 300.0,
+        gg: 6.06e-4,
+        cg: 13.9,
+        xi: 1.354,
+        c_gp: 1.5e-12,
+        c_gk: 2.2e-12,
+        c_pk: 0.5e-12,
+    };
+
     /// Plate current and its derivatives with respect to Vgk and Vpk.
     #[inline]
     pub(crate) fn plate(&self, vgk: f64, vpk: f64) -> (f64, f64, f64) {

@@ -24,7 +24,7 @@ use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
 use eframe::egui::{self, RichText};
 
 use audio::{DeviceInfo, Engine, Shared};
-use settings::{BUFFERS, DEFAULT_INPUT_DB, Settings};
+use settings::{BUFFERS, DEFAULT_INPUT_DB, ReverbType, Settings};
 
 const DEFAULT_DEVICE: &str = "System default";
 const BAR_H: f32 = 48.0;
@@ -432,6 +432,11 @@ impl Host for App {
             Binding::DelayFeedback => amp.delay.feedback / 10.0,
             Binding::DelayTone => amp.delay.tone / 10.0,
             Binding::DelayMix => amp.delay.mix / 10.0,
+            Binding::ReverbOn => f32::from(u8::from(amp.reverb.on)),
+            Binding::ReverbType => binding.scale().travel(amp.reverb.kind.index() as f32),
+            Binding::ReverbDecay => amp.reverb.decay / 10.0,
+            Binding::ReverbTone => amp.reverb.tone / 10.0,
+            Binding::ReverbMix => amp.reverb.mix / 10.0,
         }
     }
 
@@ -479,6 +484,13 @@ impl Host for App {
             Binding::DelayFeedback => amp.delay.feedback = knob,
             Binding::DelayTone => amp.delay.tone = knob,
             Binding::DelayMix => amp.delay.mix = knob,
+            Binding::ReverbOn => amp.reverb.on = on,
+            Binding::ReverbType => {
+                amp.reverb.kind = ReverbType::from_index(binding.scale().plain(value) as usize)
+            }
+            Binding::ReverbDecay => amp.reverb.decay = knob,
+            Binding::ReverbTone => amp.reverb.tone = knob,
+            Binding::ReverbMix => amp.reverb.mix = knob,
         }
     }
 

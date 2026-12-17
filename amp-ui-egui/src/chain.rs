@@ -179,6 +179,7 @@ fn title(item: Item, host: &dyn Host) -> String {
             BlockKind::Overdrive => "OVERDRIVE".into(),
             BlockKind::Cab => "CAB".into(),
             BlockKind::Delay => "DELAY".into(),
+            BlockKind::Reverb => "REVERB".into(),
         },
     }
 }
@@ -222,6 +223,7 @@ fn detail(item: Item, host: &dyn Host) -> String {
                 let ir = host.ir();
                 if ir.is_empty() { "No IR".into() } else { ir }
             }
+            BlockKind::Reverb => fmt(B::ReverbType),
         },
     }
 }
@@ -234,6 +236,7 @@ fn sound_follows(grid: &Grid) -> bool {
         BlockKind::Amp => 1,
         BlockKind::Cab => 2,
         BlockKind::Delay => 3,
+        BlockKind::Reverb => 4,
     };
     let mut last = 0;
     for c in 0..grid.cols() {
@@ -855,6 +858,31 @@ fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
                 for (dx, dy) in [(-9.0, -9.0), (9.0, -9.0), (-9.0, 9.0), (9.0, 9.0)] {
                     p.circle_stroke(c + vec2(dx, dy) * u, 7.0 * u, thin);
                 }
+            }
+            BlockKind::Reverb => {
+                // A spring between its two transducers.
+                let half = 18.0 * u;
+                let left = c - vec2(half, 0.0);
+                let right = c + vec2(half, 0.0);
+                for end in [left, right] {
+                    p.rect_stroke(
+                        Rect::from_center_size(end, vec2(6.0, 14.0) * u),
+                        CornerRadius::ZERO,
+                        line,
+                        StrokeKind::Middle,
+                    );
+                }
+                let turns = 7;
+                let a = left + vec2(3.0 * u, 0.0);
+                let b = right - vec2(3.0 * u, 0.0);
+                let step = (b.x - a.x) / (2 * turns) as f32;
+                let mut points = vec![a];
+                for i in 1..2 * turns {
+                    let dy = if i % 2 == 1 { -6.0 } else { 6.0 } * u;
+                    points.push(pos2(a.x + step * i as f32, c.y + dy));
+                }
+                points.push(b);
+                p.add(egui::Shape::line(points, thin));
             }
         },
     }
