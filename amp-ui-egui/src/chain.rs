@@ -256,28 +256,6 @@ fn detail(item: Item, host: &dyn Host) -> String {
     }
 }
 
-/// Whether the sound can follow `grid`. Every block runs where it stands, branches split and
-/// merge where they are drawn; but the reverb turns the signal stereo, so it stays on the main
-/// row with nothing after it and every branch merging before it.
-fn sound_follows(grid: &Grid) -> bool {
-    let mut reverb = None;
-    for r in 0..grid.rows() {
-        for c in 0..grid.cols() {
-            let Some(id) = grid.get(r, c) else { continue };
-            if id.kind == BlockKind::Reverb {
-                if r > 0 {
-                    return false;
-                }
-                reverb = Some(c);
-            }
-        }
-    }
-    let Some(at) = reverb else { return true };
-    let after = (at + 1..grid.cols()).any(|c| grid.get(0, c).is_some());
-    let reached = (1..grid.rows()).any(|r| grid.span(r).is_some_and(|s| s.last as usize >= at));
-    !after && !reached
-}
-
 /// Draw the chain in the space `ui` has left and apply what the musician does.
 pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
     let id = ui.id().with("amp-ui-chain");
@@ -604,7 +582,7 @@ fn draw_chain(
             if let (Some(from), Some(at)) = (dragging, pointer) {
                 if from != (r, c) && rect.contains(at) {
                     let mut g = *grid;
-                    let ok = g.move_block(from, (r, c)) && sound_follows(&g);
+                    let ok = g.move_block(from, (r, c));
                     if ok {
                         drop_on = Some((r, c));
                     }
@@ -678,7 +656,7 @@ fn draw_chain(
             ui.data_mut(|d| d.remove::<(usize, usize)>(drag_id));
             if let (Some(to), true) = (drop_on, released) {
                 let mut g = *grid;
-                if g.move_block(from, to) && sound_follows(&g) {
+                if g.move_block(from, to) {
                     changed = Some(g);
                 }
             }
@@ -713,7 +691,7 @@ fn edit_grid(
 ) -> Option<Grid> {
     let try_edit = |edit: &dyn Fn(&mut Grid) -> bool| {
         let mut g = *grid;
-        (edit(&mut g) && sound_follows(&g)).then_some(g)
+        edit(&mut g).then_some(g)
     };
     let mut changed = None;
     let below = layout.rows_bottom() + 16.0;
@@ -741,10 +719,11 @@ fn edit_grid(
     if grid.rows() < amp_ui::grid::MAX_ROWS {
         let at = pos2(layout.input.left() + 50.0, below + 26.0);
         if small_button(ui, p, camera, at, wide, id.with("row+"), "+ BRANCH") {
-            // Over every column the reverb leaves free.
-            let end = (0..grid.cols())
-                .find(|&c| grid.get(0, c).is_some_and(|b| b.kind == BlockKind::Reverb))
-                .unwrap_or(grid.cols());
+            // Over every column before the stereo reverb, so that it stays stereo.
+            let end = grid
+                .stereo_reverb()
+                .and_then(|id| grid.position(id))
+                .map_or(grid.cols(), |(_, c)| c);
             if end > 0 {
                 let span = Span {
                     first: 0,
@@ -1194,8 +1173,7 @@ fn empty(
     // The first copy of each kind not in the grid yet.
     let addable = |kind: BlockKind| {
         let mut g = *grid;
-        grid.free_copy(kind)
-            .is_some_and(|id| g.place(id, row, col) && sound_follows(&g))
+        grid.free_copy(kind).is_some_and(|id| g.place(id, row, col))
     };
     let any = BlockKind::ALL.into_iter().any(addable);
     let response = live.then(|| {
@@ -1370,59 +1348,5 @@ fn nav_bar(
             }
             right = r.left() - 8.0;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn with_reverb_last() -> Grid {
-        let mut grid = Grid::default();
-        assert!(grid.place(BlockId::new(BlockKind::Reverb, 0), 0, 4));
-        grid
-    }
-
-    #[test]
-    fn branches_and_any_order_are_followed() {
-        let mut grid = Grid::default();
-        assert!(grid.move_block((0, 0), (0, 4)));
-        assert!(grid.add_branch(Span { first: 1, last: 3 }));
-        assert!(grid.place(BlockId::new(BlockKind::Delay, 0), 1, 2));
-        assert!(sound_follows(&grid));
-    }
-
-    #[test]
-    fn the_reverb_stays_last_on_the_main_row() {
-        let grid = with_reverb_last();
-        assert!(sound_follows(&grid));
-        // A block after it, or the reverb on a branch, cannot be followed.
-        let mut after = grid;
-        assert!(after.insert_col(Some(4)));
-        assert!(after.place(BlockId::new(BlockKind::Delay, 0), 0, 5));
-        assert!(!sound_follows(&after));
-        let mut branch = Grid::default();
-        assert!(branch.add_branch(Span { first: 3, last: 4 }));
-        assert!(branch.place(BlockId::new(BlockKind::Reverb, 0), 1, 3));
-        assert!(!sound_follows(&branch));
-    }
-
-    #[test]
-    fn branches_merge_before_the_reverb() {
-        let mut grid = with_reverb_last();
-        assert!(grid.add_branch(Span { first: 1, last: 3 }));
-        assert!(sound_follows(&grid));
-        assert!(grid.set_span(1, Span { first: 1, last: 4 }));
-        assert!(!sound_follows(&grid));
-    }
-
-    #[test]
-    fn copies_follow_anywhere() {
-        let mut grid = Grid::default();
-        assert!(grid.place(BlockId::new(BlockKind::Overdrive, 1), 0, 3));
-        assert!(grid.add_branch(Span { first: 1, last: 2 }));
-        assert!(grid.place(BlockId::new(BlockKind::Amp, 1), 1, 1));
-        assert!(grid.place(BlockId::new(BlockKind::Cab, 1), 1, 2));
-        assert!(sound_follows(&grid));
     }
 }

@@ -8,7 +8,7 @@ use amp_core::{
     Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls, OverdriveControls,
     PathControls, ReverbControls, ReverbKind,
 };
-use amp_ir::{PEDALS, RigControls};
+use amp_ir::{DELAYS, PEDALS, REVERBS, RigControls};
 use amp_ui::grid::MAX_ROWS;
 use amp_ui::{BlockId, BlockKind, Grid};
 
@@ -227,10 +227,14 @@ pub struct Amp {
     pub grid: String,
     /// The In block's noise gate.
     pub gate: Gate,
-    /// The delay, after the cabinet.
+    /// The first delay.
     pub delay: Delay,
-    /// The reverb block.
+    /// The other delays: copies 1, 2 and 3.
+    pub more_delays: [Delay; DELAYS - 1],
+    /// The first reverb.
     pub reverb: ReverbSettings,
+    /// The other reverbs: copies 1, 2 and 3.
+    pub more_reverbs: [ReverbSettings; REVERBS - 1],
     /// The Out block's filters.
     pub filters: Filters,
     /// Each row's level and pan where it merges: the main row first, then the branches.
@@ -445,7 +449,9 @@ impl Default for Amp {
             grid: String::new(),
             gate: Gate::default(),
             delay: Delay::default(),
+            more_delays: Default::default(),
             reverb: ReverbSettings::default(),
+            more_reverbs: Default::default(),
             filters: Filters::default(),
             paths: [PathMix::default(); MAX_ROWS],
         }
@@ -480,6 +486,36 @@ impl Amp {
         match copy.checked_sub(1) {
             None => &mut self.pedal,
             Some(i) => &mut self.more_pedals[i.min(PEDALS - 2)],
+        }
+    }
+
+    /// Delay `copy`.
+    pub fn delay(&self, copy: usize) -> &Delay {
+        match copy.checked_sub(1) {
+            None => &self.delay,
+            Some(i) => &self.more_delays[i.min(DELAYS - 2)],
+        }
+    }
+
+    pub fn delay_mut(&mut self, copy: usize) -> &mut Delay {
+        match copy.checked_sub(1) {
+            None => &mut self.delay,
+            Some(i) => &mut self.more_delays[i.min(DELAYS - 2)],
+        }
+    }
+
+    /// Reverb `copy`.
+    pub fn reverb(&self, copy: usize) -> &ReverbSettings {
+        match copy.checked_sub(1) {
+            None => &self.reverb,
+            Some(i) => &self.more_reverbs[i.min(REVERBS - 2)],
+        }
+    }
+
+    pub fn reverb_mut(&mut self, copy: usize) -> &mut ReverbSettings {
+        match copy.checked_sub(1) {
+            None => &mut self.reverb,
+            Some(i) => &mut self.more_reverbs[i.min(REVERBS - 2)],
         }
     }
 
@@ -563,18 +599,24 @@ impl Amp {
             }),
             amps: std::array::from_fn(|i| self.controls(i)),
             cabs_on: std::array::from_fn(|i| self.cab(i).0 && has(BlockKind::Cab, i)),
-            delay: DelayControls {
-                on: self.delay.on && has(BlockKind::Delay, 0),
-                kind: self.delay.kind.into(),
-                time_ms: self.delay.time_ms,
-                feedback: self.delay.feedback / 10.0,
-                tone: self.delay.tone / 10.0,
-                mix: self.delay.mix / 10.0,
-            },
-            reverb: ReverbControls {
-                on: self.reverb.on && has(BlockKind::Reverb, 0),
-                ..self.reverb.controls()
-            },
+            delays: std::array::from_fn(|i| {
+                let d = self.delay(i);
+                DelayControls {
+                    on: d.on && has(BlockKind::Delay, i),
+                    kind: d.kind.into(),
+                    time_ms: d.time_ms,
+                    feedback: d.feedback / 10.0,
+                    tone: d.tone / 10.0,
+                    mix: d.mix / 10.0,
+                }
+            }),
+            reverbs: std::array::from_fn(|i| {
+                let r = self.reverb(i);
+                ReverbControls {
+                    on: r.on && has(BlockKind::Reverb, i),
+                    ..r.controls()
+                }
+            }),
             filters: FilterControls {
                 high_pass: self.filters.high_pass && grid.has_output(),
                 high_pass_hz: self.filters.high_pass_hz,
@@ -651,6 +693,8 @@ mod tests {
         s.amp.model.crunch.gain = 7.5;
         s.amp.amp2.style = Style::Lead;
         s.amp.more_pedals[2].drive = 9.0;
+        s.amp.more_delays[0].time_ms = 123.0;
+        s.amp.more_reverbs[2].on = true;
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
         let partial: Settings = serde_json::from_str(r#"{"amp":{"crunch":{"gain":3.0}}}"#).unwrap();

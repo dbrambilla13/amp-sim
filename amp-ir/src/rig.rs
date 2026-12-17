@@ -17,6 +17,8 @@ pub const RIG_BLOCK: usize = 512;
 pub const PEDALS: usize = BlockKind::Overdrive.copies() as usize;
 pub const AMPS: usize = BlockKind::Amp.copies() as usize;
 pub const CABS: usize = BlockKind::Cab.copies() as usize;
+pub const DELAYS: usize = BlockKind::Delay.copies() as usize;
+pub const REVERBS: usize = BlockKind::Reverb.copies() as usize;
 
 /// Everything the rig's blocks are set to, as the audio thread needs it. Each copy of a block
 /// has its own controls, indexed by [`amp_ui::BlockId::copy`].
@@ -31,8 +33,8 @@ pub struct RigControls {
     /// Each amp's controls. Their gate, overdrive and Input are not read: the rig's own count.
     pub amps: [Controls; AMPS],
     pub cabs_on: [bool; CABS],
-    pub delay: DelayControls,
-    pub reverb: ReverbControls,
+    pub delays: [DelayControls; DELAYS],
+    pub reverbs: [ReverbControls; REVERBS],
     pub filters: FilterControls,
     /// Each row's level and pan where it merges (the main row's at Out).
     pub paths: [PathControls; MAX_ROWS],
@@ -46,8 +48,8 @@ impl Default for RigControls {
             pedals: [OverdriveControls::default(); PEDALS],
             amps: [Controls::default(); AMPS],
             cabs_on: [true; CABS],
-            delay: DelayControls::default(),
-            reverb: ReverbControls::default(),
+            delays: [DelayControls::default(); DELAYS],
+            reverbs: [ReverbControls::default(); REVERBS],
             filters: FilterControls::default(),
             paths: [PathControls::default(); MAX_ROWS],
         }
@@ -60,8 +62,8 @@ pub struct Rig {
     pub amps: [Amp; AMPS],
     /// Each cabinet's convolver; the caller loads their IRs.
     pub cabs: [CabStage; CABS],
-    pub delay: Delay,
-    pub reverb: Reverb,
+    pub delays: [Delay; DELAYS],
+    pub reverbs: [Reverb; REVERBS],
     cabs_on: [bool; CABS],
     /// The Out block's filters, left and right.
     out_filters: [OutFilters; 2],
@@ -80,8 +82,8 @@ impl Rig {
             pedals: std::array::from_fn(|_| Pedal::new(sample_rate)),
             amps: std::array::from_fn(|_| Amp::new(sample_rate)),
             cabs: std::array::from_fn(|_| CabStage::new(sample_rate, RIG_BLOCK)),
-            delay: Delay::new(sample_rate),
-            reverb: Reverb::new(sample_rate),
+            delays: std::array::from_fn(|_| Delay::new(sample_rate)),
+            reverbs: std::array::from_fn(|_| Reverb::new(sample_rate)),
             cabs_on: [true; CABS],
             out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
             faders: std::array::from_fn(|_| Fader::new(sample_rate)),
@@ -103,8 +105,12 @@ impl Rig {
             pedal.set_sample_rate(sample_rate);
             pedal.set_oversampling(factor);
         }
-        self.delay.set_sample_rate(sample_rate);
-        self.reverb.set_sample_rate(sample_rate);
+        for d in &mut self.delays {
+            d.set_sample_rate(sample_rate);
+        }
+        for r in &mut self.reverbs {
+            r.set_sample_rate(sample_rate);
+        }
         for f in &mut self.out_filters {
             f.set_sample_rate(sample_rate);
         }
@@ -127,8 +133,12 @@ impl Rig {
             });
         }
         self.cabs_on = rig.cabs_on;
-        self.delay.set_controls(rig.delay);
-        self.reverb.set_controls(rig.reverb);
+        for (d, c) in self.delays.iter_mut().zip(rig.delays) {
+            d.set_controls(c);
+        }
+        for (r, c) in self.reverbs.iter_mut().zip(rig.reverbs) {
+            r.set_controls(c);
+        }
         for f in &mut self.out_filters {
             f.set_controls(rig.filters);
         }
@@ -149,8 +159,12 @@ impl Rig {
         for cab in &mut self.cabs {
             cab.reset();
         }
-        self.delay.reset();
-        self.reverb.reset();
+        for d in &mut self.delays {
+            d.reset();
+        }
+        for r in &mut self.reverbs {
+            r.reset();
+        }
         for f in &mut self.out_filters {
             f.reset();
         }
@@ -179,8 +193,8 @@ impl Rig {
             pedals,
             amps,
             cabs,
-            delay,
-            reverb,
+            delays,
+            reverbs,
             cabs_on,
             faders,
             branches,
@@ -190,7 +204,8 @@ impl Rig {
         let [out_l, out_r] = out;
         let (out_l, out_r) = (&mut out_l[..n], &mut out_r[..n]);
         let stereo = right.is_some();
-        // Branches that run on to Out, and whether the reverb made the main row stereo.
+        let stereo_reverb = if stereo { grid.stereo_reverb() } else { None };
+        // Branches that run on to Out, and whether the last reverb made the main row stereo.
         let mut at_end = [false; MAX_ROWS];
         let mut main_stereo = false;
         grid.for_each_step(|step| match step {
@@ -206,13 +221,13 @@ impl Rig {
                     BlockKind::Overdrive => pedals[copy].process(buf),
                     BlockKind::Amp => amps[copy].process(buf),
                     BlockKind::Cab => cabs[copy].process(buf, cabs_on[copy]),
-                    BlockKind::Delay => delay.process(buf),
-                    // The grid keeps the reverb last on the main row, after every merge.
-                    BlockKind::Reverb if row == 0 && stereo => {
-                        reverb.process_stereo(buf, out_r);
+                    BlockKind::Delay => delays[copy].process(buf),
+                    // Last on the main row, after every merge: nothing mono follows it.
+                    BlockKind::Reverb if stereo_reverb == Some(id) => {
+                        reverbs[copy].process_stereo(buf, out_r);
                         main_stereo = true;
                     }
-                    BlockKind::Reverb => reverb.process(buf),
+                    BlockKind::Reverb => reverbs[copy].process(buf),
                 }
             }
             Step::Merge { row, at_end: true } => at_end[row] = true,
@@ -372,5 +387,44 @@ mod tests {
         rig.process(&grid, &mut l, None);
         // Main row and an empty branch, both at 0 dB: twice the guitar.
         assert!((0..x.len()).all(|i| (l[i] - 2.0 * x[i]).abs() < 1e-5));
+    }
+
+    /// Reverbs go anywhere: one mid-row or on a branch runs mono, only the main row's last one
+    /// spreads to both sides.
+    #[test]
+    fn only_the_last_reverb_is_stereo() {
+        let mut c = controls();
+        c.reverbs = [ReverbControls {
+            on: true,
+            mix: 1.0,
+            ..ReverbControls::default()
+        }; REVERBS];
+        let run = |grid: &Grid| {
+            let mut rig = Rig::new(48_000.0);
+            rig.set_controls(&c);
+            rig.reset();
+            let x = sine(8192);
+            let (mut l, mut r) = (x.clone(), vec![0.0; x.len()]);
+            rig.process(grid, &mut l, Some(&mut r));
+            let wet = (0..x.len()).any(|i| (l[i] - x[i]).abs() > 1e-3);
+            let wide = (0..x.len()).any(|i| (l[i] - r[i]).abs() > 1e-3);
+            (wet, wide)
+        };
+        let mut grid = Grid::default();
+        for col in 0..3 {
+            assert!(grid.remove(0, col));
+        }
+        // Mid-row, before a cabinet: mono.
+        assert!(grid.place(BlockId::new(BlockKind::Reverb, 0), 0, 1));
+        assert!(grid.place(BlockId::new(BlockKind::Cab, 0), 0, 2));
+        assert_eq!(run(&grid), (true, false));
+        // On a branch: mono too.
+        assert!(grid.add_branch(Span { first: 3, last: 3 }));
+        assert!(grid.place(BlockId::new(BlockKind::Reverb, 1), 1, 3));
+        assert_eq!(run(&grid), (true, false));
+        // Last on the main row, after every merge: stereo.
+        assert!(grid.remove(1, 3) && grid.remove_branch(1));
+        assert!(grid.place(BlockId::new(BlockKind::Reverb, 2), 0, 4));
+        assert_eq!(run(&grid), (true, true));
     }
 }

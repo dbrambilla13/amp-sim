@@ -569,8 +569,8 @@ Il blocco delay (`amp-core/src/delay.rs`) sta dopo la cassa e prima dei filtri d
 tasso dell'host: le ripetute portano tutto il suono dell'ampli e restano fuori dalla sua
 saturazione, come con un delay in studio o nel loop effetti. Ordine del segnale nel plugin e
 nell'app: gate, poi i blocchi nell'ordine della riga (di default pedale, ampli, cassa, delay),
-il riverbero sempre per ultimo, i filtri dell'Out. Spento di default; nella griglia è
-un pedale largo 1, una sola copia.
+poi i filtri dell'Out. Spento di default; nella griglia è un pedale largo 1, fino a 4 copie,
+dove si vuole.
 
 Tre tipi, con gli stessi controlli (Time, Feedback, Tone, Mix) e lo stesso anello di feedback:
 
@@ -608,11 +608,14 @@ Tre tipi, con gli stessi controlli (Time, Feedback, Tone, Mix) e lo stesso anell
 
 ## Riverbero
 
-Il blocco riverbero (`amp-core/src/reverb.rs`) sta dopo il delay e prima dei filtri dell'Out.
+Il blocco riverbero (`amp-core/src/reverb.rs`) sta dove lo si mette nella griglia, prima dei filtri dell'Out.
 Entra mono ed esce stereo quando l'uscita ha due canali: ogni lato legge il riverbero da prese
 sue, scorrelate. Il segnale diretto passa sempre intero; Mix aggiunge il riverbero (curva al
 quadrato: a ore 12 il riverbero è a −12 dB). Spento di default; nella griglia è un pedale largo
-1, una sola copia.
+1, fino a 4 copie, in qualsiasi riga e colonna. Esce stereo solo quello in fondo alla riga
+principale, quando tutti i rami si sono già uniti (`Grid::stereo_reverb`): dopo di lui non c'è
+altro blocco mono. Gli altri lavorano in mono, come un pedale riverbero davanti all'ampli o in
+un ramo.
 
 Nel riverbero il suono non viene da un circuito ma da molle, lastre o sale, quindi l'approccio è
 ibrido (deciso con Daniele il 17/12/2026): lo schema dove c'è, un modello o un algoritmo nostro
@@ -806,8 +809,8 @@ che va da sinistra (In) a destra (Out). Ogni cella è vuota oppure contiene un b
 
 | Regola | Perché |
 | --- | --- |
-| fino a 4 pedali, 2 ampli e 2 casse; un delay e un riverbero | ogni copia ha i suoi parametri nell'host, che devono essere fissi; il delay e il riverbero stanno a fine catena |
-| rami paralleli dove si vuole, blocchi in qualsiasi ordine; il riverbero sulla riga principale, per ultimo, dopo che tutti i rami si sono uniti | ogni blocco è indipendente e il DSP li fa girare come sono disegnati; il riverbero rende il segnale stereo, e gli altri blocchi sono mono |
+| fino a 4 pedali, 2 ampli, 2 casse, 4 delay e 4 riverberi | ogni copia ha i suoi parametri nell'host, che devono essere fissi |
+| rami paralleli dove si vuole, blocchi in qualsiasi ordine, anche i riverberi | ogni blocco è indipendente e il DSP li fa girare come sono disegnati; è stereo solo il riverbero in fondo alla riga principale dopo che tutti i rami si sono uniti, gli altri blocchi sono mono |
 | ogni blocco si toglie, anche l'ampli | un blocco fuori dalla griglia è in bypass; i suoi parametri restano |
 
 **Due viste.** Nella vista **catena** ogni blocco è una piastrella semplice, alta un'unità e
@@ -816,11 +819,10 @@ com'è regolato (Drive, IR, gate, filtri) e la spia di accensione, che con un cl
 bypass (in grigio). Qui si sistema la catena: si trascina una piastrella su un'altra cella per
 spostarla, × la toglie, il + di una cella vuota offre i blocchi; In e Out si tolgono e tornano
 con «+ IN» / «+ OUT». Sotto la griglia: «−» sotto una colonna vuota la toglie, «+ COLUMN» ne aggiunge
-una prima dell'Out, «+ BRANCH» aggiunge un ramo su tutte le colonne che il riverbero lascia
-libere. Sopra ogni ramo, «‹ ›» spostano dove si stacca e dove si riunisce; «×» toglie un ramo
+una prima dell'Out, «+ BRANCH» aggiunge un ramo su tutte le colonne prima del riverbero
+stereo (tutte, se non c'è). Sopra ogni ramo, «‹ ›» spostano dove si stacca e dove si riunisce; «×» toglie un ramo
 vuoto. Sotto ancora, per ogni percorso, livello (−30…+6 dB) e pan, trascinando di lato (doppio
-clic: valore di default). La catena accetta solo quello che il DSP sa seguire (`sound_follows`
-in `amp-ui-egui`). Se la
+clic: valore di default). Se la
 catena non sta nella finestra scorre sull'asse x (rotella o trascinamento). Un clic su un
 blocco lo fa crescere fino alla vista **modulo**: la sua faccia, grande e opaca, con i
 controlli attivi; intorno resta la catena, sfocata e in trasparenza (egui non ha il blur: la
@@ -868,7 +870,7 @@ Così ci si può dividere dopo qualunque blocco e riunirsi prima dell'Out.
 | righe | fino a 4: la principale e 3 rami |
 | colonne | fino a 8, In e Out esclusi |
 | larghezza dei blocchi (altezza sempre 1) | In e Out ½, pedale 1, cassa 1, ampli 2; 3 è per blocchi futuri |
-| copie per tipo | pedale 4, ampli 2, cassa 2, delay 1, riverbero 1, ognuna con i suoi parametri (i parametri dell'host devono essere fissi) |
+| copie per tipo | pedale 4, ampli 2, cassa 2, delay 4, riverbero 4, ognuna con i suoi parametri (i parametri dell'host devono essere fissi) |
 | blocco spento | sempre bypass, anche l'ampli: il segnale passa pulito |
 | unione dei rami | livello e pan per ramo |
 
@@ -894,7 +896,8 @@ un'uscita mono tutto si somma. Parametri nuovi dell'host: `row0_lvl`…`row3_lvl
 prima tiene gli id di prima (`style`, `gain`…, `od_on`…, `cab`, `amp_on`, `jumped`, IR in
 `cab-ir`), le altre li hanno nuovi con un prefisso: `amp2_…` per il secondo ampli (stile,
 manopole di ogni stile, `amp2_jumped`, `amp2_amp_on`), `od2_…`, `od3_…`, `od4_…` per i pedali,
-`cab2` e l'IR in `cab2-ir` per la seconda cassa. Le facce non sanno quale copia mostrano: prima
+`cab2` e l'IR in `cab2-ir` per la seconda cassa, `dly2_…`…`dly4_…` per i delay e
+`rev2_…`…`rev4_…` per i riverberi (il primo tiene `dly_on`…, `rev_on`…). Le facce non sanno quale copia mostrano: prima
 di disegnare una piastrella o una faccia il renderer chiama `Host::select` con il blocco, e i
 binding, il modello d'ampli e l'IR si riferiscono a quella copia. Tra un frame e l'altro resta
 la prima copia di ogni tipo, o il blocco aperto nella vista modulo: l'Output della barra in basso

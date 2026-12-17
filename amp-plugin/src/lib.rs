@@ -276,6 +276,86 @@ impl PedalParams {
     }
 }
 
+/// One delay. The first copy keeps the ids from before there were copies. Off by default.
+#[derive(Params)]
+struct DelayParams {
+    #[id = "dly_on"]
+    on: BoolParam,
+    #[id = "dly_type"]
+    kind: EnumParam<DelayType>,
+    #[id = "dly_time"]
+    time: FloatParam,
+    #[id = "dly_fb"]
+    feedback: FloatParam,
+    #[id = "dly_tone"]
+    tone: FloatParam,
+    #[id = "dly_mix"]
+    mix: FloatParam,
+}
+
+impl DelayParams {
+    /// `name` is the copy's: "Delay", "Delay 2"…
+    fn new(name: &str) -> Self {
+        let d = DelayControls::default();
+        Self {
+            on: BoolParam::new(name, false),
+            kind: EnumParam::new(format!("{name} type"), DelayKind::default().into()),
+            time: FloatParam::new(
+                format!("{name} time"),
+                delay::DEFAULT_TIME_MS,
+                FloatRange::Skewed {
+                    min: delay::TIME_MS_RANGE.0,
+                    max: delay::TIME_MS_RANGE.1,
+                    factor: FloatRange::skew_factor(-2.0),
+                },
+            )
+            .with_step_size(1.0)
+            .with_unit(" ms")
+            .with_value_to_string(formatters::v2s_f32_rounded(0)),
+            feedback: knob_at(&format!("{name} feedback"), d.feedback),
+            tone: knob_at(&format!("{name} tone"), d.tone),
+            mix: knob_at(&format!("{name} mix"), d.mix),
+        }
+    }
+}
+
+/// One reverb. The first copy keeps the ids from before there were copies. Off by default.
+#[derive(Params)]
+struct ReverbParams {
+    #[id = "rev_on"]
+    on: BoolParam,
+    #[id = "rev_type"]
+    kind: EnumParam<ReverbType>,
+    #[id = "rev_decay"]
+    decay: FloatParam,
+    #[id = "rev_tone"]
+    tone: FloatParam,
+    #[id = "rev_mix"]
+    mix: FloatParam,
+}
+
+impl ReverbParams {
+    /// `name` is the copy's: "Reverb", "Reverb 2"…
+    fn new(name: &str) -> Self {
+        Self {
+            on: BoolParam::new(name, false),
+            kind: EnumParam::new(format!("{name} type"), ReverbType::Spring),
+            decay: knob(&format!("{name} decay")),
+            tone: knob(&format!("{name} tone")),
+            mix: FloatParam::new(
+                format!("{name} mix"),
+                ReverbControls::default().mix * 10.0,
+                FloatRange::Linear {
+                    min: 0.0,
+                    max: 10.0,
+                },
+            )
+            .with_step_size(0.1)
+            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+        }
+    }
+}
+
 /// Parameter ids are stored in hosts' projects: never rename them. The first copy of each
 /// block keeps its ids from before there were copies; later copies are prefixed.
 #[derive(Params)]
@@ -322,30 +402,22 @@ struct AmpParams {
     low_pass_on: BoolParam,
     #[id = "lpf_hz"]
     low_pass_hz: FloatParam,
-    /// The delay, after the cabinet.
-    #[id = "dly_on"]
-    dly_on: BoolParam,
-    #[id = "dly_type"]
-    dly_type: EnumParam<DelayType>,
-    #[id = "dly_time"]
-    dly_time: FloatParam,
-    #[id = "dly_fb"]
-    dly_feedback: FloatParam,
-    #[id = "dly_tone"]
-    dly_tone: FloatParam,
-    #[id = "dly_mix"]
-    dly_mix: FloatParam,
-    /// The reverb block, after the cabinet. Off by default.
-    #[id = "rev_on"]
-    reverb_on: BoolParam,
-    #[id = "rev_type"]
-    reverb_type: EnumParam<ReverbType>,
-    #[id = "rev_decay"]
-    reverb_decay: FloatParam,
-    #[id = "rev_tone"]
-    reverb_tone: FloatParam,
-    #[id = "rev_mix"]
-    reverb_mix: FloatParam,
+    #[nested]
+    delay: DelayParams,
+    #[nested(id_prefix = "dly2", group = "Delay 2")]
+    delay2: DelayParams,
+    #[nested(id_prefix = "dly3", group = "Delay 3")]
+    delay3: DelayParams,
+    #[nested(id_prefix = "dly4", group = "Delay 4")]
+    delay4: DelayParams,
+    #[nested]
+    reverb: ReverbParams,
+    #[nested(id_prefix = "rev2", group = "Reverb 2")]
+    reverb2: ReverbParams,
+    #[nested(id_prefix = "rev3", group = "Reverb 3")]
+    reverb3: ReverbParams,
+    #[nested(id_prefix = "rev4", group = "Reverb 4")]
+    reverb4: ReverbParams,
     /// Each path's level and pan where it merges: the main row's at Out, a branch's where it
     /// rejoins (its pan counts only when it runs on to Out).
     #[id = "row0_lvl"]
@@ -552,37 +624,14 @@ impl Default for AmpParams {
                 filters::DEFAULT_LOW_PASS_HZ,
                 filters::LOW_PASS_HZ_RANGE,
             ),
-            dly_on: BoolParam::new("Delay", false),
-            dly_type: EnumParam::new("Delay type", DelayKind::default().into()),
-            dly_time: FloatParam::new(
-                "Delay time",
-                delay::DEFAULT_TIME_MS,
-                FloatRange::Skewed {
-                    min: delay::TIME_MS_RANGE.0,
-                    max: delay::TIME_MS_RANGE.1,
-                    factor: FloatRange::skew_factor(-2.0),
-                },
-            )
-            .with_step_size(1.0)
-            .with_unit(" ms")
-            .with_value_to_string(formatters::v2s_f32_rounded(0)),
-            dly_feedback: knob_at("Delay feedback", DelayControls::default().feedback),
-            dly_tone: knob_at("Delay tone", DelayControls::default().tone),
-            dly_mix: knob_at("Delay mix", DelayControls::default().mix),
-            reverb_on: BoolParam::new("Reverb", false),
-            reverb_type: EnumParam::new("Reverb type", ReverbType::Spring),
-            reverb_decay: knob("Reverb decay"),
-            reverb_tone: knob("Reverb tone"),
-            reverb_mix: FloatParam::new(
-                "Reverb mix",
-                ReverbControls::default().mix * 10.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 10.0,
-                },
-            )
-            .with_step_size(0.1)
-            .with_value_to_string(formatters::v2s_f32_rounded(1)),
+            delay: DelayParams::new("Delay"),
+            delay2: DelayParams::new("Delay 2"),
+            delay3: DelayParams::new("Delay 3"),
+            delay4: DelayParams::new("Delay 4"),
+            reverb: ReverbParams::new("Reverb"),
+            reverb2: ReverbParams::new("Reverb 2"),
+            reverb3: ReverbParams::new("Reverb 3"),
+            reverb4: ReverbParams::new("Reverb 4"),
             cab_ir: Arc::new(RwLock::new(String::new())),
             cab2_ir: Arc::new(RwLock::new(String::new())),
             rack: Arc::new(AtomicU64::new(amp_ui::grid::DEFAULT_RACK_BITS)),
@@ -712,25 +761,45 @@ impl AmpParams {
         }
     }
 
-    fn reverb(&self) -> ReverbControls {
+    fn delay(&self, copy: usize) -> &DelayParams {
+        match copy {
+            0 => &self.delay,
+            1 => &self.delay2,
+            2 => &self.delay3,
+            _ => &self.delay4,
+        }
+    }
+
+    fn reverb(&self, copy: usize) -> &ReverbParams {
+        match copy {
+            0 => &self.reverb,
+            1 => &self.reverb2,
+            2 => &self.reverb3,
+            _ => &self.reverb4,
+        }
+    }
+
+    fn reverb_controls(&self, copy: usize) -> ReverbControls {
+        let r = self.reverb(copy);
         ReverbControls {
-            on: self.reverb_on.value() && self.has_block(BlockKind::Reverb, 0),
-            kind: self.reverb_type.value().into(),
-            decay: self.reverb_decay.value() / 10.0,
-            tone: self.reverb_tone.value() / 10.0,
-            mix: self.reverb_mix.value() / 10.0,
+            on: r.on.value() && self.has_block(BlockKind::Reverb, copy),
+            kind: r.kind.value().into(),
+            decay: r.decay.value() / 10.0,
+            tone: r.tone.value() / 10.0,
+            mix: r.mix.value() / 10.0,
         }
     }
 
     /// A delay out of the grid is off; repeats already sounding fade on their own.
-    fn delay(&self) -> DelayControls {
+    fn delay_controls(&self, copy: usize) -> DelayControls {
+        let d = self.delay(copy);
         DelayControls {
-            on: self.dly_on.value() && self.has_block(BlockKind::Delay, 0),
-            kind: self.dly_type.value().into(),
-            time_ms: self.dly_time.value(),
-            feedback: self.dly_feedback.value() / 10.0,
-            tone: self.dly_tone.value() / 10.0,
-            mix: self.dly_mix.value() / 10.0,
+            on: d.on.value() && self.has_block(BlockKind::Delay, copy),
+            kind: d.kind.value().into(),
+            time_ms: d.time.value(),
+            feedback: d.feedback.value() / 10.0,
+            tone: d.tone.value() / 10.0,
+            mix: d.mix.value() / 10.0,
         }
     }
 
@@ -758,8 +827,8 @@ impl AmpParams {
             cabs_on: std::array::from_fn(|i| {
                 self.cab_on(i).value() && self.has_block(BlockKind::Cab, i)
             }),
-            delay: self.delay(),
-            reverb: self.reverb(),
+            delays: std::array::from_fn(|i| self.delay_controls(i)),
+            reverbs: std::array::from_fn(|i| self.reverb_controls(i)),
             filters: self.filters(),
             paths: [
                 path(&self.row0_level, &self.row0_pan),
@@ -967,7 +1036,7 @@ mod vst3_export {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use amp_ir::{AMPS, PEDALS};
+    use amp_ir::{AMPS, DELAYS, PEDALS, REVERBS};
 
     #[test]
     fn defaults_are_noon() {
@@ -1031,6 +1100,21 @@ mod tests {
             "od2_od_on",
             "od4_od_level",
             "cab2",
+            "dly_on",
+            "dly_type",
+            "dly_time",
+            "dly_fb",
+            "dly_tone",
+            "dly_mix",
+            "rev_on",
+            "rev_type",
+            "rev_decay",
+            "rev_tone",
+            "rev_mix",
+            "dly2_dly_on",
+            "dly4_dly_mix",
+            "rev2_rev_on",
+            "rev4_rev_mix",
         ] {
             assert!(ids.iter().any(|i| i == id), "{id} missing");
         }
@@ -1038,6 +1122,6 @@ mod tests {
         unique.sort();
         unique.dedup();
         assert_eq!(unique.len(), ids.len(), "duplicate ids");
-        assert_eq!((PEDALS, AMPS, CABS), (4, 2, 2));
+        assert_eq!((PEDALS, AMPS, CABS, DELAYS, REVERBS), (4, 2, 2, 4, 4));
     }
 }
