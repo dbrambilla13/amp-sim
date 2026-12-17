@@ -54,6 +54,12 @@ pub mod meter {
     pub fn fill(level_db: f32) -> f32 {
         ((level_db - FLOOR_DB) / -FLOOR_DB).clamp(0.0, 1.0)
     }
+
+    /// CPU load (1.0 is the whole time a buffer lasts) at or above which the CPU meter turns
+    /// [`super::ALERT`]: close to a dropout.
+    pub const LOAD_ALERT: f32 = 0.8;
+    /// How far the CPU meter falls per frame after a peak, as a fraction of the budget.
+    pub const LOAD_FALL: f32 = 0.01;
 }
 
 #[cfg(test)]

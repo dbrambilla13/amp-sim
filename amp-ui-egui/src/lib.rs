@@ -605,6 +605,39 @@ fn ir_select(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Contr
 
 /// A level meter: a flat rectangle filling left to right in the accent colour, in the alert
 /// colour at full scale, with the level in dB on it. `level_db` is a peak in dBFS.
+/// A CPU load meter in the style of [`meter`]: `load` is the audio callback's time over the
+/// time its buffer lasts, shown in percent; [`theme::ALERT`] when close to a dropout.
+pub fn load_meter(ui: &mut Ui, load: f32, size: Vec2) -> Response {
+    use amp_ui::theme::meter::LOAD_ALERT;
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::ZERO, FAINT);
+    let fill = load.clamp(0.0, 1.0);
+    let level = Rect::from_min_size(rect.min, vec2(rect.width() * fill, rect.height()));
+    let ink = if load >= LOAD_ALERT {
+        theme::ALERT
+    } else {
+        ACCENT
+    };
+    p.rect_filled(level, CornerRadius::ZERO, ink);
+    p.rect_stroke(
+        rect,
+        CornerRadius::ZERO,
+        Stroke::new(amp_ui::theme::line::FINE, DIM),
+        StrokeKind::Inside,
+    );
+    let text = format!("{:.0}%", (load * 100.0).min(999.0));
+    let text_ink = if fill > 0.5 { BLACK } else { WHITE };
+    p.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        text,
+        FontId::proportional((rect.height() * 0.7).min(12.0)),
+        text_ink,
+    );
+    response
+}
+
 pub fn meter(ui: &mut Ui, level_db: f32, size: Vec2) -> Response {
     use amp_ui::theme::meter::{CLIP_DB, FLOOR_DB, fill};
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
