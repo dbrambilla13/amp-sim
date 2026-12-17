@@ -34,6 +34,8 @@ pub enum BlockKind {
     Amp,
     /// A cabinet: a convolver for a recorded IR.
     Cab,
+    /// The delay pedal, after the cabinet.
+    Delay,
 }
 
 /// A block's width in the chain view, in units of the square base block. Every block is one
@@ -61,7 +63,12 @@ impl Width {
 pub const END_WIDTH: Width = Width::Half;
 
 impl BlockKind {
-    pub const ALL: [BlockKind; 3] = [BlockKind::Overdrive, BlockKind::Amp, BlockKind::Cab];
+    pub const ALL: [BlockKind; 4] = [
+        BlockKind::Overdrive,
+        BlockKind::Amp,
+        BlockKind::Cab,
+        BlockKind::Delay,
+    ];
 
     /// Name shown to the musician.
     pub fn display_name(self) -> &'static str {
@@ -69,6 +76,7 @@ impl BlockKind {
             BlockKind::Overdrive => "Overdrive",
             BlockKind::Amp => "Amp",
             BlockKind::Cab => "Cabinet IR",
+            BlockKind::Delay => "Delay",
         }
     }
 
@@ -77,6 +85,7 @@ impl BlockKind {
             BlockKind::Overdrive => Width::One,
             BlockKind::Amp => Width::Two,
             BlockKind::Cab => Width::One,
+            BlockKind::Delay => Width::One,
         }
     }
 
@@ -86,6 +95,7 @@ impl BlockKind {
             BlockKind::Overdrive => 4,
             BlockKind::Amp => 2,
             BlockKind::Cab => 2,
+            BlockKind::Delay => 1,
         }
     }
 
@@ -96,6 +106,7 @@ impl BlockKind {
             BlockKind::Overdrive => 'o',
             BlockKind::Amp => 'a',
             BlockKind::Cab => 'c',
+            BlockKind::Delay => 'd',
         }
     }
 

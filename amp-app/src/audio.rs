@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use amp_core::{Amp, Controls, FilterControls, OutFilters};
+use amp_core::{Amp, Controls, Delay, DelayControls, FilterControls, OutFilters};
 use amp_ir::{CabShared, CabStage, LevelShared, LevelStage};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
@@ -84,7 +84,9 @@ pub fn outputs() -> Vec<DeviceInfo> {
 pub struct Live {
     pub controls: Controls,
     pub cab: bool,
-    /// The Out block's filters, after the cabinet.
+    /// The delay, after the cabinet.
+    pub delay: DelayControls,
+    /// The Out block's filters, after the delay.
     pub filters: FilterControls,
 }
 
@@ -250,6 +252,12 @@ impl Engine {
                 amp,
                 cab: CabStage::new(rate as f32, BLOCK),
                 cab_on: live.cab,
+                delay: {
+                    let mut d = Delay::new(rate as f32);
+                    d.set_controls(live.delay);
+                    d.reset();
+                    d
+                },
                 out_filters: {
                     let mut f = OutFilters::new(rate as f32);
                     f.set_controls(live.filters);
@@ -326,6 +334,7 @@ struct OutputState {
     amp: Amp,
     cab: CabStage,
     cab_on: bool,
+    delay: Delay,
     out_filters: OutFilters,
     levels: LevelStage,
     consumer: rtrb::Consumer<f32>,
@@ -365,6 +374,7 @@ impl OutputState {
         if let Ok(live) = self.shared.controls.try_lock() {
             self.amp.set_controls(live.controls);
             self.cab_on = live.cab;
+            self.delay.set_controls(live.delay);
             self.out_filters.set_controls(live.filters);
         }
         self.cab.take_new(&self.shared.cab);
@@ -409,6 +419,7 @@ impl OutputState {
             self.levels.before(mono, &self.shared.levels);
             self.amp.process(mono);
             self.cab.process(mono, self.cab_on);
+            self.delay.process(mono);
             self.out_filters.process(mono);
             self.levels.after(mono, &self.shared.levels);
             let out = &mut data[done * self.channels..(done + n) * self.channels];
@@ -497,6 +508,7 @@ mod tests {
         let shared = Arc::new(Shared::new(Live {
             controls: Controls::default(),
             cab: false,
+            delay: DelayControls::default(),
             filters: FilterControls::default(),
         }));
         let (producer, consumer) = rtrb::RingBuffer::new(8192);
@@ -513,6 +525,7 @@ mod tests {
             amp,
             cab: CabStage::new(48_000.0, BLOCK),
             cab_on: false,
+            delay: Delay::new(48_000.0),
             out_filters: OutFilters::new(48_000.0),
             levels: LevelStage::new(48_000.0),
             consumer,

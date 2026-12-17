@@ -1,6 +1,6 @@
 //! `render`: a WAV file through the amplifier. The input is mixed to mono; the output is a mono
 //! 32-bit float WAV at the input's rate. With `--ir` or `--cab` the result also goes through a
-//! cabinet IR, for listening only.
+//! cabinet IR, for listening only, and with `--delay` through the delay block after it.
 //!
 //! `synth`: a synthetic guitar DI (single coil or humbucker) for repeatable tests.
 //!
@@ -15,7 +15,9 @@ mod synth;
 
 use std::path::{Path, PathBuf};
 
-use amp_core::{Amp, Archetype, Chain, Controls, Factor, OverdriveControls};
+use amp_core::{
+    Amp, Archetype, Chain, Controls, Delay, DelayControls, DelayKind, Factor, OverdriveControls,
+};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -170,6 +172,21 @@ struct Args {
     /// Overdrive level, 0 to 10.
     #[arg(long, default_value_t = 5.0)]
     od_level: f32,
+    /// Switch on the delay after the cabinet, of this kind.
+    #[arg(long, value_enum)]
+    delay: Option<DelayType>,
+    /// Delay time in milliseconds.
+    #[arg(long, default_value_t = amp_core::delay::DEFAULT_TIME_MS)]
+    delay_time: f32,
+    /// Delay feedback, 0 to 10.
+    #[arg(long, default_value_t = 3.5)]
+    delay_feedback: f32,
+    /// Delay tone, 0 to 10.
+    #[arg(long, default_value_t = 7.0)]
+    delay_tone: f32,
+    /// Delay mix, 0 to 10.
+    #[arg(long, default_value_t = 3.5)]
+    delay_mix: f32,
     /// Oversampling of the nonlinear stages: 1, 2, 4 or 8.
     #[arg(long, default_value_t = 4, value_parser = parse_factor)]
     oversampling: usize,
@@ -201,6 +218,27 @@ fn parse_factor(s: &str) -> Result<usize, String> {
     Factor::from_ratio(ratio)
         .map(|_| ratio)
         .ok_or_else(|| "must be 1, 2, 4 or 8".to_string())
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+#[value(rename_all = "lower")]
+enum DelayType {
+    /// Bucket-brigade chip between its filters.
+    Analog,
+    /// Tape echo.
+    Tape,
+    /// Clean digital line.
+    Digital,
+}
+
+impl From<DelayType> for DelayKind {
+    fn from(t: DelayType) -> Self {
+        match t {
+            DelayType::Analog => DelayKind::Analog,
+            DelayType::Tape => DelayKind::Tape,
+            DelayType::Digital => DelayKind::Digital,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -456,6 +494,24 @@ fn render(args: Args) -> Result<()> {
         let ir = amp_core::prepare_ir(ir, ir_rate, sample_rate)?;
         out = cab::convolve(&out, &ir);
         eprintln!("cabinet: {} ({} samples)", path.display(), ir.len());
+    }
+
+    if let Some(kind) = args.delay {
+        let mut delay = Delay::new(sample_rate as f32);
+        delay.set_controls(DelayControls {
+            on: true,
+            kind: kind.into(),
+            time_ms: args.delay_time,
+            feedback: args.delay_feedback / 10.0,
+            tone: args.delay_tone / 10.0,
+            mix: args.delay_mix / 10.0,
+        });
+        delay.reset();
+        // Room for the last repeats to ring out.
+        out.extend(std::iter::repeat_n(0.0, 2 * sample_rate as usize));
+        for block in out.chunks_mut(BLOCK) {
+            delay.process(block);
+        }
     }
 
     if let Some(target_db) = args.normalize {

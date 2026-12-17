@@ -185,6 +185,7 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
         match control.kind {
             ControlKind::Knob => knob(ui, host, d, xf, control, id),
             ControlKind::Toggle => toggle(ui, host, d, xf, control, id),
+            ControlKind::Choice => choice(ui, host, d, xf, control, id),
             ControlKind::Footswitch => footswitch(ui, host, d, xf, control, id),
             ControlKind::Led => led(host, d, xf, control),
             ControlKind::ModelSelect => model_select(ui, host, d, xf, control, id),
@@ -349,6 +350,52 @@ fn toggle(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control,
     };
     p.rect_filled(lever.shrink(xf.s(3.0)), CornerRadius::ZERO, WHITE);
     caption(d, xf, rect, control.label, None, WHITE);
+}
+
+/// A row of named positions: the chosen one outlined and lit, a click on another picks it.
+fn choice(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
+    let Some(binding) = control.binding else {
+        return;
+    };
+    let face::Scale::Steps(names) = binding.scale() else {
+        return;
+    };
+    let scale = binding.scale();
+    let rect = xf.r(control.rect);
+    let chosen = scale.plain(host.value(binding)) as usize;
+    let w = rect.width() / names.len() as f32;
+    for (i, name) in names.iter().enumerate() {
+        let cell = Rect::from_min_size(
+            pos2(rect.left() + i as f32 * w, rect.top()),
+            vec2(w, rect.height()),
+        )
+        .shrink2(vec2(xf.s(1.5), 0.0));
+        let response = interact(ui, d, cell, id.with(i), Sense::click());
+        if response.as_ref().is_some_and(Response::clicked) && i != chosen {
+            gesture(host, binding, scale.travel(i as f32));
+        }
+        let hovered = response.as_ref().is_some_and(Response::hovered);
+        let (edge, ink) = if i == chosen {
+            (WHITE, ACCENT)
+        } else if hovered {
+            (GREY, WHITE)
+        } else {
+            (DIM, GREY)
+        };
+        d.p.rect_stroke(
+            cell,
+            CornerRadius::same(2),
+            Stroke::new(xf.s(1.0), edge),
+            StrokeKind::Inside,
+        );
+        d.p.text(
+            cell.center(),
+            Align2::CENTER_CENTER,
+            name.to_uppercase(),
+            xf.font(8.5),
+            ink,
+        );
+    }
 }
 
 fn footswitch(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
