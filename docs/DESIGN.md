@@ -697,9 +697,9 @@ CPU non cambia in modo misurabile: 23 s di audio in 2,8 s.
 amp-core/    il modello: nessuna dipendenza da plugin o scheda audio
 amp-cli/     elabora WAV offline: test d'ascolto, misure, confronto con ngspice
 amp-ir/      file degli IR della cassa: cartella, lettura WAV, passaggio al thread audio
-amp-ui/      l'interfaccia come dati: rack, moduli, facce; nessuna libreria grafica
+amp-ui/      l'interfaccia come dati: griglia, blocchi, facce; nessuna libreria grafica
 amp-ui-egui/ disegna amp-ui con egui
-amp-plugin/  nih-plug: parametri dell'host → Controls, finestra col rack; si consegna il VST3
+amp-plugin/  nih-plug: parametri dell'host → Controls, finestra con la griglia; si consegna il VST3
 amp-app/     l'app standalone (bin amp-sim-app): audio con cpal, finestra con eframe
 packaging/   Info.plist dell'app per Mac
 xtask/       bundle del plugin: cargo xtask bundle amp-plugin --release
@@ -717,28 +717,27 @@ Regole del percorso audio (`Amp::process` e tutto ciò che chiama):
 
 ## Interfaccia
 
-La finestra del plugin è un **rack**: una riga di 5 slot (il numero sta in
-`amp_ui::SLOTS`, la codifica ne tiene fino a 16), con il segnale che va da
-sinistra (IN) a destra (OUT). Ogni slot è vuoto oppure contiene un modulo:
+La finestra del plugin è una **griglia di blocchi** (vedi «Griglia» qui sotto), con il segnale
+che va da sinistra (In) a destra (Out). Ogni cella è vuota oppure contiene un blocco:
 **pedale** (l'overdrive), **ampli** o **cassa** (il convolutore per l'IR).
 
 | Regola | Perché |
 | --- | --- |
-| un modulo per tipo | i parametri dell'host devono essere fissi: con due copie dello stesso pedale l'automazione non saprebbe a quale va |
-| pedali prima dell'ampli, cassa dopo | il DSP fa girare il pedale al livello della chitarra, dentro il sovracampionamento davanti al preamplificatore, e la cassa sull'uscita del finale |
-| l'ampli non si toglie | senza ampli non c'è un percorso dal pedale alla cassa |
+| per ora una copia per tipo | il suono ha un pedale, un ampli e una cassa; le altre copie arrivano con il routing |
+| per ora pedale, ampli, cassa in quest'ordine, su una riga | il DSP li fa girare in quest'ordine: il pedale al livello della chitarra, dentro il sovracampionamento davanti al preamplificatore, la cassa sull'uscita del finale |
+| ogni blocco si toglie, anche l'ampli | un blocco fuori dalla griglia è in bypass; i suoi parametri restano |
 
-Un modulo tolto dal rack è spento; i suoi parametri restano. Il rack si salva
-nel progetto (`persist = "rack"`, un `u64`, 4 bit per slot); i codici dei
-moduli non si rinumerano mai.
-
-**Due viste.** Nella vista **catena** tutti i moduli sono piccoli e in sola
-lettura: qui si sistemano gli slot (sposta, togli, aggiungi). Se la catena non sta
-nella finestra scorre sull'asse x (rotella o trascinamento). Un clic su un modulo
-fa zoomare la camera su quello: nella vista **modulo** si vede solo il modulo che
-si modifica, grande, con i controlli attivi; gli altri restano nascosti. ‹ › (o le
-frecce) scorrono al modulo vicino, Chain (o Esc) torna alla catena. La mini-mappa
-nella barra in alto dice dove si è e porta agli altri moduli.
+**Due viste.** Nella vista **catena** ogni blocco è una piastrella semplice, alta un'unità e
+larga quanto il suo formato: nome (per l'ampli il modello), un disegnino del blocco, una riga su
+com'è regolato (Drive, IR, gate, filtri) e la spia di accensione, che con un clic lo mette in
+bypass (in grigio). Qui si sistema la catena: si trascina una piastrella su un'altra cella per
+spostarla, × la toglie, il + di una cella vuota offre i blocchi; In e Out si tolgono e tornano
+con «+ IN» / «+ OUT». Finché il suono non segue la griglia, la catena accetta solo l'ordine che
+il DSP rispetta (pedale, ampli, cassa, su una riga: `sound_follows` in `amp-ui-egui`). Se la
+catena non sta nella finestra scorre sull'asse x (rotella o trascinamento). Un clic su un
+blocco lo fa crescere fino alla vista **modulo**: si vede solo la sua faccia, grande, con i
+controlli attivi. ‹ › (o le frecce) passano al blocco vicino, Chain (o Esc) torna alla catena.
+La mini-mappa nella barra in alto dice dove si è e porta agli altri blocchi.
 
 **Facce.** Ogni modulo è disegnato in modo schematico, linee bianche su nero, con
 un solo colore d'accento (ambra) per le spie e per il valore che si sta
@@ -765,7 +764,7 @@ Non ci sono ancora: il Volume II del 1959 (due volumi al posto di Gain più
 Jumper: tocca la rete del volume nel DSP), il Resonance del 5150, riverbero e
 vibrato del Twin (fuori dal progetto).
 
-**Griglia** (al posto del rack, in arrivo). Il rack diventa una griglia di blocchi tra un
+**Griglia.** Il rack di 5 slot è diventato una griglia di blocchi tra un
 blocco **In** e un blocco **Out**, tutti e due removibili (il gate sta nell'In, i filtri
 nell'Out). La riga in alto è la catena principale e attraversa tutte le colonne; ogni riga sotto
 è un **ramo parallelo** che copre un tratto di colonne: il segnale si divide subito prima del
@@ -783,8 +782,10 @@ Così ci si può dividere dopo qualunque blocco e riunirsi prima dell'Out.
 
 La griglia contiene solo dove stanno i blocchi (`amp_ui::grid`); acceso/spento e il mix dei rami
 sono parametri dell'host, così si automatizzano. Si salva nel progetto come testo
-(`Grid::encode`, che inizia con la versione `g1`); un progetto salvato con il rack si apre con
-`Grid::from_rack`: gli stessi slot nella riga principale, con In e Out.
+(`persist = "grid"`, `Grid::encode`, che inizia con la versione `g1`); un progetto salvato con il
+rack (`persist = "rack"`, che resta solo per aprirli) si apre con `Grid::from_rack_bits`: gli
+stessi slot nella riga principale, con In e Out. Il thread audio non legge il testo: sa quali
+blocchi ci sono da un `AtomicU64` aggiornato con la griglia e in `initialize`.
 
 **In, Out e bypass** (`amp_core::gate`, `amp_core::filters`). Il blocco In ha un **noise
 gate**, spento di default: un inseguitore di picco sulla chitarra, prima del trim d'ingresso,
@@ -833,12 +834,12 @@ e per il pacchetto Mac `packaging/macos/icon.sh` la scrive a tutte le misure
 separate dal disegno, così cambiare toolkit vuol dire scrivere un renderer e
 basta:
 
-- `amp-ui`: il rack, i tipi di modulo e le facce come dati (forme, controlli
+- `amp-ui`: la griglia, i tipi di blocco e le facce come dati (forme, controlli
   con nome originale, posizione e parametro collegato, in unità della faccia;
   la testata è 600 × 260, il pedale 176 × 360). Nessuna libreria grafica. Il trait `Host` è ciò che un renderer
   legge e cambia.
-- `amp-ui-egui`: disegna il rack con egui: le due viste sono la stessa fila di
-  moduli vista da una camera che zooma e scorre.
+- `amp-ui-egui`: disegna la griglia con egui (`chain.rs`: le piastrelle e lo zoom sulla
+  faccia; `lib.rs`: le facce e i controlli).
   `cargo run -p amp-ui-egui --example preview` lo apre in una finestra sua, con
   valori in memoria, per lavorare sull'aspetto senza un host.
 - `amp-plugin`: implementa `Host` sui parametri dell'host e aggiunge le due
@@ -847,7 +848,7 @@ basta:
   apre la finestra vera del plugin senza host, per guardarla (per suonare c'è
   l'app).
 - `amp-app`: implementa `Host` sulle impostazioni salvate in `settings.json`
-  e usa lo stesso rack e le stesse barre del plugin, con in più i misuratori
+  e usa la stessa griglia e le stesse barre del plugin, con in più i misuratori
   d'ingresso e d'uscita, la barra di stato dell'audio e il pannello apribile
   **Audio settings**.
 
@@ -961,8 +962,8 @@ prove su un Mac sono rimaste mute per questo. L'app ha invece un pannello
 - misuratori di picco d'ingresso e d'uscita e lo stato dell'audio (o l'errore)
   in cima alla finestra, così si vede subito se arriva segnale.
 
-I controlli, tutti e sei gli stili e il rack sono quelli del plugin (con i moduli
-fuori dal rack spenti e gli stessi valori di partenza); la cassa e la cartella
+I controlli, tutti e sei gli stili e la griglia sono quelli del plugin (con i blocchi
+fuori dalla griglia spenti e gli stessi valori di partenza); la cassa e la cartella
 degli IR sono le stesse (`amp-ir`), e tutto si salva in `settings.json`.
 
 **Finestra del plugin**: egui tramite `nih_plug_egui`, su OpenGL. Ogni widget è

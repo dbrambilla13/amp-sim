@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use amp_core::{Amp, Archetype, Controls, FilterControls, GateControls, OutFilters, filters, gate};
-use amp_ui::{ModuleKind, Rack};
+use amp_ui::{BlockId, BlockKind, Grid};
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
 
@@ -185,10 +185,42 @@ struct AmpParams {
     /// The cabinet IR's file name in [`cab::ir_dir`], saved with the project.
     #[persist = "cab-ir"]
     cab_ir: Arc<RwLock<String>>,
-    /// The rack's slots ([`Rack::to_bits`]), saved with the project. Atomic: the audio thread
-    /// reads which modules are in it.
+    /// The five-slot rack of projects saved before the grid: read only to open them.
     #[persist = "rack"]
     rack: Arc<AtomicU64>,
+    /// The block grid ([`Grid::encode`]), saved with the project; empty in projects saved with
+    /// the rack.
+    #[persist = "grid"]
+    grid: Arc<RwLock<String>>,
+    /// Which blocks are in the grid ([`Blocks`]), for the audio thread: set with the grid and
+    /// in `initialize`, after a project loads.
+    blocks: Arc<AtomicU64>,
+}
+
+/// Bits of [`AmpParams::blocks`]: a block out of the grid is off.
+struct Blocks;
+
+impl Blocks {
+    const INPUT: u64 = 1;
+    const OUTPUT: u64 = 1 << 1;
+    const OVERDRIVE: u64 = 1 << 2;
+    const AMP: u64 = 1 << 3;
+    const CAB: u64 = 1 << 4;
+
+    fn of(grid: &Grid) -> u64 {
+        let has = |kind, bit| {
+            if grid.contains(BlockId::new(kind, 0)) {
+                bit
+            } else {
+                0
+            }
+        };
+        (u64::from(grid.has_input()) * Self::INPUT)
+            | (u64::from(grid.has_output()) * Self::OUTPUT)
+            | has(BlockKind::Overdrive, Self::OVERDRIVE)
+            | has(BlockKind::Amp, Self::AMP)
+            | has(BlockKind::Cab, Self::CAB)
+    }
 }
 
 const DEFAULT_INPUT_DB: f32 = 12.0;
@@ -291,7 +323,9 @@ impl Default for AmpParams {
                 filters::LOW_PASS_HZ_RANGE,
             ),
             cab_ir: Arc::new(RwLock::new(String::new())),
-            rack: Arc::new(AtomicU64::new(Rack::default().to_bits())),
+            rack: Arc::new(AtomicU64::new(amp_ui::grid::DEFAULT_RACK_BITS)),
+            grid: Arc::new(RwLock::new(String::new())),
+            blocks: Arc::new(AtomicU64::new(Blocks::of(&Grid::default()))),
         }
     }
 }
@@ -316,17 +350,29 @@ impl AmpParams {
         }
     }
 
-    fn rack(&self) -> Rack {
-        Rack::from_bits(self.rack.load(Ordering::Relaxed))
+    /// The grid, or for a project saved with the rack, the rack as a grid. Not for the audio
+    /// thread: it reads [`AmpParams::blocks`].
+    fn grid(&self) -> Grid {
+        let text = self.grid.read().unwrap_or_else(|e| e.into_inner());
+        Grid::decode(&text)
+            .unwrap_or_else(|| Grid::from_rack_bits(self.rack.load(Ordering::Relaxed)))
     }
 
-    /// A module out of the rack is off.
+    fn set_grid(&self, grid: Grid) {
+        *self.grid.write().unwrap_or_else(|e| e.into_inner()) = grid.encode();
+        self.blocks.store(Blocks::of(&grid), Ordering::Relaxed);
+    }
+
+    fn has(&self, bit: u64) -> bool {
+        self.blocks.load(Ordering::Relaxed) & bit != 0
+    }
+
+    /// A block out of the grid is off.
     fn controls(&self) -> Controls {
         let style = self.style.value();
         let archetype = Archetype::from(style);
         let k = self.knobs(style);
         let knob = |param: &FloatParam| param.value() / 10.0;
-        let rack = self.rack();
         Controls {
             archetype,
             gain: knob(&k.gain),
@@ -340,14 +386,14 @@ impl AmpParams {
             speaker_load: self.speaker_load.value(),
             jumped: self.jumped.value(),
             overdrive: amp_core::OverdriveControls {
-                on: self.od_on.value() && rack.contains(ModuleKind::Overdrive),
+                on: self.od_on.value() && self.has(Blocks::OVERDRIVE),
                 drive: self.od_drive.value() / 10.0,
                 tone: self.od_tone.value() / 10.0,
                 level: self.od_level.value() / 10.0,
             },
-            amp_on: self.amp_on.value(),
+            amp_on: self.amp_on.value() && self.has(Blocks::AMP),
             gate: GateControls {
-                on: self.gate_on.value(),
+                on: self.gate_on.value() && self.has(Blocks::INPUT),
                 threshold_db: self.gate_threshold.value(),
                 release_ms: self.gate_release.value(),
             },
@@ -355,10 +401,11 @@ impl AmpParams {
     }
 
     fn filters(&self) -> FilterControls {
+        let out = self.has(Blocks::OUTPUT);
         FilterControls {
-            high_pass: self.high_pass_on.value(),
+            high_pass: self.high_pass_on.value() && out,
             high_pass_hz: self.high_pass_hz.value(),
-            low_pass: self.low_pass_on.value(),
+            low_pass: self.low_pass_on.value() && out,
             low_pass_hz: self.low_pass_hz.value(),
         }
     }
@@ -431,6 +478,10 @@ impl Plugin for AmpPlugin {
         _context: &mut impl InitContext<Self>,
     ) -> bool {
         self.stereo_in = layout.main_input_channels.map(NonZeroU32::get) == Some(2);
+        // After a project loads: which blocks its grid holds.
+        self.params
+            .blocks
+            .store(Blocks::of(&self.params.grid()), Ordering::Relaxed);
         self.amp.set_sample_rate(buffer_config.sample_rate);
         self.amp.set_controls(self.params.controls());
         self.amp.reset();
@@ -469,7 +520,7 @@ impl Plugin for AmpPlugin {
             }
             self.levels.before(first, &self.level_shared);
             self.amp.process(first);
-            let cab_on = self.params.cab.value() && self.params.rack().contains(ModuleKind::Cab);
+            let cab_on = self.params.cab.value() && self.params.has(Blocks::CAB);
             self.cab.process(first, cab_on);
             self.out_filters.set_controls(self.params.filters());
             self.out_filters.process(first);

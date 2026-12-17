@@ -3,7 +3,7 @@
 //! rate, buffer), as amp simulator apps have. Settings are saved and reopened at start.
 //!
 //! The sound is the plugin's: `amp_core::Amp` and the cabinet from `amp_ir`. The window shares the
-//! plugin's rack interface (`amp-ui` and `amp-ui-egui`), drawn with egui (`eframe`), and the
+//! plugin's chain interface (`amp-ui` and `amp-ui-egui`), drawn with egui (`eframe`), and the
 //! audio runs on CoreAudio (WASAPI on Windows) through cpal (see `audio.rs`).
 
 // No console window behind the app on Windows (release builds; debug ones keep it for logs).
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use amp_core::{Archetype, Calibration};
 use amp_ir::CalibrationState;
-use amp_ui::{AmpControl, Binding, Host, Rack};
+use amp_ui::{AmpControl, Binding, Grid, Host};
 use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
 use eframe::egui::{self, RichText};
 
@@ -416,15 +416,19 @@ impl Host for App {
             Binding::PedalTone => amp.pedal.tone / 10.0,
             Binding::PedalLevel => amp.pedal.level / 10.0,
             Binding::CabOn => f32::from(u8::from(amp.cab)),
+            Binding::AmpOn => f32::from(u8::from(amp.amp_on)),
+            Binding::GateOn => f32::from(u8::from(amp.gate.on)),
+            Binding::GateThreshold => binding.scale().travel(amp.gate.threshold_db),
+            Binding::GateRelease => binding.scale().travel(amp.gate.release_ms),
+            Binding::HighPassOn => f32::from(u8::from(amp.filters.high_pass)),
+            Binding::HighPassHz => binding.scale().travel(amp.filters.high_pass_hz),
+            Binding::LowPassOn => f32::from(u8::from(amp.filters.low_pass)),
+            Binding::LowPassHz => binding.scale().travel(amp.filters.low_pass_hz),
         }
     }
 
     fn default_value(&self, binding: Binding) -> f32 {
-        match binding {
-            Binding::Jumped | Binding::PedalOn => 0.0,
-            Binding::CabOn => 1.0,
-            _ => 0.5,
-        }
+        binding.default_travel()
     }
 
     fn begin(&mut self, _: Binding) {}
@@ -451,6 +455,14 @@ impl Host for App {
             Binding::PedalTone => amp.pedal.tone = knob,
             Binding::PedalLevel => amp.pedal.level = knob,
             Binding::CabOn => amp.cab = on,
+            Binding::AmpOn => amp.amp_on = on,
+            Binding::GateOn => amp.gate.on = on,
+            Binding::GateThreshold => amp.gate.threshold_db = binding.scale().plain(value),
+            Binding::GateRelease => amp.gate.release_ms = binding.scale().plain(value),
+            Binding::HighPassOn => amp.filters.high_pass = on,
+            Binding::HighPassHz => amp.filters.high_pass_hz = binding.scale().plain(value),
+            Binding::LowPassOn => amp.filters.low_pass = on,
+            Binding::LowPassHz => amp.filters.low_pass_hz = binding.scale().plain(value),
         }
     }
 
@@ -464,12 +476,12 @@ impl Host for App {
         self.settings.amp.style = archetype.into();
     }
 
-    fn rack(&self) -> Rack {
-        self.settings.amp.rack()
+    fn grid(&self) -> Grid {
+        self.settings.amp.grid()
     }
 
-    fn set_rack(&mut self, rack: Rack) {
-        self.settings.amp.rack = rack.to_bits();
+    fn set_grid(&mut self, grid: Grid) {
+        self.settings.amp.set_grid(grid);
     }
 
     fn irs(&self) -> &[String] {
@@ -663,7 +675,7 @@ impl eframe::App for App {
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BLACK).inner_margin(MARGIN))
-            .show(ctx, |ui| amp_ui_egui::rack(ui, self));
+            .show(ctx, |ui| amp_ui_egui::chain(ui, self));
 
         self.apply();
         ctx.request_repaint_after(Duration::from_millis(50));
@@ -673,7 +685,7 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use amp_ui::ModuleKind;
+    use amp_ui::{BlockId, BlockKind};
 
     fn test_app() -> App {
         let settings = Settings::default();
@@ -695,7 +707,7 @@ mod tests {
     }
 
     #[test]
-    fn host_updates_knobs_archetype_rack_and_ir() {
+    fn host_updates_knobs_archetype_grid_and_ir() {
         let mut app = test_app();
         assert_eq!(app.archetype(), Archetype::AmericanClean);
 
@@ -714,11 +726,23 @@ mod tests {
         assert!(app.settings.amp.pedal.on);
         assert!(app.settings.amp.live().controls.overdrive.on);
 
-        let mut rack = app.rack();
-        assert!(rack.remove(0));
-        app.set_rack(rack);
-        assert!(!app.rack().contains(ModuleKind::Overdrive));
+        let mut grid = app.grid();
+        assert!(grid.remove(0, 0));
+        app.set_grid(grid);
+        assert!(!app.grid().contains(BlockId::new(BlockKind::Overdrive, 0)));
         assert!(!app.settings.amp.live().controls.overdrive.on);
+
+        // The gate and the filters, in their own units.
+        app.set(Binding::GateOn, 1.0);
+        let hz = Binding::HighPassHz.scale();
+        app.set(Binding::HighPassHz, hz.travel(120.0));
+        assert!((app.settings.amp.filters.high_pass_hz - 120.0).abs() < 0.01);
+        assert!(app.settings.amp.live().controls.gate.on);
+        // Out of the grid, the In block's gate is off.
+        let mut grid = app.grid();
+        grid.set_input(false);
+        app.set_grid(grid);
+        assert!(!app.settings.amp.live().controls.gate.on);
 
         app.select_ir("cab.wav");
         assert_eq!(app.ir(), "cab.wav");
