@@ -12,9 +12,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use amp_core::{
-    Amp, Controls, Delay, DelayControls, FilterControls, OutFilters, Reverb, ReverbControls,
+    Amp, Controls, Delay, DelayControls, FilterControls, NoiseGate, OutFilters, Pedal, Reverb,
+    ReverbControls,
 };
 use amp_ir::{CabShared, CabStage, LevelShared, LevelStage};
+use amp_ui::BlockKind;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
     BufferSize, Device, FromSample, Sample, SampleFormat, SizedSample, StreamConfig,
@@ -92,6 +94,8 @@ pub struct Live {
     pub reverb: ReverbControls,
     /// The Out block's filters, after the effects.
     pub filters: FilterControls,
+    /// The blocks' order ([`amp_ui::Grid::pack_row`]); the reverb is always last.
+    pub row: u32,
 }
 
 pub struct Shared {
@@ -246,6 +250,13 @@ impl Engine {
             amp.set_sample_rate(rate as f32);
             amp.set_controls(controls);
             amp.reset();
+            let mut gate = NoiseGate::new(rate as f32);
+            gate.set_controls(controls.gate);
+            gate.reset();
+            let mut pedal = Pedal::new(rate as f32);
+            pedal.set_oversampling(amp.oversampling());
+            pedal.set_controls(controls.overdrive, controls.input_db);
+            pedal.reset();
             let input = InputState {
                 producer,
                 channels: in_channels as usize,
@@ -253,6 +264,9 @@ impl Engine {
                 shared: shared.clone(),
             };
             let output = OutputState {
+                gate,
+                pedal,
+                row: live.row,
                 amp,
                 cab: CabStage::new(rate as f32, BLOCK),
                 cab_on: live.cab,
@@ -342,6 +356,11 @@ struct InputState {
 }
 
 struct OutputState {
+    /// The In block's gate, first.
+    gate: NoiseGate,
+    pedal: Pedal,
+    /// The blocks' order, as [`Live::row`].
+    row: u32,
     amp: Amp,
     cab: CabStage,
     cab_on: bool,
@@ -388,6 +407,10 @@ impl OutputState {
         T: SizedSample + FromSample<f32>,
     {
         if let Ok(live) = self.shared.controls.try_lock() {
+            self.gate.set_controls(live.controls.gate);
+            self.pedal
+                .set_controls(live.controls.overdrive, live.controls.input_db);
+            self.row = live.row;
             self.amp.set_controls(live.controls);
             self.cab_on = live.cab;
             self.delay.set_controls(live.delay);
@@ -436,9 +459,16 @@ impl OutputState {
                 self.shared.dropouts.fetch_add(1, Ordering::Relaxed);
             }
             self.levels.before(mono, &self.shared.levels);
-            self.amp.process(mono);
-            self.cab.process(mono, self.cab_on);
-            self.delay.process(mono);
+            self.gate.process(mono);
+            for kind in BlockKind::unpack_row(self.row) {
+                match kind {
+                    BlockKind::Overdrive => self.pedal.process(mono),
+                    BlockKind::Amp => self.amp.process(mono),
+                    BlockKind::Cab => self.cab.process(mono, self.cab_on),
+                    BlockKind::Delay => self.delay.process(mono),
+                    BlockKind::Reverb => {}
+                }
+            }
             let right = &mut self.right[..n];
             // The reverb's wet signal is stereo on the output pair.
             self.reverb.process_stereo(mono, right);
@@ -540,6 +570,7 @@ mod tests {
             delay: DelayControls::default(),
             reverb: ReverbControls::default(),
             filters: FilterControls::default(),
+            row: amp_ui::Grid::default().pack_row(),
         }));
         let (producer, consumer) = rtrb::RingBuffer::new(8192);
         let mut input = InputState {
@@ -552,6 +583,9 @@ mod tests {
         amp.set_controls(Controls::default());
         amp.reset();
         let mut output = OutputState {
+            gate: NoiseGate::new(48_000.0),
+            pedal: Pedal::new(48_000.0),
+            row: amp_ui::Grid::default().pack_row(),
             amp,
             cab: CabStage::new(48_000.0, BLOCK),
             cab_on: false,

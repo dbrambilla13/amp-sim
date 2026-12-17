@@ -552,7 +552,7 @@ all'ampli arriva circa 1 V.
 
 ## Pedale overdrive
 
-Davanti all'ampli c'è un overdrive verde ispirato al TS808 (`amp-core/src/overdrive.rs`), spento di default. Gira al tasso interno (sovracampionato), prima del primo triodo.
+Davanti all'ampli c'è un overdrive verde ispirato al TS808 (`amp-core/src/overdrive.rs`), spento di default. È un blocco a sé (`amp-core/src/pedal.rs`), con il suo sovracampionamento (lo stesso fattore dell'ampli) e il trim d'ingresso dell'ampli per sentire la chitarra in volt come la sentirebbe l'ampli: così può stare ovunque nella riga, anche dopo l'ampli o la cassa.
 
 - Ingresso: passa alto a 20 Hz (il condensatore d'ingresso del pedale).
 - Stadio di clipping: l'operazionale non invertente con 4,7 kΩ e 56 nF verso massa (passa alto a circa 600 Hz: per questo il TS taglia i bassi e spinge i medi) e, in controreazione, 51 kΩ più il potenziometro Drive da 1 MΩ in parallelo a 51 pF e ai due diodi al silicio in antiparallelo. La tensione sulla controreazione si risolve con Newton a ogni campione (trapezi per i condensatori); l'uscita è l'ingresso più quella tensione, limitata dall'alimentazione a ±4,5 V. I diodi sono simmetrici: armoniche dispari.
@@ -568,7 +568,8 @@ Taratura: lo schema del TS808 dà la struttura; condensatore verso massa, potenz
 Il blocco delay (`amp-core/src/delay.rs`) sta dopo la cassa e prima dei filtri dell'Out, al
 tasso dell'host: le ripetute portano tutto il suono dell'ampli e restano fuori dalla sua
 saturazione, come con un delay in studio o nel loop effetti. Ordine del segnale nel plugin e
-nell'app: gate, pedale, ampli, cassa, delay, riverbero, filtri dell'Out. Spento di default; nella griglia è
+nell'app: gate, poi i blocchi nell'ordine della riga (di default pedale, ampli, cassa, delay),
+il riverbero sempre per ultimo, i filtri dell'Out. Spento di default; nella griglia è
 un pedale largo 1, una sola copia.
 
 Tre tipi, con gli stessi controlli (Time, Feedback, Tone, Mix) e lo stesso anello di feedback:
@@ -806,7 +807,7 @@ che va da sinistra (In) a destra (Out). Ogni cella è vuota oppure contiene un b
 | Regola | Perché |
 | --- | --- |
 | per ora una copia per tipo | il suono ha un pedale, un ampli, una cassa, un delay e un riverbero; le altre copie arrivano con il routing |
-| per ora pedale, ampli, cassa, delay, riverbero in quest'ordine, su una riga | il DSP li fa girare in quest'ordine: il pedale al livello della chitarra, dentro il sovracampionamento davanti al preamplificatore, la cassa sull'uscita del finale, il delay e il riverbero dopo la cassa |
+| per ora su una riga, in qualsiasi ordine, il riverbero per ultimo | ogni blocco è indipendente e il DSP li fa girare nell'ordine della riga; il riverbero rende il segnale stereo, e gli altri blocchi sono mono |
 | ogni blocco si toglie, anche l'ampli | un blocco fuori dalla griglia è in bypass; i suoi parametri restano |
 
 **Due viste.** Nella vista **catena** ogni blocco è una piastrella semplice, alta un'unità e
@@ -814,8 +815,8 @@ larga quanto il suo formato: nome (per l'ampli il modello), un disegnino del blo
 com'è regolato (Drive, IR, gate, filtri) e la spia di accensione, che con un clic lo mette in
 bypass (in grigio). Qui si sistema la catena: si trascina una piastrella su un'altra cella per
 spostarla, × la toglie, il + di una cella vuota offre i blocchi; In e Out si tolgono e tornano
-con «+ IN» / «+ OUT». Finché il suono non segue la griglia, la catena accetta solo l'ordine che
-il DSP rispetta (pedale, ampli, cassa, delay, riverbero, su una riga: `sound_follows` in `amp-ui-egui`). Se la
+con «+ IN» / «+ OUT». La catena accetta solo quello che il DSP sa seguire: per ora una riga, in
+qualsiasi ordine, con il riverbero per ultimo (`sound_follows` in `amp-ui-egui`). Se la
 catena non sta nella finestra scorre sull'asse x (rotella o trascinamento). Un clic su un
 blocco lo fa crescere fino alla vista **modulo**: si vede solo la sua faccia, grande, con i
 controlli attivi. ‹ › (o le frecce) passano al blocco vicino, Chain (o Esc) torna alla catena.
@@ -869,17 +870,17 @@ sono parametri dell'host, così si automatizzano. Si salva nel progetto come tes
 (`persist = "grid"`, `Grid::encode`, che inizia con la versione `g1`); un progetto salvato con il
 rack (`persist = "rack"`, che resta solo per aprirli) si apre con `Grid::from_rack_bits`: gli
 stessi slot nella riga principale, con In e Out. Il thread audio non legge il testo: sa quali
-blocchi ci sono da un `AtomicU64` aggiornato con la griglia e in `initialize`.
+blocchi ci sono e in che ordine stanno nella riga (`Grid::pack_row`, quattro bit per blocco)
+da un `AtomicU64` aggiornato con la griglia e in `initialize`.
 
 **In, Out e bypass** (`amp_core::gate`, `amp_core::filters`). Il blocco In ha un **noise
-gate**, spento di default: un inseguitore di picco sulla chitarra, prima del trim d'ingresso,
+gate**, spento di default: un inseguitore di picco sulla chitarra, prima di ogni blocco,
 lo apre sopra la soglia (−90…−20 dBFS, default −60) e lo chiude 6 dB sotto, dopo 40 ms;
 l'apertura dura mezzo millisecondo, la chiusura il Release (5–500 ms, default 80). Il blocco
 Out ha un **passa-alto** (20–400 Hz, default 80) e un **passa-basso** (2–20 kHz, default 8k),
 12 dB/ottava (Butterworth), spenti di default e dopo la cassa: filtri a variabili di stato in
 forma TPT, che restano stabili mentre si gira la frequenza. Ogni blocco spento è un
-**bypass**, con una dissolvenza breve: l'ampli spento lascia passare la chitarra (dopo il
-pedale) al livello d'ingresso, qualunque sia il trim, e non viene calcolato. Parametri nuovi
+**bypass**, con una dissolvenza breve: l'ampli spento lascia passare quello che riceve al livello d'ingresso, qualunque sia il trim, e non viene calcolato. Parametri nuovi
 dell'host: `amp_on`, `gate_on`, `gate_thr`, `gate_rel`, `hpf_on`, `hpf_hz`, `lpf_on`, `lpf_hz`.
 
 **Design system.** I valori del look stanno in un posto solo, `amp_ui::theme`, senza

@@ -228,24 +228,18 @@ fn detail(item: Item, host: &dyn Host) -> String {
     }
 }
 
-/// Whether the sound can follow `grid`. The DSP still runs its blocks in a fixed order (pedal,
-/// amp, cabinet, delay) on one path, so the chain keeps that order until routing follows the grid.
+/// Whether the sound can follow `grid`: the DSP runs the main row's blocks in its order, on one
+/// path for now.
 fn sound_follows(grid: &Grid) -> bool {
-    let stage = |kind: BlockKind| match kind {
-        BlockKind::Overdrive => 0,
-        BlockKind::Amp => 1,
-        BlockKind::Cab => 2,
-        BlockKind::Delay => 3,
-        BlockKind::Reverb => 4,
-    };
-    let mut last = 0;
+    // Every block runs where it stands on the row, but the reverb turns the signal stereo, so
+    // nothing may follow it.
+    let mut after_reverb = false;
     for c in 0..grid.cols() {
         if let Some(id) = grid.get(0, c) {
-            let st = stage(id.kind);
-            if st < last {
+            if after_reverb {
                 return false;
             }
-            last = st;
+            after_reverb = id.kind == BlockKind::Reverb;
         }
     }
     grid.rows() == 1
