@@ -822,8 +822,11 @@ vuoto. Sotto ancora, per ogni percorso, livello (−30…+6 dB) e pan, trascinan
 clic: valore di default). La catena accetta solo quello che il DSP sa seguire (`sound_follows`
 in `amp-ui-egui`). Se la
 catena non sta nella finestra scorre sull'asse x (rotella o trascinamento). Un clic su un
-blocco lo fa crescere fino alla vista **modulo**: si vede solo la sua faccia, grande, con i
-controlli attivi. ‹ › (o le frecce) passano al blocco vicino, Chain (o Esc) torna alla catena.
+blocco lo fa crescere fino alla vista **modulo**: la sua faccia, grande e opaca, con i
+controlli attivi; intorno resta la catena, sfocata e in trasparenza (egui non ha il blur: la
+catena è disegnata nove volte, spostata di pochi pixel e molto trasparente, sotto un velo nero).
+Un clic su quello sfondo, come Chain o Esc, torna alla catena; ‹ › (o le frecce) passano al
+blocco vicino.
 La mini-mappa nella barra in alto dice dove si è e porta agli altri blocchi.
 
 **Facce.** Ogni modulo è disegnato in modo schematico, linee bianche su nero, con

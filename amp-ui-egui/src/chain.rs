@@ -35,6 +35,12 @@ const CHAIN_SCALE: (f32, f32) = (0.6, 1.4);
 const ZOOM_FILL: (f32, f32) = (0.92, 0.86);
 const ZOOM_MAX: f32 = 3.0;
 const ZOOM_TIME: f32 = 0.28;
+/// Behind an open face the chain stays, blurred: copies spread over this radius, in pixels…
+const BACKDROP_BLUR: f32 = 3.0;
+/// …each copy this opaque, so together they read about as faint as a quarter of the chain…
+const BACKDROP_ALPHA: f32 = 0.12;
+/// …under a veil of black this opaque.
+const BACKDROP_VEIL: f32 = 0.45;
 
 /// Something the chain shows: an end or a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -309,6 +315,47 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
     let painter = ui.painter_at(stage);
     let mut new_view = view;
 
+    // Behind the face, the chain stays, faint and blurred: it is drawn several times around
+    // its place (egui has no blur) and veiled. A click there goes back to the chain.
+    if t > 0.0 {
+        let copies = [
+            (0.0, 0.0),
+            (1.0, 0.0),
+            (-1.0, 0.0),
+            (0.0, 1.0),
+            (0.0, -1.0),
+            (0.7, 0.7),
+            (-0.7, 0.7),
+            (0.7, -0.7),
+            (-0.7, -0.7),
+        ];
+        for (dx, dy) in copies {
+            let mut p = painter.clone();
+            p.multiply_opacity(BACKDROP_ALPHA * t);
+            let shifted = Camera {
+                center: camera.center + vec2(dx, dy) * BACKDROP_BLUR * t,
+                ..camera
+            };
+            let mut ignored = view;
+            draw_chain(
+                ui,
+                host,
+                &p,
+                &shifted,
+                &layout,
+                &grid,
+                false,
+                &mut ignored,
+                id,
+            );
+        }
+        painter.rect_filled(
+            stage,
+            CornerRadius::ZERO,
+            egui::Color32::from_black_alpha((255.0 * BACKDROP_VEIL * t) as u8),
+        );
+    }
+
     if t < 1.0 {
         // Pan a wide chain with the wheel or by dragging the empty stage.
         if chain_live && spare > 0.0 {
@@ -356,6 +403,32 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
                 scale: rect.width() / face.width,
             };
             let editable = t == 1.0 && view.focus == Some(item);
+            // Registered before the face, so the face's own controls win where they are.
+            if editable {
+                let back = ui.interact(stage, id.with("backdrop"), Sense::click());
+                let outside = back
+                    .interact_pointer_pos()
+                    .is_some_and(|at| !rect.contains(at));
+                if back.clicked() && outside {
+                    new_view.focus = None;
+                }
+                if back.hovered() && back.hover_pos().is_some_and(|at| !rect.contains(at)) {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+            }
+            // The face is opaque: the chain behind shows only around it.
+            for shape in face.drawing {
+                match *shape {
+                    amp_ui::face::Shape::Rect { rect, radius, .. } => {
+                        let r = CornerRadius::same(xf.s(radius).round().min(255.0) as u8);
+                        p.rect_filled(xf.r(rect), r, egui::Color32::BLACK);
+                    }
+                    amp_ui::face::Shape::Circle { center, radius, .. } => {
+                        p.circle_filled(xf.p(center), xf.s(radius), egui::Color32::BLACK);
+                    }
+                    _ => {}
+                }
+            }
             draw_face(ui, host, &Draw { p, editable }, xf, &face, id.with(item));
         }
     }
