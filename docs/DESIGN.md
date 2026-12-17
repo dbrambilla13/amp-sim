@@ -1171,7 +1171,10 @@ suffisso (`0.3.0-beta.1`, `0.3.0-rc.1`), con la sua sezione `## 0.3.0-beta.1` ne
 si lancia Release con la casella **Pre-release**. Il workflow rifiuta un suffisso senza la
 casella e la casella senza suffisso. GitHub la segna come pre-release: `releases/latest`, e
 quindi il sito e `install.sh --release`, restano sull'ultima versione stabile; la pre-release si
-scarica dalla pagina Releases. Per una build senza release basta lanciare a mano i workflow
+scarica dalla pagina Releases. Se i runner macOS di GitHub non partono (il job resta in coda e
+viene annullato), una pre-release si può pubblicare con la casella **Windows only**: niente
+build Mac, solo lo zip Windows e una riga nelle note che rimanda a `install.sh` su main. Una
+versione stabile esce sempre per tutti e due i sistemi. Per una build senza release basta lanciare a mano i workflow
 macOS o Windows su un branch e scaricare gli artifact.
 
 **Pacchetti.** Mac: la cartella `Amp Sim` con `Amp Sim.vst3`, `Amp Sim.app` (universali, firma
