@@ -258,6 +258,43 @@ static PEDAL: [Control; 5] = [
     .bound(Binding::PedalOn),
 ];
 
+/// The delay: a pedal of the overdrive's size, with the kind on top, Time and Feedback under it,
+/// Tone and Mix below. Not modelled on a particular pedal.
+static DELAY_DRAWING: [Shape; 2] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(88.0, 236.0),
+        text: "DELAY",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+];
+
+static DELAY: [Control; 7] = [
+    Control::widget(ControlKind::Led, "On", Rect::new(83.0, 18.0, 93.0, 28.0))
+        .bound(Binding::DelayOn),
+    Control::widget(
+        ControlKind::Choice,
+        "Type",
+        Rect::new(14.0, 38.0, PEDAL_W - 14.0, 58.0),
+    )
+    .bound(Binding::DelayKind),
+    Control::knob("Time", 54.0, 108.0, 20.0, Binding::DelayTime),
+    Control::knob("Feedback", 122.0, 108.0, 20.0, Binding::DelayFeedback),
+    Control::knob("Tone", 54.0, 180.0, 15.0, Binding::DelayTone),
+    Control::knob("Mix", 122.0, 180.0, 15.0, Binding::DelayMix),
+    Control::widget(
+        ControlKind::Footswitch,
+        "On",
+        Rect::new(66.0, 278.0, 110.0, 322.0),
+    )
+    .bound(Binding::DelayOn),
+];
+
 /// A square 4x12 with a square grille: the speakers as far from each other as from the grille's
 /// edge, the same across and down. The IR loader sits under the cabinet.
 const CAB_W: f32 = 420.0;
@@ -523,6 +560,13 @@ pub fn face(kind: BlockKind, archetype: Archetype) -> Face {
             drawing: &CAB_DRAWING,
             controls: &CAB,
             power: Some(Binding::CabOn),
+        },
+        BlockKind::Delay => Face {
+            width: PEDAL_W,
+            height: PEDAL_H,
+            drawing: &DELAY_DRAWING,
+            controls: &DELAY,
+            power: Some(Binding::DelayOn),
         },
     }
 }

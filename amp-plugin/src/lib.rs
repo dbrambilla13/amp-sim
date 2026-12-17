@@ -5,7 +5,10 @@ use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
-use amp_core::{Amp, Archetype, Controls, FilterControls, GateControls, OutFilters, filters, gate};
+use amp_core::{
+    Amp, Archetype, Controls, Delay, DelayControls, DelayKind, FilterControls, GateControls,
+    OutFilters, delay, filters, gate,
+};
 use amp_ui::{BlockId, BlockKind, Grid};
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
@@ -20,6 +23,8 @@ pub struct AmpPlugin {
     amp: Amp,
     cab: CabStage,
     /// The Out block's filters, after the cabinet.
+    /// The delay, after the cabinet.
+    delay: Delay,
     out_filters: OutFilters,
     shared: Arc<CabShared>,
     levels: LevelStage,
@@ -48,6 +53,40 @@ enum Style {
     #[id = "modern"]
     #[name = "Modern High Gain"]
     Modern,
+}
+
+/// The delay block's kind. Ids are stored in hosts' projects: never rename them.
+#[derive(Enum, Debug, Clone, Copy, PartialEq)]
+enum DelayType {
+    #[id = "analog"]
+    #[name = "Analog"]
+    Analog,
+    #[id = "tape"]
+    #[name = "Tape"]
+    Tape,
+    #[id = "digital"]
+    #[name = "Digital"]
+    Digital,
+}
+
+impl From<DelayType> for DelayKind {
+    fn from(t: DelayType) -> Self {
+        match t {
+            DelayType::Analog => DelayKind::Analog,
+            DelayType::Tape => DelayKind::Tape,
+            DelayType::Digital => DelayKind::Digital,
+        }
+    }
+}
+
+impl From<DelayKind> for DelayType {
+    fn from(k: DelayKind) -> Self {
+        match k {
+            DelayKind::Analog => DelayType::Analog,
+            DelayKind::Tape => DelayType::Tape,
+            DelayKind::Digital => DelayType::Digital,
+        }
+    }
 }
 
 /// Which of a stereo input's two channels carries the guitar. The amp is mono: the other one is
@@ -182,6 +221,19 @@ struct AmpParams {
     low_pass_on: BoolParam,
     #[id = "lpf_hz"]
     low_pass_hz: FloatParam,
+    /// The delay, after the cabinet.
+    #[id = "dly_on"]
+    dly_on: BoolParam,
+    #[id = "dly_type"]
+    dly_type: EnumParam<DelayType>,
+    #[id = "dly_time"]
+    dly_time: FloatParam,
+    #[id = "dly_fb"]
+    dly_feedback: FloatParam,
+    #[id = "dly_tone"]
+    dly_tone: FloatParam,
+    #[id = "dly_mix"]
+    dly_mix: FloatParam,
     /// The cabinet IR's file name in [`cab::ir_dir`], saved with the project.
     #[persist = "cab-ir"]
     cab_ir: Arc<RwLock<String>>,
@@ -206,6 +258,7 @@ impl Blocks {
     const OVERDRIVE: u64 = 1 << 2;
     const AMP: u64 = 1 << 3;
     const CAB: u64 = 1 << 4;
+    const DELAY: u64 = 1 << 5;
 
     fn of(grid: &Grid) -> u64 {
         let has = |kind, bit| {
@@ -220,10 +273,25 @@ impl Blocks {
             | has(BlockKind::Overdrive, Self::OVERDRIVE)
             | has(BlockKind::Amp, Self::AMP)
             | has(BlockKind::Cab, Self::CAB)
+            | has(BlockKind::Delay, Self::DELAY)
     }
 }
 
 const DEFAULT_INPUT_DB: f32 = 12.0;
+
+/// A 0–10 knob starting at `default` (`0.0..=1.0`, as in `amp-core`).
+fn knob_at(name: &str, default: f32) -> FloatParam {
+    FloatParam::new(
+        name,
+        default * 10.0,
+        FloatRange::Linear {
+            min: 0.0,
+            max: 10.0,
+        },
+    )
+    .with_step_size(0.1)
+    .with_value_to_string(formatters::v2s_f32_rounded(1))
+}
 
 /// A 0–10 knob, as on the amp. `amp-core` smooths the changes, so no host smoother here.
 fn knob(name: &str) -> FloatParam {
@@ -322,6 +390,23 @@ impl Default for AmpParams {
                 filters::DEFAULT_LOW_PASS_HZ,
                 filters::LOW_PASS_HZ_RANGE,
             ),
+            dly_on: BoolParam::new("Delay", false),
+            dly_type: EnumParam::new("Delay type", DelayKind::default().into()),
+            dly_time: FloatParam::new(
+                "Delay time",
+                delay::DEFAULT_TIME_MS,
+                FloatRange::Skewed {
+                    min: delay::TIME_MS_RANGE.0,
+                    max: delay::TIME_MS_RANGE.1,
+                    factor: FloatRange::skew_factor(-2.0),
+                },
+            )
+            .with_step_size(1.0)
+            .with_unit(" ms")
+            .with_value_to_string(formatters::v2s_f32_rounded(0)),
+            dly_feedback: knob_at("Delay feedback", DelayControls::default().feedback),
+            dly_tone: knob_at("Delay tone", DelayControls::default().tone),
+            dly_mix: knob_at("Delay mix", DelayControls::default().mix),
             cab_ir: Arc::new(RwLock::new(String::new())),
             rack: Arc::new(AtomicU64::new(amp_ui::grid::DEFAULT_RACK_BITS)),
             grid: Arc::new(RwLock::new(String::new())),
@@ -400,6 +485,18 @@ impl AmpParams {
         }
     }
 
+    /// A delay out of the grid is off; repeats already sounding fade on their own.
+    fn delay(&self) -> DelayControls {
+        DelayControls {
+            on: self.dly_on.value() && self.has(Blocks::DELAY),
+            kind: self.dly_type.value().into(),
+            time_ms: self.dly_time.value(),
+            feedback: self.dly_feedback.value() / 10.0,
+            tone: self.dly_tone.value() / 10.0,
+            mix: self.dly_mix.value() / 10.0,
+        }
+    }
+
     fn filters(&self) -> FilterControls {
         let out = self.has(Blocks::OUTPUT);
         FilterControls {
@@ -417,6 +514,7 @@ impl Default for AmpPlugin {
             params: Arc::new(AmpParams::default()),
             amp: Amp::new(48_000.0),
             cab: CabStage::new(48_000.0, 0),
+            delay: Delay::new(48_000.0),
             out_filters: OutFilters::new(48_000.0),
             shared: Arc::new(CabShared::default()),
             levels: LevelStage::new(48_000.0),
@@ -490,6 +588,9 @@ impl Plugin for AmpPlugin {
             buffer_config.max_buffer_size as usize,
         );
         self.load_cab(buffer_config.sample_rate as u32);
+        self.delay.set_sample_rate(buffer_config.sample_rate);
+        self.delay.set_controls(self.params.delay());
+        self.delay.reset();
         self.out_filters.set_sample_rate(buffer_config.sample_rate);
         self.out_filters.set_controls(self.params.filters());
         self.out_filters.reset();
@@ -500,6 +601,7 @@ impl Plugin for AmpPlugin {
     fn reset(&mut self) {
         self.amp.reset();
         self.cab.reset();
+        self.delay.reset();
         self.out_filters.reset();
     }
 
@@ -522,6 +624,8 @@ impl Plugin for AmpPlugin {
             self.amp.process(first);
             let cab_on = self.params.cab.value() && self.params.has(Blocks::CAB);
             self.cab.process(first, cab_on);
+            self.delay.set_controls(self.params.delay());
+            self.delay.process(first);
             self.out_filters.set_controls(self.params.filters());
             self.out_filters.process(first);
             self.levels.after(first, &self.level_shared);
