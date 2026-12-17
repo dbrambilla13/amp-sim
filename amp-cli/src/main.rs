@@ -5,6 +5,8 @@
 //!
 //! `synth`: a synthetic guitar DI (single coil or humbucker) for repeatable tests.
 //!
+//! `score`: every manifest's captures against the amp as it stands, for the validation loop.
+//!
 //! `probe`, `compare`, `fit`: calibration against a reference amp or NAM capture (see
 //! docs/CALIBRATION.md).
 
@@ -63,6 +65,25 @@ enum Command {
         /// Most rounds of the search.
         #[arg(long, default_value_t = 60)]
         rounds: usize,
+    },
+    /// The level rule: every archetype's loudness on a DI with every knob at noon, and the dB
+    /// to add to its `level_db` to reach the common target. Fails if one is off by over 0.5 dB.
+    Level {
+        /// The guitar DI (Daniele's DI.wav is the reference one).
+        di: PathBuf,
+    },
+    /// Score the amp against every capture of the given fit-set manifests (one per amp), with
+    /// no fitting: the validation loop of docs/CALIBRATION.md.
+    Score {
+        /// The manifests, one per amp.
+        #[arg(required = true)]
+        manifests: Vec<PathBuf>,
+        /// Write each capture's distance here (TSV: amp, capture, distance).
+        #[arg(long)]
+        save: Option<PathBuf>,
+        /// A previous `--save`, to print the change per amp and overall.
+        #[arg(long)]
+        baseline: Option<PathBuf>,
     },
 }
 
@@ -375,6 +396,12 @@ fn main() -> Result<()> {
             oversampling,
             rounds,
         } => run_fit_set(&manifest, oversampling, rounds),
+        Command::Level { di } => run_level(&di),
+        Command::Score {
+            manifests,
+            save,
+            baseline,
+        } => run_score(&manifests, save.as_deref(), baseline.as_deref()),
     }
 }
 
@@ -394,6 +421,114 @@ fn run_fit_set(manifest: &Path, oversampling: usize, rounds: usize) -> Result<()
     let distances = set.distances()?;
     println!("at 4x: {}", set.status(&distances));
     println!("{}", set.describe());
+    Ok(())
+}
+
+fn run_level(di: &Path) -> Result<()> {
+    let (x, rate) = read_mono(di)?;
+    let target = amp_core::OUTPUT_TARGET_LUFS - synth::CABINET_LOSS_DB;
+    let levels: Vec<(Archetype, f64)> = std::thread::scope(|s| {
+        let jobs: Vec<_> = Archetype::ALL
+            .iter()
+            .map(|&a| {
+                let x = &x;
+                s.spawn(move || (a, synth::noon_loudness(a, x, rate)))
+            })
+            .collect();
+        jobs.into_iter()
+            .map(|j| j.join().expect("level thread panicked"))
+            .collect()
+    });
+    let mut off = 0;
+    for (a, lufs) in &levels {
+        let add = target - lufs;
+        if add.abs() > 0.5 {
+            off += 1;
+        }
+        println!(
+            "{:<18} {lufs:6.2} LUFS  level_db {add:+.2} dB",
+            format!("{a:?}")
+        );
+    }
+    println!(
+        "target {target:.1} LUFS (knobs at noon, Input as Input Auto sets it, filter cabinet)"
+    );
+    if off > 0 {
+        bail!("{off} archetypes are more than 0.5 dB off the target");
+    }
+    Ok(())
+}
+
+fn run_score(manifests: &[PathBuf], save: Option<&Path>, baseline: Option<&Path>) -> Result<()> {
+    let old: Vec<(String, String, f64)> = match baseline {
+        Some(path) => std::fs::read_to_string(path)
+            .with_context(|| format!("reading {}", path.display()))?
+            .lines()
+            .filter_map(|l| {
+                let mut w = l.split('\t');
+                Some((w.next()?.into(), w.next()?.into(), w.next()?.parse().ok()?))
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    let mut rows = String::new();
+    let mut amps = Vec::new();
+    for manifest in manifests {
+        let amp = manifest
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let text = std::fs::read_to_string(manifest)
+            .with_context(|| format!("reading {}", manifest.display()))?;
+        let mut set = fit_set::parse(
+            &text,
+            manifest.parent().unwrap_or(Path::new(".")),
+            |name| Style::from_str(name, true).ok().map(Into::into),
+            read_mono,
+        )?;
+        set.setup.oversampling = Factor::X4;
+        let distances = set.distances()?;
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        for (c, &d) in set.captures.iter().zip(&distances) {
+            rows.push_str(&format!("{amp}\t{}\t{d:.3}\n", c.name));
+            let was = old
+                .iter()
+                .find(|o| o.0 == amp && o.1 == c.name)
+                .map(|o| o.2);
+            match was {
+                Some(w) => {
+                    println!("{amp:>8} {:<12} {w:7.2} -> {d:7.2}", c.name);
+                    before.push(w);
+                    after.push(d);
+                }
+                None => println!("{amp:>8} {:<12} {d:7.2}", c.name),
+            }
+        }
+        let mean = |x: &[f64]| x.iter().sum::<f64>() / x.len().max(1) as f64;
+        if !before.is_empty() {
+            let (b, a) = (mean(&before), mean(&after));
+            println!(
+                "{amp:>8} {:<12} {b:7.2} -> {a:7.2} ({:+.1} %)",
+                "mean",
+                100.0 * (a - b) / b
+            );
+            amps.push((b, a));
+        } else {
+            println!("{amp:>8} {:<12} {:7.2}", "mean", mean(&distances));
+        }
+    }
+    if !amps.is_empty() {
+        let worse = amps.iter().filter(|(b, a)| a > &(b * 1.005)).count();
+        println!(
+            "overall {:+.2} (negative is better: mean of ±√(% change) per amp; worse by over 0.5 % on {worse} of {} amps, counted twice)",
+            fit_set::overall_change(&amps),
+            amps.len()
+        );
+    }
+    if let Some(path) = save {
+        std::fs::write(path, rows).with_context(|| format!("writing {}", path.display()))?;
+    }
     Ok(())
 }
 
