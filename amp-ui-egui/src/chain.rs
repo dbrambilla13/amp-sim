@@ -10,13 +10,13 @@
 
 use amp_core::Archetype;
 use amp_ui::grid::END_WIDTH;
-use amp_ui::{BlockId, BlockKind, Face, Grid, Host, faces};
+use amp_ui::{Binding, BlockId, BlockKind, Face, Grid, Host, Span, faces};
 use egui::{
     Align2, CornerRadius, FontId, Id, Key, Painter, PopupCloseBehavior, Pos2, Rect, Response,
     Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
-use crate::theme::{ACCENT, DIM, GREY, MUTED, OFF, RULE, WHITE};
+use crate::theme::{ACCENT, BORDER, DIM, GREY, MUTED, OFF, RULE, WHITE};
 use crate::{Draw, Xf, draw_face, gesture, label_button};
 
 /// The bar above the stage (screen pixels).
@@ -27,6 +27,8 @@ const WIRE: f32 = 28.0;
 const ROW_GAP: f32 = 36.0;
 /// Room left of In and right of Out when they are taken out: the + that brings them back.
 const STUB: f32 = 30.0;
+/// Under the rows: the column and branch buttons, then each path's level and pan.
+const FOOT: f32 = 76.0;
 /// The chain is drawn between these scales; past the window it pans.
 const CHAIN_SCALE: (f32, f32) = (0.6, 1.4);
 /// How much of the stage a zoomed module may fill, and how far it may grow.
@@ -99,8 +101,13 @@ impl Layout {
             cols,
             rows,
             width: x,
-            height: rows as f32 * UNIT + (rows - 1) as f32 * ROW_GAP,
+            height: rows as f32 * UNIT + (rows - 1) as f32 * ROW_GAP + FOOT,
         }
+    }
+
+    /// The bottom of the last row.
+    fn rows_bottom(&self) -> f32 {
+        self.row_top(self.rows - 1) + UNIT
     }
 
     fn row_top(&self, row: usize) -> f32 {
@@ -228,21 +235,30 @@ fn detail(item: Item, host: &dyn Host) -> String {
     }
 }
 
-/// Whether the sound can follow `grid`: the DSP runs the main row's blocks in its order, on one
-/// path for now.
+/// Whether the sound can follow `grid`. Every block runs where it stands, branches split and
+/// merge where they are drawn; but the reverb turns the signal stereo, so it stays on the main
+/// row with nothing after it and every branch merging before it. One copy of each block, for
+/// now.
 fn sound_follows(grid: &Grid) -> bool {
-    // Every block runs where it stands on the row, but the reverb turns the signal stereo, so
-    // nothing may follow it.
-    let mut after_reverb = false;
-    for c in 0..grid.cols() {
-        if let Some(id) = grid.get(0, c) {
-            if after_reverb {
+    let mut reverb = None;
+    for r in 0..grid.rows() {
+        for c in 0..grid.cols() {
+            let Some(id) = grid.get(r, c) else { continue };
+            if id.copy > 0 {
                 return false;
             }
-            after_reverb = id.kind == BlockKind::Reverb;
+            if id.kind == BlockKind::Reverb {
+                if r > 0 {
+                    return false;
+                }
+                reverb = Some(c);
+            }
         }
     }
-    grid.rows() == 1
+    let Some(at) = reverb else { return true };
+    let after = (at + 1..grid.cols()).any(|c| grid.get(0, c).is_some());
+    let reached = (1..grid.rows()).any(|r| grid.span(r).is_some_and(|s| s.last as usize >= at));
+    !after && !reached
 }
 
 /// Draw the chain in the space `ui` has left and apply what the musician does.
@@ -541,6 +557,13 @@ fn draw_chain(
         }
     }
 
+    if live && dragging.is_none() {
+        if let Some(g) = edit_grid(ui, p, camera, layout, grid, id) {
+            changed = Some(g);
+        }
+        mixer(ui, host, p, camera, layout, grid, id);
+    }
+
     // The tile being dragged follows the pointer; letting go over a cell moves it there.
     if let Some(from) = dragging {
         let released = ui.input(|i| i.pointer.any_released());
@@ -568,6 +591,184 @@ fn draw_chain(
         }
     }
     changed
+}
+
+/// A small button at `center` (chain units), `size` screen pixels wide.
+fn small_button(
+    ui: &mut Ui,
+    p: &Painter,
+    camera: &Camera,
+    center: Pos2,
+    size: Vec2,
+    id: Id,
+    label: &str,
+) -> bool {
+    let rect = Rect::from_center_size(camera.p(center), size);
+    label_button(ui, p, rect, id, label, FontId::proportional(10.0))
+}
+
+/// Columns and branches: − under an empty column, + COLUMN and + BRANCH under the grid, and
+/// on each branch ‹ › to move where it splits off and merges back, × to take an empty one out.
+fn edit_grid(
+    ui: &mut Ui,
+    p: &Painter,
+    camera: &Camera,
+    layout: &Layout,
+    grid: &Grid,
+    id: Id,
+) -> Option<Grid> {
+    let try_edit = |edit: &dyn Fn(&mut Grid) -> bool| {
+        let mut g = *grid;
+        (edit(&mut g) && sound_follows(&g)).then_some(g)
+    };
+    let mut changed = None;
+    let below = layout.rows_bottom() + 16.0;
+    let small = vec2(20.0, 18.0);
+    for (c, &(x, w)) in layout.cols.iter().enumerate() {
+        let empty = (0..grid.rows()).all(|r| grid.get(r, c).is_none());
+        if empty && grid.cols() > 1 {
+            let at = pos2(x + w / 2.0, below);
+            if small_button(ui, p, camera, at, small, id.with(("col-", c)), "−") {
+                changed = try_edit(&|g| g.remove_col(c));
+            }
+        }
+    }
+    let last = layout
+        .cols
+        .last()
+        .map_or(layout.input.right(), |&(x, w)| x + w);
+    let wide = vec2(84.0, 20.0);
+    if grid.cols() < amp_ui::grid::MAX_COLS {
+        let at = pos2(last + WIRE / 2.0, below + 26.0);
+        if small_button(ui, p, camera, at, wide, id.with("col+"), "+ COLUMN") {
+            changed = try_edit(&|g| g.insert_col(Some(g.cols() - 1)));
+        }
+    }
+    if grid.rows() < amp_ui::grid::MAX_ROWS {
+        let at = pos2(layout.input.left() + 50.0, below + 26.0);
+        if small_button(ui, p, camera, at, wide, id.with("row+"), "+ BRANCH") {
+            // Over every column the reverb leaves free.
+            let end = (0..grid.cols())
+                .find(|&c| grid.get(0, c).is_some_and(|b| b.kind == BlockKind::Reverb))
+                .unwrap_or(grid.cols());
+            if end > 0 {
+                let span = Span {
+                    first: 0,
+                    last: end as u8 - 1,
+                };
+                changed = try_edit(&|g| g.add_branch(span));
+            }
+        }
+    }
+    for r in 1..grid.rows() {
+        let Some(span) = grid.span(r) else { continue };
+        let (x0, _) = layout.cols[span.first as usize];
+        let (x1, w1) = layout.cols[span.last as usize];
+        let (a, b) = (x0 - WIRE / 2.0, x1 + w1 + WIRE / 2.0);
+        let gap = layout.row_top(r) - ROW_GAP / 2.0;
+        let moves = [
+            (a, -1, 0, "‹"),
+            (a, 1, 0, "›"),
+            (b, -1, 1, "‹"),
+            (b, 1, 1, "›"),
+        ];
+        for (k, &(x, step, end, label)) in moves.iter().enumerate() {
+            let at = pos2(x + step as f32 * 13.0, gap);
+            if small_button(ui, p, camera, at, small, id.with(("span", r, k)), label) {
+                let mut next = span;
+                let field = if end == 0 {
+                    &mut next.first
+                } else {
+                    &mut next.last
+                };
+                *field = field.saturating_add_signed(step);
+                changed = try_edit(&|g| g.set_span(r, next));
+            }
+        }
+        if (0..grid.cols()).all(|c| grid.get(r, c).is_none()) {
+            let at = pos2(a - 16.0, layout.row_top(r) + UNIT / 2.0);
+            if small_button(ui, p, camera, at, small, id.with(("row-", r)), "×") {
+                changed = try_edit(&|g| g.remove_branch(r));
+            }
+        }
+    }
+    changed
+}
+
+/// Each path's level and pan, in a strip under the grid: the main row's at Out, a branch's
+/// where it merges (its pan counts when it runs on to Out).
+fn mixer(
+    ui: &mut Ui,
+    host: &mut dyn Host,
+    p: &Painter,
+    camera: &Camera,
+    layout: &Layout,
+    grid: &Grid,
+    id: Id,
+) {
+    let y = layout.rows_bottom() + 60.0;
+    let font = FontId::proportional(9.5);
+    for r in 0..grid.rows() {
+        let x = layout.input.left() + 8.0 + r as f32 * 230.0;
+        let name = if r == 0 {
+            "MAIN".to_string()
+        } else {
+            format!("BRANCH {r}")
+        };
+        p.text(
+            camera.p(pos2(x, y)),
+            Align2::LEFT_CENTER,
+            name,
+            font.clone(),
+            GREY,
+        );
+        for (k, binding) in [Binding::PathLevel(r as u8), Binding::PathPan(r as u8)]
+            .into_iter()
+            .enumerate()
+        {
+            let center = camera.p(pos2(x + 110.0 + k as f32 * 70.0, y));
+            let rect = Rect::from_center_size(center, vec2(58.0, 18.0));
+            drag_value(ui, host, p, rect, id.with(("mix", r, k)), binding);
+        }
+    }
+}
+
+/// A value dragged sideways; a double click brings it back to its default.
+fn drag_value(ui: &mut Ui, host: &mut dyn Host, p: &Painter, rect: Rect, id: Id, binding: Binding) {
+    let response = ui.interact(rect, id, Sense::click_and_drag());
+    let mut value = host.value(binding);
+    if response.drag_started() {
+        host.begin(binding);
+    }
+    if response.dragged() {
+        value = (value + response.drag_delta().x / 200.0).clamp(0.0, 1.0);
+        host.set(binding, value);
+    }
+    if response.drag_stopped() {
+        host.end(binding);
+    }
+    if response.double_clicked() {
+        value = binding.default_travel();
+        gesture(host, binding, value);
+    }
+    let edge = if response.hovered() || response.dragged() {
+        ACCENT
+    } else {
+        BORDER
+    };
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(2),
+        Stroke::new(1.0_f32, edge),
+        StrokeKind::Inside,
+    );
+    p.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        binding.scale().format(value),
+        FontId::monospace(10.0),
+        WHITE,
+    );
 }
 
 fn arrow(p: &Painter, a: Pos2, b: Pos2, stroke: Stroke) {
@@ -957,7 +1158,10 @@ fn empty(
                 } else if grid.contains(BlockId::new(kind, 0)) {
                     format!("{}  ·  in the chain", kind.display_name())
                 } else {
-                    format!("{}  ·  not here: pedal, amp, cab", kind.display_name())
+                    format!(
+                        "{}  ·  not here: the reverb is last on the main row",
+                        kind.display_name()
+                    )
                 };
                 if ui
                     .add_enabled(enabled, egui::Button::new(label).frame(false))
@@ -1056,5 +1260,56 @@ fn nav_bar(ui: &mut Ui, host: &dyn Host, nav: Rect, grid: &Grid, view: &mut View
             }
             right = r.left() - 8.0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_reverb_last() -> Grid {
+        let mut grid = Grid::default();
+        assert!(grid.place(BlockId::new(BlockKind::Reverb, 0), 0, 4));
+        grid
+    }
+
+    #[test]
+    fn branches_and_any_order_are_followed() {
+        let mut grid = Grid::default();
+        assert!(grid.move_block((0, 0), (0, 4)));
+        assert!(grid.add_branch(Span { first: 1, last: 3 }));
+        assert!(grid.place(BlockId::new(BlockKind::Delay, 0), 1, 2));
+        assert!(sound_follows(&grid));
+    }
+
+    #[test]
+    fn the_reverb_stays_last_on_the_main_row() {
+        let grid = with_reverb_last();
+        assert!(sound_follows(&grid));
+        // A block after it, or the reverb on a branch, cannot be followed.
+        let mut after = grid;
+        assert!(after.insert_col(Some(4)));
+        assert!(after.place(BlockId::new(BlockKind::Delay, 0), 0, 5));
+        assert!(!sound_follows(&after));
+        let mut branch = Grid::default();
+        assert!(branch.add_branch(Span { first: 3, last: 4 }));
+        assert!(branch.place(BlockId::new(BlockKind::Reverb, 0), 1, 3));
+        assert!(!sound_follows(&branch));
+    }
+
+    #[test]
+    fn branches_merge_before_the_reverb() {
+        let mut grid = with_reverb_last();
+        assert!(grid.add_branch(Span { first: 1, last: 3 }));
+        assert!(sound_follows(&grid));
+        assert!(grid.set_span(1, Span { first: 1, last: 4 }));
+        assert!(!sound_follows(&grid));
+    }
+
+    #[test]
+    fn only_first_copies_for_now() {
+        let mut grid = Grid::default();
+        assert!(grid.place(BlockId::new(BlockKind::Overdrive, 1), 0, 3));
+        assert!(!sound_follows(&grid));
     }
 }

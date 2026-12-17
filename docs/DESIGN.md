@@ -807,7 +807,7 @@ che va da sinistra (In) a destra (Out). Ogni cella è vuota oppure contiene un b
 | Regola | Perché |
 | --- | --- |
 | per ora una copia per tipo | il suono ha un pedale, un ampli, una cassa, un delay e un riverbero; le altre copie arrivano con il routing |
-| per ora su una riga, in qualsiasi ordine, il riverbero per ultimo | ogni blocco è indipendente e il DSP li fa girare nell'ordine della riga; il riverbero rende il segnale stereo, e gli altri blocchi sono mono |
+| rami paralleli dove si vuole, blocchi in qualsiasi ordine; il riverbero sulla riga principale, per ultimo, dopo che tutti i rami si sono uniti | ogni blocco è indipendente e il DSP li fa girare come sono disegnati; il riverbero rende il segnale stereo, e gli altri blocchi sono mono |
 | ogni blocco si toglie, anche l'ampli | un blocco fuori dalla griglia è in bypass; i suoi parametri restano |
 
 **Due viste.** Nella vista **catena** ogni blocco è una piastrella semplice, alta un'unità e
@@ -815,8 +815,12 @@ larga quanto il suo formato: nome (per l'ampli il modello), un disegnino del blo
 com'è regolato (Drive, IR, gate, filtri) e la spia di accensione, che con un clic lo mette in
 bypass (in grigio). Qui si sistema la catena: si trascina una piastrella su un'altra cella per
 spostarla, × la toglie, il + di una cella vuota offre i blocchi; In e Out si tolgono e tornano
-con «+ IN» / «+ OUT». La catena accetta solo quello che il DSP sa seguire: per ora una riga, in
-qualsiasi ordine, con il riverbero per ultimo (`sound_follows` in `amp-ui-egui`). Se la
+con «+ IN» / «+ OUT». Sotto la griglia: «−» sotto una colonna vuota la toglie, «+ COLUMN» ne aggiunge
+una prima dell'Out, «+ BRANCH» aggiunge un ramo su tutte le colonne che il riverbero lascia
+libere. Sopra ogni ramo, «‹ ›» spostano dove si stacca e dove si riunisce; «×» toglie un ramo
+vuoto. Sotto ancora, per ogni percorso, livello (−30…+6 dB) e pan, trascinando di lato (doppio
+clic: valore di default). La catena accetta solo quello che il DSP sa seguire (`sound_follows`
+in `amp-ui-egui`). Se la
 catena non sta nella finestra scorre sull'asse x (rotella o trascinamento). Un clic su un
 blocco lo fa crescere fino alla vista **modulo**: si vede solo la sua faccia, grande, con i
 controlli attivi. ‹ › (o le frecce) passano al blocco vicino, Chain (o Esc) torna alla catena.
@@ -870,8 +874,18 @@ sono parametri dell'host, così si automatizzano. Si salva nel progetto come tes
 (`persist = "grid"`, `Grid::encode`, che inizia con la versione `g1`); un progetto salvato con il
 rack (`persist = "rack"`, che resta solo per aprirli) si apre con `Grid::from_rack_bits`: gli
 stessi slot nella riga principale, con In e Out. Il thread audio non legge il testo: sa quali
-blocchi ci sono e in che ordine stanno nella riga (`Grid::pack_row`, quattro bit per blocco)
-da un `AtomicU64` aggiornato con la griglia e in `initialize`.
+blocchi ci sono da un `AtomicU64` e prende la griglia stessa (è `Copy`) con `try_lock`,
+tenendo quella di prima se il lock è occupato.
+
+**Percorsi** (`amp_ir::rig`, `amp_core::mix`). Il plugin e l'app fanno girare la griglia con lo
+stesso `Rig`: il gate, poi colonna per colonna (`Grid::for_each_step`) i rami che partono lì
+prendono una copia del segnale della riga principale, girano i blocchi della riga e dei rami,
+e i rami che finiscono lì si sommano alla riga principale al loro livello, in mono. Un ramo che
+arriva all'ultima colonna va all'Out accanto alla riga principale: lì ogni percorso ha anche il
+suo pan (a potenza costante, il centro a guadagno unitario su ogni lato), e l'uscita è stereo.
+Con il riverbero il pan della riga principale bilancia i due lati del suo segnale stereo. Su
+un'uscita mono tutto si somma. Parametri nuovi dell'host: `row0_lvl`…`row3_lvl`,
+`row0_pan`…`row3_pan` (riga 0 la principale).
 
 **In, Out e bypass** (`amp_core::gate`, `amp_core::filters`). Il blocco In ha un **noise
 gate**, spento di default: un inseguitore di picco sulla chitarra, prima di ogni blocco,
