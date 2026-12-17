@@ -400,6 +400,29 @@ impl PowerValues {
         ..Self::BRITISH_CRUNCH
     };
 
+    /// Reference: Soldano SLO-100. Four 6L6s into 2.2k, fixed bias, the JCM800's phase inverter,
+    /// solid-state rectifier and choke. The 39k feedback resistor from the 4 Ω tap gives about
+    /// 2.6 times the 2203's feedback: 14 dB against the Crunch's 8. Typical values.
+    pub const AMERICAN_LEAD: Self = Self {
+        tube: Pentode::L6GC,
+        b_plus: 480.0,
+        screen: 470.0,
+        raa: 2_200.0,
+        inverter: InverterValues::LEAD,
+        feedback_db: 14.0,
+        ..Self::BRITISH_CRUNCH
+    };
+
+    /// Reference: Friedman Small Box. A pair of EL34s on a 50 W transformer (3.4k), the 2203's
+    /// phase inverter and feedback. Typical values.
+    pub const BOUTIQUE_LEAD: Self = Self {
+        tubes_per_side: 1.0,
+        mismatch: 0.0,
+        raa: 3_400.0,
+        inverter: InverterValues::LEAD,
+        ..Self::BRITISH_CRUNCH
+    };
+
     /// Reference: AC30. Four EL84s with a shared cathode resistor and no global feedback.
     /// The bypass capacitor is chosen for a 25 ms bias recovery, not copied.
     pub const BRITISH_CHIME: Self = Self {

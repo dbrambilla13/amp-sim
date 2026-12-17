@@ -20,16 +20,26 @@ pub enum Archetype {
     /// Reference: Peavey 5150, lead channel. Four cascaded 12AX7 stages (the second a cold
     /// clipper), a cathode follower into the tone stack, post gain, four 6L6s.
     ModernHighGain,
+    /// Reference: Soldano SLO-100, overdrive channel. Four 12AX7 stages (the third a cold
+    /// clipper with a 39k cathode), a cathode follower into a Marshall-like stack, a master
+    /// before the phase inverter, four 6L6s with heavy feedback.
+    AmericanLead,
+    /// Reference: Friedman Small Box, channel 2. A hot-rodded Marshall: three 12AX7 stages, the
+    /// second biased cold but fully bypassed, a cathode follower into the Marshall stack, a
+    /// master, two EL34s.
+    BoutiqueLead,
 }
 
 impl Archetype {
-    pub const ALL: [Archetype; 6] = [
+    pub const ALL: [Archetype; 8] = [
         Archetype::BritishChime,
         Archetype::AmericanClean,
         Archetype::BritishCrunch,
         Archetype::BritishLead,
         Archetype::BoutiqueCrunch,
         Archetype::ModernHighGain,
+        Archetype::AmericanLead,
+        Archetype::BoutiqueLead,
     ];
 
     /// Name shown to the musician.
@@ -41,6 +51,8 @@ impl Archetype {
             Archetype::BritishLead => "British Lead",
             Archetype::BoutiqueCrunch => "Boutique Crunch",
             Archetype::ModernHighGain => "Modern High Gain",
+            Archetype::AmericanLead => "American Lead",
+            Archetype::BoutiqueLead => "Boutique Lead",
         }
     }
 }

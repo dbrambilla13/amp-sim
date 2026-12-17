@@ -52,6 +52,12 @@ enum Style {
     #[id = "modern"]
     #[name = "Modern High Gain"]
     Modern,
+    #[id = "american_lead"]
+    #[name = "American Lead"]
+    AmericanLead,
+    #[id = "boutique_lead"]
+    #[name = "Boutique Lead"]
+    BoutiqueLead,
 }
 
 /// The delay block's kind. Ids are stored in hosts' projects: never rename them.
@@ -137,6 +143,8 @@ impl From<Style> for Archetype {
             Style::Lead => Archetype::BritishLead,
             Style::Boutique => Archetype::BoutiqueCrunch,
             Style::Modern => Archetype::ModernHighGain,
+            Style::AmericanLead => Archetype::AmericanLead,
+            Style::BoutiqueLead => Archetype::BoutiqueLead,
         }
     }
 }
@@ -210,6 +218,10 @@ struct AmpBlock {
     boutique: AmpKnobs,
     #[nested(id_prefix = "modern", group = "Modern High Gain")]
     modern: AmpKnobs,
+    #[nested(id_prefix = "american_lead", group = "American Lead")]
+    american_lead: AmpKnobs,
+    #[nested(id_prefix = "boutique_lead", group = "Boutique Lead")]
+    boutique_lead: AmpKnobs,
     #[id = "jumped"]
     jumped: BoolParam,
     /// The amp block on, or bypassed (the guitar passes clean).
@@ -228,6 +240,8 @@ impl AmpBlock {
             lead: AmpKnobs::new(prefix),
             boutique: AmpKnobs::new(prefix),
             modern: AmpKnobs::new(prefix),
+            american_lead: AmpKnobs::new(prefix),
+            boutique_lead: AmpKnobs::new(prefix),
             jumped: BoolParam::new(name("Jumped inputs"), false),
             amp_on: BoolParam::new(name("Amp"), true),
         }
@@ -242,6 +256,8 @@ impl AmpBlock {
             Style::Lead => &self.lead,
             Style::Boutique => &self.boutique,
             Style::Modern => &self.modern,
+            Style::AmericanLead => &self.american_lead,
+            Style::BoutiqueLead => &self.boutique_lead,
         }
     }
 
@@ -1059,6 +1075,8 @@ mod tests {
             &p.amp.lead,
             &p.amp.boutique,
             &p.amp.modern,
+            &p.amp.american_lead,
+            &p.amp.boutique_lead,
         ] {
             assert_eq!(k.output_db.value(), 0.0);
         }

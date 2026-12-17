@@ -134,6 +134,13 @@ impl ToneStackValues {
         ..Self::BRITISH_CRUNCH
     };
 
+    /// Reference: Soldano SLO-100: the JCM800's stack with a 47k slope, after the cathode
+    /// follower.
+    pub const AMERICAN_LEAD: Self = Self {
+        slope: 47e3,
+        ..Self::BRITISH_LEAD
+    };
+
     pub fn for_archetype(archetype: Archetype) -> Self {
         match archetype {
             Archetype::AmericanClean => Self::AMERICAN_CLEAN,
@@ -142,6 +149,9 @@ impl ToneStackValues {
             Archetype::BritishChime => Self::BRITISH_CHIME,
             Archetype::BoutiqueCrunch => Self::BOUTIQUE_CRUNCH,
             Archetype::ModernHighGain => Self::MODERN_HIGH_GAIN,
+            Archetype::AmericanLead => Self::AMERICAN_LEAD,
+            // The Marshall stack, as on the JCM800.
+            Archetype::BoutiqueLead => Self::BRITISH_LEAD,
         }
     }
 

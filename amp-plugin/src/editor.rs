@@ -76,6 +76,8 @@ fn style_of(archetype: Archetype) -> Style {
         Archetype::BritishLead => Style::Lead,
         Archetype::BoutiqueCrunch => Style::Boutique,
         Archetype::ModernHighGain => Style::Modern,
+        Archetype::AmericanLead => Style::AmericanLead,
+        Archetype::BoutiqueLead => Style::BoutiqueLead,
     }
 }
 

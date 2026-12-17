@@ -56,6 +56,8 @@ pub enum Style {
     Lead,
     Boutique,
     Modern,
+    AmericanLead,
+    BoutiqueLead,
 }
 
 impl Style {
@@ -67,6 +69,8 @@ impl Style {
             Style::Lead => Archetype::BritishLead,
             Style::Boutique => Archetype::BoutiqueCrunch,
             Style::Modern => Archetype::ModernHighGain,
+            Style::AmericanLead => Archetype::AmericanLead,
+            Style::BoutiqueLead => Archetype::BoutiqueLead,
         }
     }
 }
@@ -80,6 +84,8 @@ impl From<Archetype> for Style {
             Archetype::BritishLead => Style::Lead,
             Archetype::BoutiqueCrunch => Style::Boutique,
             Archetype::ModernHighGain => Style::Modern,
+            Archetype::AmericanLead => Style::AmericanLead,
+            Archetype::BoutiqueLead => Style::BoutiqueLead,
         }
     }
 }
@@ -152,6 +158,8 @@ pub struct AmpModel {
     pub chime: Knobs,
     pub boutique: Knobs,
     pub modern: Knobs,
+    pub american_lead: Knobs,
+    pub boutique_lead: Knobs,
     /// The Crunch's inputs jumped.
     pub jumped: bool,
     /// The amp block on, or bypassed.
@@ -168,6 +176,8 @@ impl Default for AmpModel {
             chime: Knobs::default(),
             boutique: Knobs::default(),
             modern: Knobs::default(),
+            american_lead: Knobs::default(),
+            boutique_lead: Knobs::default(),
             jumped: false,
             amp_on: true,
         }
@@ -184,6 +194,8 @@ impl AmpModel {
             Style::Lead => &self.lead,
             Style::Boutique => &self.boutique,
             Style::Modern => &self.modern,
+            Style::AmericanLead => &self.american_lead,
+            Style::BoutiqueLead => &self.boutique_lead,
         }
     }
 
@@ -195,6 +207,8 @@ impl AmpModel {
             Style::Lead => &mut self.lead,
             Style::Boutique => &mut self.boutique,
             Style::Modern => &mut self.modern,
+            Style::AmericanLead => &mut self.american_lead,
+            Style::BoutiqueLead => &mut self.boutique_lead,
         }
     }
 }
