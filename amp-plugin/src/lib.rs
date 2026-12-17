@@ -3,11 +3,11 @@
 
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
-    Amp, Archetype, Controls, Delay, DelayControls, DelayKind, FilterControls, GateControls,
-    NoiseGate, OutFilters, Pedal, Reverb, ReverbControls, ReverbKind, delay, filters, gate,
+    Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls, PathControls,
+    ReverbControls, ReverbKind, delay, filters, gate, mix,
 };
 use amp_ui::{BlockId, BlockKind, Grid};
 use nih_plug::prelude::*;
@@ -16,23 +16,14 @@ use nih_plug_egui::EguiState;
 mod editor;
 
 use amp_ir as cab;
-use amp_ir::{CabShared, CabStage, LevelShared, LevelStage};
+use amp_ir::{CabShared, CabStage, LevelShared, LevelStage, RIG_BLOCK, Rig, RigControls};
 
 pub struct AmpPlugin {
     params: Arc<AmpParams>,
-    /// The In block's gate, first.
-    gate: NoiseGate,
-    pedal: Pedal,
-    amp: Amp,
-    cab: CabStage,
-    /// The delay, after the cabinet.
-    delay: Delay,
-    /// The reverb block, after the cabinet: mono in, stereo out on a stereo bus.
-    reverb: Reverb,
-    /// The Out block's filters, after the effects; the second for the right side of a stereo
-    /// output.
-    out_filters: OutFilters,
-    out_filters_right: OutFilters,
+    /// Every block, run the way the grid draws them.
+    rig: Rig,
+    /// The grid the rig runs, the last one the audio thread could take.
+    grid: Grid,
     shared: Arc<CabShared>,
     levels: LevelStage,
     level_shared: Arc<LevelShared>,
@@ -280,6 +271,24 @@ struct AmpParams {
     reverb_tone: FloatParam,
     #[id = "rev_mix"]
     reverb_mix: FloatParam,
+    /// Each path's level and pan where it merges: the main row's at Out, a branch's where it
+    /// rejoins (its pan counts only when it runs on to Out).
+    #[id = "row0_lvl"]
+    row0_level: FloatParam,
+    #[id = "row0_pan"]
+    row0_pan: FloatParam,
+    #[id = "row1_lvl"]
+    row1_level: FloatParam,
+    #[id = "row1_pan"]
+    row1_pan: FloatParam,
+    #[id = "row2_lvl"]
+    row2_level: FloatParam,
+    #[id = "row2_pan"]
+    row2_pan: FloatParam,
+    #[id = "row3_lvl"]
+    row3_level: FloatParam,
+    #[id = "row3_pan"]
+    row3_pan: FloatParam,
     /// The cabinet IR's file name in [`cab::ir_dir`], saved with the project.
     #[persist = "cab-ir"]
     cab_ir: Arc<RwLock<String>>,
@@ -293,6 +302,8 @@ struct AmpParams {
     /// Which blocks are in the grid ([`Blocks`]), for the audio thread: set with the grid and
     /// in `initialize`, after a project loads.
     blocks: Arc<AtomicU64>,
+    /// The grid itself for the audio thread, which takes it with `try_lock`.
+    route: Arc<Mutex<Grid>>,
 }
 
 /// Bits of [`AmpParams::blocks`]: a block out of the grid is off.
@@ -306,8 +317,6 @@ impl Blocks {
     const CAB: u64 = 1 << 4;
     const DELAY: u64 = 1 << 5;
     const REVERB: u64 = 1 << 6;
-    /// Above the flags: the main row's order ([`Grid::pack_row`]).
-    const ROW_SHIFT: u32 = 32;
 
     fn of(grid: &Grid) -> u64 {
         let has = |kind, bit| {
@@ -317,8 +326,7 @@ impl Blocks {
                 0
             }
         };
-        (u64::from(grid.pack_row()) << Self::ROW_SHIFT)
-            | (u64::from(grid.has_input()) * Self::INPUT)
+        (u64::from(grid.has_input()) * Self::INPUT)
             | (u64::from(grid.has_output()) * Self::OUTPUT)
             | has(BlockKind::Overdrive, Self::OVERDRIVE)
             | has(BlockKind::Amp, Self::AMP)
@@ -329,6 +337,35 @@ impl Blocks {
 }
 
 const DEFAULT_INPUT_DB: f32 = 12.0;
+
+/// A path's level where it merges, in dB.
+fn path_level(name: &str) -> FloatParam {
+    FloatParam::new(
+        name,
+        0.0,
+        FloatRange::Linear {
+            min: mix::LEVEL_DB_RANGE.0,
+            max: mix::LEVEL_DB_RANGE.1,
+        },
+    )
+    .with_step_size(0.1)
+    .with_unit(" dB")
+    .with_smoother(SmoothingStyle::None)
+}
+
+/// A path's pan, -1 left to 1 right.
+fn path_pan(name: &str) -> FloatParam {
+    FloatParam::new(
+        name,
+        0.0,
+        FloatRange::Linear {
+            min: -1.0,
+            max: 1.0,
+        },
+    )
+    .with_step_size(0.01)
+    .with_smoother(SmoothingStyle::None)
+}
 
 /// A 0–10 knob starting at `default` (`0.0..=1.0`, as in `amp-core`).
 fn knob_at(name: &str, default: f32) -> FloatParam {
@@ -476,6 +513,15 @@ impl Default for AmpParams {
             rack: Arc::new(AtomicU64::new(amp_ui::grid::DEFAULT_RACK_BITS)),
             grid: Arc::new(RwLock::new(String::new())),
             blocks: Arc::new(AtomicU64::new(Blocks::of(&Grid::default()))),
+            route: Arc::new(Mutex::new(Grid::default())),
+            row0_level: path_level("Main level"),
+            row0_pan: path_pan("Main pan"),
+            row1_level: path_level("Branch 1 level"),
+            row1_pan: path_pan("Branch 1 pan"),
+            row2_level: path_level("Branch 2 level"),
+            row2_pan: path_pan("Branch 2 pan"),
+            row3_level: path_level("Branch 3 level"),
+            row3_pan: path_pan("Branch 3 pan"),
         }
     }
 }
@@ -511,15 +557,11 @@ impl AmpParams {
     fn set_grid(&self, grid: Grid) {
         *self.grid.write().unwrap_or_else(|e| e.into_inner()) = grid.encode();
         self.blocks.store(Blocks::of(&grid), Ordering::Relaxed);
+        *self.route.lock().unwrap_or_else(|e| e.into_inner()) = grid;
     }
 
     fn has(&self, bit: u64) -> bool {
         self.blocks.load(Ordering::Relaxed) & bit != 0
-    }
-
-    /// The main row's blocks, left to right. Real-time safe.
-    fn row(&self) -> impl Iterator<Item = BlockKind> + use<> {
-        BlockKind::unpack_row((self.blocks.load(Ordering::Relaxed) >> Blocks::ROW_SHIFT) as u32)
     }
 
     /// A block out of the grid is off.
@@ -586,20 +628,35 @@ impl AmpParams {
             low_pass_hz: self.low_pass_hz.value(),
         }
     }
+
+    /// Everything the rig needs, read from the parameters. Real-time safe.
+    fn rig(&self) -> RigControls {
+        let path = |level: &FloatParam, pan: &FloatParam| PathControls {
+            level_db: level.value(),
+            pan: pan.value(),
+        };
+        RigControls {
+            controls: self.controls(),
+            cab_on: self.cab.value() && self.has(Blocks::CAB),
+            delay: self.delay(),
+            reverb: self.reverb(),
+            filters: self.filters(),
+            paths: [
+                path(&self.row0_level, &self.row0_pan),
+                path(&self.row1_level, &self.row1_pan),
+                path(&self.row2_level, &self.row2_pan),
+                path(&self.row3_level, &self.row3_pan),
+            ],
+        }
+    }
 }
 
 impl Default for AmpPlugin {
     fn default() -> Self {
         Self {
             params: Arc::new(AmpParams::default()),
-            gate: NoiseGate::new(48_000.0),
-            pedal: Pedal::new(48_000.0),
-            amp: Amp::new(48_000.0),
-            cab: CabStage::new(48_000.0, 0),
-            delay: Delay::new(48_000.0),
-            reverb: Reverb::new(48_000.0),
-            out_filters: OutFilters::new(48_000.0),
-            out_filters_right: OutFilters::new(48_000.0),
+            rig: Rig::new(48_000.0),
+            grid: Grid::default(),
             shared: Arc::new(CabShared::default()),
             levels: LevelStage::new(48_000.0),
             level_shared: Arc::new(LevelShared::default()),
@@ -664,47 +721,19 @@ impl Plugin for AmpPlugin {
         self.params
             .blocks
             .store(Blocks::of(&self.params.grid()), Ordering::Relaxed);
-        let controls = self.params.controls();
-        self.gate.set_sample_rate(buffer_config.sample_rate);
-        self.gate.set_controls(controls.gate);
-        self.gate.reset();
-        self.amp.set_sample_rate(buffer_config.sample_rate);
-        self.amp.set_controls(controls);
-        self.amp.reset();
-        self.pedal.set_sample_rate(buffer_config.sample_rate);
-        self.pedal.set_oversampling(self.amp.oversampling());
-        self.pedal
-            .set_controls(controls.overdrive, controls.input_db);
-        self.pedal.reset();
-        self.cab = CabStage::new(
-            buffer_config.sample_rate,
-            buffer_config.max_buffer_size as usize,
-        );
+        self.grid = self.params.grid();
+        *self.params.route.lock().unwrap_or_else(|e| e.into_inner()) = self.grid;
+        self.rig.set_sample_rate(buffer_config.sample_rate);
+        self.rig.cab = CabStage::new(buffer_config.sample_rate, RIG_BLOCK);
         self.load_cab(buffer_config.sample_rate as u32);
-        self.delay.set_sample_rate(buffer_config.sample_rate);
-        self.delay.set_controls(self.params.delay());
-        self.delay.reset();
-        self.reverb.set_sample_rate(buffer_config.sample_rate);
-        self.reverb.set_controls(self.params.reverb());
-        self.reverb.reset();
-        for f in [&mut self.out_filters, &mut self.out_filters_right] {
-            f.set_sample_rate(buffer_config.sample_rate);
-            f.set_controls(self.params.filters());
-            f.reset();
-        }
+        self.rig.set_controls(&self.params.rig());
+        self.rig.reset();
         self.levels = LevelStage::new(buffer_config.sample_rate);
         true
     }
 
     fn reset(&mut self) {
-        self.gate.reset();
-        self.pedal.reset();
-        self.amp.reset();
-        self.cab.reset();
-        self.delay.reset();
-        self.reverb.reset();
-        self.out_filters.reset();
-        self.out_filters_right.reset();
+        self.rig.reset();
     }
 
     fn process(
@@ -713,12 +742,11 @@ impl Plugin for AmpPlugin {
         _aux: &mut AuxiliaryBuffers,
         _context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
-        let controls = self.params.controls();
-        self.gate.set_controls(controls.gate);
-        self.pedal
-            .set_controls(controls.overdrive, controls.input_db);
-        self.amp.set_controls(controls);
-        self.cab.take_new(&self.shared);
+        self.rig.set_controls(&self.params.rig());
+        self.rig.cab.take_new(&self.shared);
+        if let Ok(grid) = self.params.route.try_lock() {
+            self.grid = *grid;
+        }
         let channels = buffer.as_slice();
         if let Some((first, rest)) = channels.split_first_mut() {
             if self.stereo_in && self.params.input_channel.value() == InputChannel::Two {
@@ -727,35 +755,14 @@ impl Plugin for AmpPlugin {
                 }
             }
             self.levels.before(first, &self.level_shared);
-            self.gate.process(first);
-            let cab_on = self.params.cab.value() && self.params.has(Blocks::CAB);
-            self.delay.set_controls(self.params.delay());
-            // The blocks in the grid's order; the reverb, stereo out, is always last.
-            for kind in self.params.row() {
-                match kind {
-                    BlockKind::Overdrive => self.pedal.process(first),
-                    BlockKind::Amp => self.amp.process(first),
-                    BlockKind::Cab => self.cab.process(first, cab_on),
-                    BlockKind::Delay => self.delay.process(first),
-                    BlockKind::Reverb => {}
-                }
-            }
-            self.reverb.set_controls(self.params.reverb());
-            let filters = self.params.filters();
-            self.out_filters.set_controls(filters);
             if let Some((second, others)) = rest.split_first_mut() {
-                // Stereo out: the reverb gives each side its own wet signal.
-                self.reverb.process_stereo(first, second);
-                self.out_filters.process(first);
-                self.out_filters_right.set_controls(filters);
-                self.out_filters_right.process(second);
+                self.rig.process(&self.grid, first, Some(second));
                 self.levels.after(first, &self.level_shared);
                 for other in others {
                     other.copy_from_slice(first);
                 }
             } else {
-                self.reverb.process(first);
-                self.out_filters.process(first);
+                self.rig.process(&self.grid, first, None);
                 self.levels.after(first, &self.level_shared);
             }
         }
@@ -789,7 +796,7 @@ impl AmpPlugin {
             slot.cab.take()
         };
         drop(pending);
-        self.cab.set(None);
+        self.rig.cab.set(None);
         if name.is_empty() {
             self.shared.set_status(String::new());
             return;
@@ -797,7 +804,7 @@ impl AmpPlugin {
         match cab::load(&dir, &name, sample_rate) {
             Ok(cab) => {
                 self.shared.set_status(cab::describe(&cab, sample_rate));
-                self.cab.set(Some(Box::new(cab)));
+                self.rig.cab.set(Some(Box::new(cab)));
             }
             Err(err) => self.shared.set_status(format!("{name}: {err}")),
         }

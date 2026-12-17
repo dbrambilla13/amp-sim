@@ -11,12 +11,10 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use amp_core::{
-    Amp, Controls, Delay, DelayControls, FilterControls, NoiseGate, OutFilters, Pedal, Reverb,
-    ReverbControls,
-};
-use amp_ir::{CabShared, CabStage, LevelShared, LevelStage};
-use amp_ui::BlockKind;
+use amp_core::{Controls, DelayControls, FilterControls, PathControls, ReverbControls};
+use amp_ir::{CabShared, LevelShared, LevelStage, Rig, RigControls};
+use amp_ui::Grid;
+use amp_ui::grid::MAX_ROWS;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
     BufferSize, Device, FromSample, Sample, SampleFormat, SizedSample, StreamConfig,
@@ -94,8 +92,23 @@ pub struct Live {
     pub reverb: ReverbControls,
     /// The Out block's filters, after the effects.
     pub filters: FilterControls,
-    /// The blocks' order ([`amp_ui::Grid::pack_row`]); the reverb is always last.
-    pub row: u32,
+    /// Each row's level and pan where it merges.
+    pub paths: [PathControls; MAX_ROWS],
+    /// The grid the rig runs.
+    pub grid: Grid,
+}
+
+impl Live {
+    pub fn rig(&self) -> RigControls {
+        RigControls {
+            controls: self.controls,
+            cab_on: self.cab,
+            delay: self.delay,
+            reverb: self.reverb,
+            filters: self.filters,
+            paths: self.paths,
+        }
+    }
 }
 
 pub struct Shared {
@@ -239,24 +252,15 @@ impl Engine {
         let prime = buffer as usize;
         shared.cab.sample_rate.store(rate, Ordering::Relaxed);
         let live = *shared.controls.lock().unwrap_or_else(|e| e.into_inner());
-        let controls = live.controls;
 
         // Fresh state for each attempt: a fixed buffer size first, then the device's own.
         let states = || {
             // The ring holds the guitar's channel for a few buffers; beyond that (two devices
             // drifting apart) the output skips ahead.
             let (producer, consumer) = rtrb::RingBuffer::new(8 * prime + 4 * BLOCK);
-            let mut amp = Amp::new(rate as f32);
-            amp.set_sample_rate(rate as f32);
-            amp.set_controls(controls);
-            amp.reset();
-            let mut gate = NoiseGate::new(rate as f32);
-            gate.set_controls(controls.gate);
-            gate.reset();
-            let mut pedal = Pedal::new(rate as f32);
-            pedal.set_oversampling(amp.oversampling());
-            pedal.set_controls(controls.overdrive, controls.input_db);
-            pedal.reset();
+            let mut rig = Rig::new(rate as f32);
+            rig.set_controls(&live.rig());
+            rig.reset();
             let input = InputState {
                 producer,
                 channels: in_channels as usize,
@@ -264,30 +268,8 @@ impl Engine {
                 shared: shared.clone(),
             };
             let output = OutputState {
-                gate,
-                pedal,
-                row: live.row,
-                amp,
-                cab: CabStage::new(rate as f32, BLOCK),
-                cab_on: live.cab,
-                delay: {
-                    let mut d = Delay::new(rate as f32);
-                    d.set_controls(live.delay);
-                    d.reset();
-                    d
-                },
-                reverb: {
-                    let mut r = Reverb::new(rate as f32);
-                    r.set_controls(live.reverb);
-                    r.reset();
-                    r
-                },
-                out_filters: std::array::from_fn(|_| {
-                    let mut f = OutFilters::new(rate as f32);
-                    f.set_controls(live.filters);
-                    f.reset();
-                    f
-                }),
+                rig,
+                grid: live.grid,
                 levels: LevelStage::new(rate as f32),
                 consumer,
                 mono: vec![0.0; BLOCK],
@@ -356,18 +338,9 @@ struct InputState {
 }
 
 struct OutputState {
-    /// The In block's gate, first.
-    gate: NoiseGate,
-    pedal: Pedal,
-    /// The blocks' order, as [`Live::row`].
-    row: u32,
-    amp: Amp,
-    cab: CabStage,
-    cab_on: bool,
-    delay: Delay,
-    reverb: Reverb,
-    /// The Out block's filters, left and right.
-    out_filters: [OutFilters; 2],
+    /// Every block, run the way the grid draws them.
+    rig: Rig,
+    grid: Grid,
     levels: LevelStage,
     consumer: rtrb::Consumer<f32>,
     /// The guitar, then the left side.
@@ -407,19 +380,10 @@ impl OutputState {
         T: SizedSample + FromSample<f32>,
     {
         if let Ok(live) = self.shared.controls.try_lock() {
-            self.gate.set_controls(live.controls.gate);
-            self.pedal
-                .set_controls(live.controls.overdrive, live.controls.input_db);
-            self.row = live.row;
-            self.amp.set_controls(live.controls);
-            self.cab_on = live.cab;
-            self.delay.set_controls(live.delay);
-            self.reverb.set_controls(live.reverb);
-            for f in &mut self.out_filters {
-                f.set_controls(live.filters);
-            }
+            self.rig.set_controls(&live.rig());
+            self.grid = live.grid;
         }
-        self.cab.take_new(&self.shared.cab);
+        self.rig.cab.take_new(&self.shared.cab);
 
         let frames = data.len() / self.channels;
         if self.priming {
@@ -459,21 +423,8 @@ impl OutputState {
                 self.shared.dropouts.fetch_add(1, Ordering::Relaxed);
             }
             self.levels.before(mono, &self.shared.levels);
-            self.gate.process(mono);
-            for kind in BlockKind::unpack_row(self.row) {
-                match kind {
-                    BlockKind::Overdrive => self.pedal.process(mono),
-                    BlockKind::Amp => self.amp.process(mono),
-                    BlockKind::Cab => self.cab.process(mono, self.cab_on),
-                    BlockKind::Delay => self.delay.process(mono),
-                    BlockKind::Reverb => {}
-                }
-            }
             let right = &mut self.right[..n];
-            // The reverb's wet signal is stereo on the output pair.
-            self.reverb.process_stereo(mono, right);
-            self.out_filters[0].process(mono);
-            self.out_filters[1].process(right);
+            self.rig.process(&self.grid, mono, Some(right));
             self.levels.after(mono, &self.shared.levels);
             let out = &mut data[done * self.channels..(done + n) * self.channels];
             for ((frame, &l), &r) in out
@@ -570,7 +521,8 @@ mod tests {
             delay: DelayControls::default(),
             reverb: ReverbControls::default(),
             filters: FilterControls::default(),
-            row: amp_ui::Grid::default().pack_row(),
+            paths: [PathControls::default(); MAX_ROWS],
+            grid: Grid::default(),
         }));
         let (producer, consumer) = rtrb::RingBuffer::new(8192);
         let mut input = InputState {
@@ -579,19 +531,9 @@ mod tests {
             channel: 2,
             shared: shared.clone(),
         };
-        let mut amp = Amp::new(48_000.0);
-        amp.set_controls(Controls::default());
-        amp.reset();
         let mut output = OutputState {
-            gate: NoiseGate::new(48_000.0),
-            pedal: Pedal::new(48_000.0),
-            row: amp_ui::Grid::default().pack_row(),
-            amp,
-            cab: CabStage::new(48_000.0, BLOCK),
-            cab_on: false,
-            delay: Delay::new(48_000.0),
-            reverb: Reverb::new(48_000.0),
-            out_filters: [OutFilters::new(48_000.0), OutFilters::new(48_000.0)],
+            rig: Rig::new(48_000.0),
+            grid: Grid::default(),
             levels: LevelStage::new(48_000.0),
             consumer,
             mono: vec![0.0; BLOCK],

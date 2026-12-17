@@ -117,24 +117,22 @@ impl BlockKind {
         }
     }
 
-    fn index(self) -> usize {
-        Self::ALL
-            .iter()
-            .position(|&k| k == self)
-            .expect("every kind is in ALL")
-    }
-
-    /// The blocks of a row packed by [`Grid::pack_row`], left to right. Allocates nothing.
-    pub fn unpack_row(bits: u32) -> impl Iterator<Item = BlockKind> {
-        (0..MAX_COLS)
-            .map(move |i| (bits >> (4 * i)) & 0xf)
-            .take_while(|&code| code != 0)
-            .filter_map(|code| Self::ALL.get(code as usize - 1).copied())
-    }
-
     fn from_code(code: char) -> Option<Self> {
         Self::ALL.into_iter().find(|k| k.code() == code)
     }
+}
+
+/// One step of running the grid, in the order the audio must follow
+/// ([`Grid::for_each_step`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Branch `row` starts: it takes a copy of the main row's signal as it is now.
+    Split { row: usize },
+    /// Run the block on `row`'s signal.
+    Block { row: usize, id: BlockId },
+    /// Branch `row` ends. Before the last column it is mixed back into the main row; at the
+    /// last column (`at_end`) it goes on to Out side by side with the main row.
+    Merge { row: usize, at_end: bool },
 }
 
 /// One copy of a kind of block.
@@ -257,18 +255,32 @@ impl Grid {
         self.position(id).is_some()
     }
 
-    /// The main row's blocks left to right, four bits each (1 + the kind's place in
-    /// [`BlockKind::ALL`]; 0 ends the row), in 32 bits: the order the audio thread runs them in.
-    pub fn pack_row(&self) -> u32 {
-        let mut bits = 0;
-        let mut shift = 0;
+    /// Every step of running the grid, column by column: in each column the branches that
+    /// start there split off, then the main row's block runs, then the branches' blocks, then
+    /// the branches that end there merge. Allocates nothing.
+    pub fn for_each_step(&self, mut step: impl FnMut(Step)) {
+        let rows = self.rows();
+        let last = self.cols() - 1;
         for col in 0..self.cols() {
-            if let Some(id) = self.get(0, col) {
-                bits |= (id.kind.index() as u32 + 1) << shift;
-                shift += 4;
+            for (row, span) in self.spans.iter().enumerate().take(rows).skip(1) {
+                if span.is_some_and(|s| s.first as usize == col) {
+                    step(Step::Split { row });
+                }
+            }
+            for (row, cells) in self.cells.iter().enumerate().take(rows) {
+                if let Some(id) = cells[col] {
+                    step(Step::Block { row, id });
+                }
+            }
+            for (row, span) in self.spans.iter().enumerate().take(rows).skip(1) {
+                if span.is_some_and(|s| s.last as usize == col) {
+                    step(Step::Merge {
+                        row,
+                        at_end: col == last,
+                    });
+                }
             }
         }
-        bits
     }
 
     /// The first copy of `kind` not in the grid, for adding one.
@@ -553,15 +565,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_row_packs_in_order() {
+    fn steps_split_run_and_merge_column_by_column() {
         let mut grid = Grid::default();
-        let row: Vec<_> = BlockKind::unpack_row(grid.pack_row()).collect();
-        assert_eq!(row, [BlockKind::Overdrive, BlockKind::Amp, BlockKind::Cab]);
-        assert!(grid.move_block((0, 0), (0, grid.cols() - 1)));
-        let row: Vec<_> = BlockKind::unpack_row(grid.pack_row()).collect();
-        assert_eq!(row, [BlockKind::Amp, BlockKind::Cab, BlockKind::Overdrive]);
-        assert_eq!(BlockKind::unpack_row(0).count(), 0);
+        assert!(grid.add_branch(Span { first: 1, last: 2 }));
+        assert!(grid.place(BlockId::new(BlockKind::Delay, 0), 1, 1));
+        assert!(grid.add_branch(Span { first: 3, last: 4 }));
+        let mut steps = Vec::new();
+        grid.for_each_step(|s| steps.push(s));
+        let block = |row, kind| Step::Block {
+            row,
+            id: BlockId::new(kind, 0),
+        };
+        assert_eq!(
+            steps,
+            [
+                block(0, BlockKind::Overdrive),
+                Step::Split { row: 1 },
+                block(0, BlockKind::Amp),
+                block(1, BlockKind::Delay),
+                block(0, BlockKind::Cab),
+                Step::Merge {
+                    row: 1,
+                    at_end: false
+                },
+                Step::Split { row: 2 },
+                Step::Merge {
+                    row: 2,
+                    at_end: true
+                },
+            ]
+        );
     }
+
     use BlockKind::*;
 
     fn id(kind: BlockKind, copy: u8) -> BlockId {

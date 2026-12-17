@@ -1,6 +1,6 @@
 [package]
 name = "amp-ir"
-description = "Shared by the plugin and the app: cabinet IR files (folder, reading WAVs, lock-free hand-over to the audio thread) and the automatic levels."
+description = "Shared by the plugin and the app: cabinet IR files (folder, reading WAVs, lock-free hand-over to the audio thread), the automatic levels and the rig that runs the grid."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,4 +9,5 @@ license.workspace = true
 
 [dependencies]
 amp-core.workspace = true
+amp-ui.workspace = true
 hound = "3.5"

@@ -154,6 +154,10 @@ pub enum Binding {
     ReverbDecay,
     ReverbTone,
     ReverbMix,
+    /// A path's level where it merges: row 0 is the main row, at Out.
+    PathLevel(u8),
+    /// A path's pan, where it reaches Out.
+    PathPan(u8),
 }
 
 /// The reverb's kinds, in the order of [`Binding::ReverbType`]'s steps.
@@ -181,6 +185,8 @@ pub enum Scale {
     },
     /// One of a few named positions, evenly over the travel; the value is the position's index.
     Steps(&'static [&'static str]),
+    /// Left (-1) to right (1), the centre at half travel.
+    Pan,
 }
 
 impl Scale {
@@ -193,6 +199,7 @@ impl Scale {
             Scale::Linear { min, max, .. } => min + t * (max - min),
             Scale::Log { min, max, .. } => min * (max / min).powf(t),
             Scale::Steps(names) => (t * (names.len() - 1) as f32).round(),
+            Scale::Pan => t * 2.0 - 1.0,
         }
     }
 
@@ -204,6 +211,7 @@ impl Scale {
             Scale::Linear { min, max, .. } => (plain - min) / (max - min),
             Scale::Log { min, max, .. } => (plain / min).ln() / (max / min).ln(),
             Scale::Steps(names) => plain.round() / (names.len() - 1).max(1) as f32,
+            Scale::Pan => (plain + 1.0) / 2.0,
         };
         if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) }
     }
@@ -215,6 +223,11 @@ impl Scale {
             Scale::Knob => format!("{v:.1}"),
             Scale::Switch => if v > 0.5 { "On" } else { "Off" }.to_string(),
             Scale::Steps(names) => names.get(v as usize).copied().unwrap_or("").to_string(),
+            Scale::Pan => match (v * 100.0).round() as i32 {
+                0 => "C".to_string(),
+                p if p < 0 => format!("L{}", -p),
+                p => format!("R{p}"),
+            },
             Scale::Linear { unit, .. } | Scale::Log { unit, .. } => {
                 if unit == "Hz" && v >= 1000.0 {
                     format!("{:.1} kHz", v / 1000.0)
@@ -256,6 +269,8 @@ impl Binding {
             Binding::HighPassHz => s.travel(filters::DEFAULT_HIGH_PASS_HZ),
             Binding::LowPassHz => s.travel(filters::DEFAULT_LOW_PASS_HZ),
             Binding::Amp(_) | Binding::PedalDrive | Binding::PedalTone | Binding::PedalLevel => 0.5,
+            Binding::PathLevel(_) => s.travel(0.0),
+            Binding::PathPan(_) => 0.5,
         }
     }
 
@@ -308,6 +323,12 @@ impl Binding {
                 max: filters::LOW_PASS_HZ_RANGE.1,
                 unit: "Hz",
             },
+            Binding::PathLevel(_) => Scale::Linear {
+                min: amp_core::mix::LEVEL_DB_RANGE.0,
+                max: amp_core::mix::LEVEL_DB_RANGE.1,
+                unit: "dB",
+            },
+            Binding::PathPan(_) => Scale::Pan,
         }
     }
 }

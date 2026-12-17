@@ -437,6 +437,14 @@ impl Host for App {
             Binding::ReverbDecay => amp.reverb.decay / 10.0,
             Binding::ReverbTone => amp.reverb.tone / 10.0,
             Binding::ReverbMix => amp.reverb.mix / 10.0,
+            Binding::PathLevel(row) => amp
+                .paths
+                .get(row as usize)
+                .map_or(0.0, |p| binding.scale().travel(p.level_db)),
+            Binding::PathPan(row) => amp
+                .paths
+                .get(row as usize)
+                .map_or(0.5, |p| binding.scale().travel(p.pan)),
         }
     }
 
@@ -491,6 +499,16 @@ impl Host for App {
             Binding::ReverbDecay => amp.reverb.decay = knob,
             Binding::ReverbTone => amp.reverb.tone = knob,
             Binding::ReverbMix => amp.reverb.mix = knob,
+            Binding::PathLevel(row) => {
+                if let Some(p) = amp.paths.get_mut(row as usize) {
+                    p.level_db = binding.scale().plain(value);
+                }
+            }
+            Binding::PathPan(row) => {
+                if let Some(p) = amp.paths.get_mut(row as usize) {
+                    p.pan = binding.scale().plain(value);
+                }
+            }
         }
     }
 

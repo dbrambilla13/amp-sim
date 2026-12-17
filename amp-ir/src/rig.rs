@@ -1,0 +1,309 @@
+//! Every block of the grid, run the way the grid draws them: the gate first, then column by
+//! column, with branches splitting off the main row and merging back, each path at its level
+//! and pan. The plugin and the app share it.
+
+use amp_core::{
+    Amp, Controls, Delay, DelayControls, Fader, FilterControls, NoiseGate, OutFilters,
+    PathControls, Pedal, Reverb, ReverbControls,
+};
+use amp_ui::{BlockKind, Grid, Step, grid::MAX_ROWS};
+
+use crate::CabStage;
+
+/// The rig works in chunks of at most this many samples.
+pub const RIG_BLOCK: usize = 512;
+
+/// Everything the rig's blocks are set to, as the audio thread needs it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RigControls {
+    /// The amp's controls; also the gate's and the pedal's.
+    pub controls: Controls,
+    pub cab_on: bool,
+    pub delay: DelayControls,
+    pub reverb: ReverbControls,
+    pub filters: FilterControls,
+    /// Each row's level and pan where it merges (the main row's at Out).
+    pub paths: [PathControls; MAX_ROWS],
+}
+
+impl Default for RigControls {
+    fn default() -> Self {
+        Self {
+            controls: Controls::default(),
+            cab_on: true,
+            delay: DelayControls::default(),
+            reverb: ReverbControls::default(),
+            filters: FilterControls::default(),
+            paths: [PathControls::default(); MAX_ROWS],
+        }
+    }
+}
+
+pub struct Rig {
+    pub gate: NoiseGate,
+    pub pedal: Pedal,
+    pub amp: Amp,
+    pub cab: CabStage,
+    pub delay: Delay,
+    pub reverb: Reverb,
+    cab_on: bool,
+    /// The Out block's filters, left and right.
+    out_filters: [OutFilters; 2],
+    faders: [Fader; MAX_ROWS],
+    /// Each branch's signal (row 0, the main row, runs in the caller's buffer).
+    branches: [Vec<f32>; MAX_ROWS],
+    /// The stereo bus at Out.
+    out: [Vec<f32>; 2],
+}
+
+impl Rig {
+    /// Off the audio thread: allocates every buffer.
+    pub fn new(sample_rate: f32) -> Self {
+        let mut rig = Self {
+            gate: NoiseGate::new(sample_rate),
+            pedal: Pedal::new(sample_rate),
+            amp: Amp::new(sample_rate),
+            cab: CabStage::new(sample_rate, RIG_BLOCK),
+            delay: Delay::new(sample_rate),
+            reverb: Reverb::new(sample_rate),
+            cab_on: true,
+            out_filters: std::array::from_fn(|_| OutFilters::new(sample_rate)),
+            faders: std::array::from_fn(|_| Fader::new(sample_rate)),
+            branches: std::array::from_fn(|_| vec![0.0; RIG_BLOCK]),
+            out: std::array::from_fn(|_| vec![0.0; RIG_BLOCK]),
+        };
+        rig.set_sample_rate(sample_rate);
+        rig
+    }
+
+    /// Off the audio thread. Keeps the cabinet, which the caller loads for the rate.
+    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+        self.gate.set_sample_rate(sample_rate);
+        self.amp.set_sample_rate(sample_rate);
+        self.pedal.set_sample_rate(sample_rate);
+        self.pedal.set_oversampling(self.amp.oversampling());
+        self.delay.set_sample_rate(sample_rate);
+        self.reverb.set_sample_rate(sample_rate);
+        for f in &mut self.out_filters {
+            f.set_sample_rate(sample_rate);
+        }
+        for f in &mut self.faders {
+            f.set_sample_rate(sample_rate);
+        }
+        self.reset();
+    }
+
+    /// Real-time safe.
+    pub fn set_controls(&mut self, rig: &RigControls) {
+        let c = rig.controls;
+        self.gate.set_controls(c.gate);
+        self.pedal.set_controls(c.overdrive, c.input_db);
+        self.amp.set_controls(c);
+        self.cab_on = rig.cab_on;
+        self.delay.set_controls(rig.delay);
+        self.reverb.set_controls(rig.reverb);
+        for f in &mut self.out_filters {
+            f.set_controls(rig.filters);
+        }
+        for (f, path) in self.faders.iter_mut().zip(rig.paths) {
+            f.set_controls(path);
+        }
+    }
+
+    /// Clear all state. Real-time safe.
+    pub fn reset(&mut self) {
+        self.gate.reset();
+        self.pedal.reset();
+        self.amp.reset();
+        self.cab.reset();
+        self.delay.reset();
+        self.reverb.reset();
+        for f in &mut self.out_filters {
+            f.reset();
+        }
+        for f in &mut self.faders {
+            f.reset();
+        }
+    }
+
+    /// Run `grid` on the guitar in `left`. With `right`, Out is stereo: each side gets its own
+    /// signal; without, everything is summed into `left`. Real-time safe.
+    pub fn process(&mut self, grid: &Grid, left: &mut [f32], mut right: Option<&mut [f32]>) {
+        let mut done = 0;
+        while done < left.len() {
+            let n = (left.len() - done).min(RIG_BLOCK);
+            let l = &mut left[done..done + n];
+            let r = right.as_deref_mut().map(|r| &mut r[done..done + n]);
+            self.process_chunk(grid, l, r);
+            done += n;
+        }
+    }
+
+    fn process_chunk(&mut self, grid: &Grid, main: &mut [f32], right: Option<&mut [f32]>) {
+        let n = main.len();
+        self.gate.process(main);
+        let Self {
+            pedal,
+            amp,
+            cab,
+            delay,
+            reverb,
+            cab_on,
+            faders,
+            branches,
+            out,
+            ..
+        } = self;
+        let [out_l, out_r] = out;
+        let (out_l, out_r) = (&mut out_l[..n], &mut out_r[..n]);
+        let stereo = right.is_some();
+        // Branches that run on to Out, and whether the reverb made the main row stereo.
+        let mut at_end = [false; MAX_ROWS];
+        let mut main_stereo = false;
+        grid.for_each_step(|step| match step {
+            Step::Split { row } => branches[row][..n].copy_from_slice(main),
+            Step::Block { row, id } => {
+                let buf = if row == 0 {
+                    &mut *main
+                } else {
+                    &mut branches[row][..n]
+                };
+                match id.kind {
+                    BlockKind::Overdrive => pedal.process(buf),
+                    BlockKind::Amp => amp.process(buf),
+                    BlockKind::Cab => cab.process(buf, *cab_on),
+                    BlockKind::Delay => delay.process(buf),
+                    // The grid keeps the reverb last on the main row, after every merge.
+                    BlockKind::Reverb if row == 0 && stereo => {
+                        reverb.process_stereo(buf, out_r);
+                        main_stereo = true;
+                    }
+                    BlockKind::Reverb => reverb.process(buf),
+                }
+            }
+            Step::Merge { row, at_end: true } => at_end[row] = true,
+            Step::Merge { row, .. } => faders[row].add_mono(&branches[row][..n], main),
+        });
+
+        if let Some(right) = right {
+            if main_stereo {
+                faders[0].scale_stereo(main, out_r);
+                right.copy_from_slice(out_r);
+            } else {
+                out_l.fill(0.0);
+                out_r.fill(0.0);
+                faders[0].add_stereo(main, out_l, out_r);
+                for row in 1..MAX_ROWS {
+                    if at_end[row] {
+                        faders[row].add_stereo(&branches[row][..n], out_l, out_r);
+                    }
+                }
+                main.copy_from_slice(out_l);
+                right.copy_from_slice(out_r);
+            }
+            self.out_filters[1].process(right);
+        } else {
+            out_l.fill(0.0);
+            faders[0].add_mono(main, out_l);
+            for row in 1..MAX_ROWS {
+                if at_end[row] {
+                    faders[row].add_mono(&branches[row][..n], out_l);
+                }
+            }
+            main.copy_from_slice(out_l);
+        }
+        self.out_filters[0].process(main);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use amp_core::OverdriveControls;
+    use amp_ui::{BlockId, Span};
+
+    fn sine(n: usize) -> Vec<f32> {
+        (0..n).map(|i| 0.1 * (i as f32 * 0.05).sin()).collect()
+    }
+
+    fn controls() -> RigControls {
+        RigControls {
+            controls: Controls {
+                amp_on: false,
+                ..Controls::default()
+            },
+            ..RigControls::default()
+        }
+    }
+
+    /// An empty grid, amp off: the guitar reaches both sides as it came in.
+    #[test]
+    fn an_empty_row_is_a_wire_to_both_sides() {
+        let mut rig = Rig::new(48_000.0);
+        rig.set_controls(&controls());
+        rig.reset();
+        let mut grid = Grid::default();
+        for col in 0..3 {
+            assert!(grid.remove(0, col));
+        }
+        let x = sine(2048);
+        let (mut l, mut r) = (x.clone(), vec![0.0; x.len()]);
+        rig.process(&grid, &mut l, Some(&mut r));
+        for i in 0..x.len() {
+            assert!(
+                (l[i] - x[i]).abs() < 1e-5 && (r[i] - x[i]).abs() < 1e-5,
+                "{i}"
+            );
+        }
+    }
+
+    /// A branch to Out panned hard right with the main row hard left: each side carries one.
+    #[test]
+    fn branches_to_out_pan_apart() {
+        let mut rig = Rig::new(48_000.0);
+        let mut c = controls();
+        c.controls.overdrive = OverdriveControls {
+            on: true,
+            drive: 1.0,
+            ..OverdriveControls::default()
+        };
+        c.paths[0].pan = -1.0;
+        c.paths[1].pan = 1.0;
+        rig.set_controls(&c);
+        rig.reset();
+        let mut grid = Grid::default();
+        for col in 0..3 {
+            assert!(grid.remove(0, col));
+        }
+        let last = grid.cols() as u8 - 1;
+        assert!(grid.add_branch(Span { first: 0, last }));
+        assert!(grid.place(BlockId::new(BlockKind::Overdrive, 0), 1, 0));
+        let x = sine(4096);
+        let (mut l, mut r) = (x.clone(), vec![0.0; x.len()]);
+        rig.process(&grid, &mut l, Some(&mut r));
+        let tail = 2048..4096;
+        let sq2 = std::f32::consts::SQRT_2;
+        // Left: the clean main row; right: the driven branch.
+        assert!(tail.clone().all(|i| (l[i] - sq2 * x[i]).abs() < 1e-4));
+        let diff: f32 = tail.map(|i| (r[i] - sq2 * x[i]).abs()).sum();
+        assert!(diff > 1.0, "the branch was not driven: {diff}");
+    }
+
+    /// A branch merging before the end is mixed back into the main row in mono.
+    #[test]
+    fn a_branch_merging_early_adds_into_the_main_row() {
+        let mut rig = Rig::new(48_000.0);
+        rig.set_controls(&controls());
+        rig.reset();
+        let mut grid = Grid::default();
+        for col in 0..3 {
+            assert!(grid.remove(0, col));
+        }
+        assert!(grid.add_branch(Span { first: 0, last: 1 }));
+        let x = sine(1024);
+        let mut l = x.clone();
+        rig.process(&grid, &mut l, None);
+        // Main row and an empty branch, both at 0 dB: twice the guitar.
+        assert!((0..x.len()).all(|i| (l[i] - 2.0 * x[i]).abs() < 1e-5));
+    }
+}

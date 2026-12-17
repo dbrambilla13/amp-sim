@@ -123,6 +123,18 @@ impl PluginHost<'_> {
             Binding::ReverbDecay => Target::Float(&p.reverb_decay),
             Binding::ReverbTone => Target::Float(&p.reverb_tone),
             Binding::ReverbMix => Target::Float(&p.reverb_mix),
+            Binding::PathLevel(row) => Target::Float(match row {
+                0 => &p.row0_level,
+                1 => &p.row1_level,
+                2 => &p.row2_level,
+                _ => &p.row3_level,
+            }),
+            Binding::PathPan(row) => Target::Float(match row {
+                0 => &p.row0_pan,
+                1 => &p.row1_pan,
+                2 => &p.row2_pan,
+                _ => &p.row3_pan,
+            }),
         }
     }
 }

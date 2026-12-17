@@ -18,6 +18,7 @@ pub mod gate;
 
 mod inverter;
 mod levels;
+pub mod mix;
 mod overdrive;
 mod oversample;
 mod pedal;
@@ -44,6 +45,7 @@ pub use levels::{
     Loudness, OUTPUT_DB_RANGE, OUTPUT_TARGET_LUFS, OutputCalibrator, calibration_for_peak,
     output_change_for,
 };
+pub use mix::{Fader, PathControls};
 pub use overdrive::{Overdrive, OverdriveControls, OverdriveValues};
 pub use oversample::{Factor, Oversampler};
 pub use pedal::Pedal;
