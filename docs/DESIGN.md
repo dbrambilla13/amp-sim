@@ -1063,7 +1063,9 @@ prove su un Mac sono rimaste mute per questo. L'app ha invece un pannello
 
 - dispositivo d'ingresso e d'uscita (o quelli di sistema), l'ingresso della
   chitarra tra tutti quelli del dispositivo, la coppia d'uscite, sample rate e
-  buffer (32–1024); ogni cambio riapre l'audio, e tutto si salva in
+  buffer (32–1024); ogni cambio (e il pulsante **Restart audio**) chiude subito gli
+  stream e li riapre dopo due secondi, perché CoreAudio e i driver USB si assestino:
+  cambi di fila spostano in avanti l'unico riavvio. Tutto si salva in
   `~/Library/Application Support/Amp Sim/settings.json` con i controlli;
 - ogni dispositivo si apre con tutti i suoi canali (cpal, CoreAudio). La
   callback d'ingresso prende il canale della chitarra e lo spinge in un ring

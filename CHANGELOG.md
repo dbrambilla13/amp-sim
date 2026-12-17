@@ -8,6 +8,27 @@ Ogni versione pubblicata ha qui la sua sezione, `## X.Y.Z`, uguale alla versione
 `Cargo.toml`: il workflow **Release** la copia nelle note della release e non parte se manca.
 Si scrive per chi suona, in inglese e poi in italiano.
 
+## 0.3.0-beta.2
+
+### English
+
+Pre-release, with everything in 0.3.0-beta.1: the website still offers 0.2.0.
+
+- **Clean audio restart in the standalone app**: changing the audio interface settings (devices,
+  sample rate, buffer size) or pressing **Restart audio** stops the streams and waits two seconds
+  before reopening them, so CoreAudio and USB drivers can settle without clicks or artefacts.
+  Several changes in a row restart only once, and the status bar says **Restarting audio…**.
+
+### Italiano
+
+Pre-release, con tutto quello della 0.3.0-beta.1: il sito offre ancora la 0.2.0.
+
+- **Riavvio audio pulito nell'app standalone**: cambiando le impostazioni della scheda audio
+  (dispositivi, sample rate, dimensione del buffer) o premendo **Restart audio**, l'app ferma gli
+  stream e aspetta due secondi prima di riaprirli, così CoreAudio e i driver USB si assestano
+  senza click né artefatti. Più modifiche di fila fanno un solo riavvio, e la barra di stato dice
+  **Restarting audio…**.
+
 ## 0.3.0-beta.1
 
 ### English

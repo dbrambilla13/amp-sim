@@ -625,6 +625,10 @@ impl Settings {
     }
 
     pub fn save(&self) {
+        // Tests drive the window's logic: they must not overwrite the player's settings.
+        if cfg!(test) {
+            return;
+        }
         let path = path();
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);

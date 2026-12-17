@@ -33,6 +33,8 @@ const MARGIN: f32 = 16.0;
 const SLIDER_WIDTH: f32 = 180.0;
 /// How long the calibration's result stays on screen.
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
+/// Pause after stopping audio streams before reopening them, so CoreAudio/drivers settle.
+const RESTART_DELAY: Duration = Duration::from_secs(2);
 
 /// The window's icon, in pixels: the system scales it for the title bar and taskbar.
 const ICON_SIZE: u32 = 256;
@@ -78,6 +80,8 @@ struct App {
     ir_dir: PathBuf,
     irs: Vec<String>,
     show_audio: bool,
+    /// When to reopen the audio streams after stopping them on a settings change.
+    pending_restart: Option<Instant>,
     /// Meter readings in dBFS, falling slowly.
     meters: (f32, f32),
     /// Which copy of each block bindings refer to.
@@ -111,6 +115,7 @@ impl App {
             irs: amp_ir::list_irs(&ir_dir),
             ir_dir,
             show_audio: false,
+            pending_restart: None,
             meters: (-90.0, -90.0),
             selected: Selected::default(),
         };
@@ -122,7 +127,7 @@ impl App {
             }
         }
         app.rescan();
-        app.restart();
+        app.start_engine();
         // Without working audio the settings are the first thing to see.
         app.show_audio = app.engine.is_none();
         app
@@ -133,13 +138,22 @@ impl App {
         self.outputs = audio::outputs();
     }
 
-    /// Stop the streams and open them again with the current audio settings, then load the IR
-    /// for the (possibly new) sample rate.
-    fn restart(&mut self) {
+    fn stop_engine(&mut self) {
         self.engine = None;
+        self.engine_error = None;
+        self.shared
+            .dropouts
+            .store(0, std::sync::atomic::Ordering::Relaxed);
         if let Ok(mut e) = self.shared.error.lock() {
             *e = None;
         }
+    }
+
+    /// Stop the streams and open them again with the current audio settings, then load the IR
+    /// for the (possibly new) sample rate.
+    fn start_engine(&mut self) {
+        self.stop_engine();
+        self.pending_restart = None;
         match Engine::start(&self.settings.audio, self.shared.clone()) {
             Ok(engine) => {
                 self.engine = Some(engine);
@@ -154,13 +168,29 @@ impl App {
         self.settings.save();
     }
 
+    /// Stop the running streams now and schedule reopening them after `RESTART_DELAY`,
+    /// debouncing rapid changes and giving the audio driver time to settle.
+    fn schedule_restart(&mut self) {
+        self.stop_engine();
+        self.pending_restart = Some(Instant::now() + RESTART_DELAY);
+        self.applied = self.settings.clone();
+        self.settings.save();
+    }
+
+    /// Whether a scheduled restart is due at `now`; clears it when it is.
+    fn restart_due(&mut self, now: Instant) -> bool {
+        match self.pending_restart {
+            Some(at) if now >= at => {
+                self.pending_restart = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Hand the window's changes to the audio thread and save them.
     fn apply(&mut self) {
         if self.settings == self.applied {
-            return;
-        }
-        if self.settings.audio != self.applied.audio {
-            self.restart();
             return;
         }
         for (copy, cab) in self.shared.cabs.iter().enumerate() {
@@ -171,6 +201,10 @@ impl App {
         }
         if let Ok(mut c) = self.shared.controls.lock() {
             *c = self.settings.amp.live();
+        }
+        if self.settings.audio != self.applied.audio {
+            self.schedule_restart();
+            return;
         }
         self.applied = self.settings.clone();
         self.settings.save();
@@ -235,6 +269,9 @@ impl App {
                             .small()
                             .color(ALERT),
                     );
+                }
+                (None, None) if self.pending_restart.is_some() => {
+                    ui.label(RichText::new("Restarting audio…").small().color(GREY));
                 }
                 (None, None) => {}
             }
@@ -373,7 +410,7 @@ impl App {
                 self.rescan();
             }
             if ui.button("Restart audio").clicked() {
-                self.restart();
+                self.schedule_restart();
             }
             ui.add_space(8.0);
             ui.label(
@@ -757,6 +794,10 @@ impl eframe::App for App {
             .show(ctx, |ui| amp_ui_egui::chain(ui, self));
 
         self.apply();
+        if self.restart_due(Instant::now()) {
+            self.start_engine();
+        }
+        // Also wakes the window up in time for a pending restart.
         ctx.request_repaint_after(Duration::from_millis(50));
     }
 }
@@ -781,9 +822,49 @@ mod tests {
             ir_dir: PathBuf::from("."),
             irs: vec!["cab.wav".to_owned()],
             show_audio: false,
+            pending_restart: None,
             meters: (-90.0, -90.0),
             selected: Selected::default(),
         }
+    }
+
+    #[test]
+    fn audio_change_stops_streams_and_restarts_later() {
+        let mut app = test_app();
+        app.engine_error = Some("old error".to_owned());
+        app.settings.audio.buffer = 512;
+        app.settings.amp.input_db = -3.0;
+        app.apply();
+
+        // Streams stopped, stale error gone, restart scheduled after the settle delay.
+        assert!(app.engine.is_none());
+        assert!(app.engine_error.is_none());
+        let at = app.pending_restart.expect("restart scheduled");
+        assert_eq!(app.applied, app.settings);
+        // A control moved in the same frame still reaches the audio thread.
+        assert_eq!(
+            *app.shared.controls.lock().unwrap(),
+            app.settings.amp.live()
+        );
+
+        assert!(!app.restart_due(at - Duration::from_millis(1)));
+        assert!(app.restart_due(at));
+        assert!(app.pending_restart.is_none());
+        assert!(!app.restart_due(at + RESTART_DELAY));
+    }
+
+    #[test]
+    fn rapid_audio_changes_push_the_restart_back() {
+        let mut app = test_app();
+        app.settings.audio.buffer = 256;
+        app.apply();
+        let first = app.pending_restart.unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+        app.settings.audio.buffer = 512;
+        app.apply();
+        let second = app.pending_restart.unwrap();
+        assert!(second > first);
+        assert!(!app.restart_due(first));
     }
 
     #[test]
