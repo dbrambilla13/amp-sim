@@ -765,6 +765,38 @@ Non ci sono ancora: il Volume II del 1959 (due volumi al posto di Gain più
 Jumper: tocca la rete del volume nel DSP), il Resonance del 5150, riverbero e
 vibrato del Twin (fuori dal progetto).
 
+**Design system.** I valori del look stanno in un posto solo, `amp_ui::theme`, senza
+librerie grafiche; `amp_ui_egui::theme` li traduce in colori egui. Niente si disegna con un
+colore che non è lì.
+
+| Token | Dove |
+| --- | --- |
+| `BLACK` | fondo di tutto |
+| `WHITE` | linee e testo principali |
+| `GREY` | linee e testo secondari (circa 7:1 sul nero) |
+| `MUTED` | etichette che restano leggibili ma fanno un passo indietro (mini-mappa) |
+| `OFF` | controlli spenti e quelli che il pannello originale non ha |
+| `BORDER` | bordo di pulsanti e campi a riposo |
+| `DIM` | bordi delle celle e separatori dentro una faccia, bordo dei meter |
+| `RULE` | righe tra le barre della finestra |
+| `FAINT` | trame (tela della griglia) e la parte vuota dei meter |
+| `ACCENT` (ambra) | spie, valore che si sta cambiando, selezione, livello dei meter |
+| `ALERT` (rosso) | qualcosa non va: meter a fondo scala, errore audio |
+| `OK` (verde) | qualcosa funziona, nella barra di stato: audio attivo |
+
+Linee: 1,5 punti per i contorni (`line::NORMAL`), 1 per i dettagli (`line::FINE`), scalate
+con la faccia. I **meter** sono rettangoli piatti: vuoti in `FAINT`, pieni in `ACCENT` da
+−60 dBFS a 0, in `ALERT` a fondo scala, con il livello in dB scritto sopra
+(`amp_ui_egui::meter`); il picco scende di 1 dB per fotogramma.
+
+**Icona.** Una testata a linee bianche su nero, con quattro manopole e la spia ambra, su un
+quadrato arrotondato. È disegnata in codice (`amp_ui::icon::rgba`), così non ci sono immagini
+in git: l'app la usa per la finestra (barra del titolo e barra delle applicazioni su Windows),
+e per il pacchetto Mac `packaging/macos/icon.sh` la scrive a tutte le misure
+(`cargo run -p amp-ui --example icon -- DIR`) e la impacchetta con `iconutil` in
+`AppIcon.icns`. L'eseguibile di Windows non ha ancora l'icona incorporata (serve una risorsa
+`.ico` al momento della compilazione).
+
 **Stack.** egui, lo stesso dell'app standalone, per ora. Le primitive sono
 separate dal disegno, così cambiare toolkit vuol dire scrivere un renderer e
 basta:

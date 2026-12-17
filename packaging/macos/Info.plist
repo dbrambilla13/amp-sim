@@ -10,6 +10,8 @@
   <string>dev.amp-sim.app</string>
   <key>CFBundleExecutable</key>
   <string>amp-sim-app</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleVersion</key>

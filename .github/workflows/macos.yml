@@ -75,6 +75,7 @@ jobs:
           mkdir -p "Amp Sim.app/Contents/MacOS"
           cp packaging/macos/Info.plist "Amp Sim.app/Contents/Info.plist"
           cp amp-sim-app "Amp Sim.app/Contents/MacOS/amp-sim-app"
+          bash packaging/macos/icon.sh . "Amp Sim.app"
           codesign --force --deep --sign - "Amp Sim.app"
       - name: Start the app and check it keeps running
         # The runner has no audio interface: the app must show that in its window and keep

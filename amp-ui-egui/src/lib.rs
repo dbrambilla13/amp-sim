@@ -17,21 +17,27 @@ use egui::{
     Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
-/// Colours: the one accent is for lights, values being changed and selection.
+/// `amp_ui::theme`'s tokens as egui colours, and egui's own widgets in the same look.
 pub mod theme {
+    use amp_ui::theme::{self as t, Rgb};
     use egui::{Color32, Stroke, Visuals};
 
-    pub const BLACK: Color32 = Color32::BLACK;
-    pub const WHITE: Color32 = Color32::WHITE;
-    /// Secondary lines and text, about 7:1 on black.
-    pub const GREY: Color32 = Color32::from_rgb(0x9a, 0x9a, 0x9a);
-    /// Cell borders and separators.
-    pub const DIM: Color32 = Color32::from_rgb(0x44, 0x44, 0x44);
-    /// Texture, such as grille cloth.
-    pub const FAINT: Color32 = Color32::from_rgb(0x2c, 0x2c, 0x2c);
-    /// Disabled controls.
-    pub const OFF: Color32 = Color32::from_rgb(0x5a, 0x5a, 0x5a);
-    pub const ACCENT: Color32 = Color32::from_rgb(0xe8, 0xb0, 0x4a);
+    const fn c(rgb: Rgb) -> Color32 {
+        Color32::from_rgb(rgb.0, rgb.1, rgb.2)
+    }
+
+    pub const BLACK: Color32 = c(t::BLACK);
+    pub const WHITE: Color32 = c(t::WHITE);
+    pub const GREY: Color32 = c(t::GREY);
+    pub const MUTED: Color32 = c(t::MUTED);
+    pub const OFF: Color32 = c(t::OFF);
+    pub const BORDER: Color32 = c(t::BORDER);
+    pub const DIM: Color32 = c(t::DIM);
+    pub const RULE: Color32 = c(t::RULE);
+    pub const FAINT: Color32 = c(t::FAINT);
+    pub const ACCENT: Color32 = c(t::ACCENT);
+    pub const ALERT: Color32 = c(t::ALERT);
+    pub const OK: Color32 = c(t::OK);
 
     /// egui's own widgets (sliders, menus, buttons) in the same look.
     pub fn apply(ctx: &egui::Context) {
@@ -39,10 +45,10 @@ pub mod theme {
         v.panel_fill = BLACK;
         v.window_fill = BLACK;
         v.extreme_bg_color = BLACK;
-        v.window_stroke = Stroke::new(1.0_f32, WHITE);
+        v.window_stroke = Stroke::new(t::line::FINE, WHITE);
         v.override_text_color = Some(WHITE);
         v.selection.bg_fill = ACCENT;
-        v.selection.stroke = Stroke::new(1.0_f32, BLACK);
+        v.selection.stroke = Stroke::new(t::line::FINE, BLACK);
         for w in [
             &mut v.widgets.inactive,
             &mut v.widgets.hovered,
@@ -52,15 +58,15 @@ pub mod theme {
             w.bg_fill = BLACK;
             w.weak_bg_fill = BLACK;
         }
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Color32::from_gray(0x55));
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, WHITE);
-        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, DIM);
+        v.widgets.inactive.bg_stroke = Stroke::new(t::line::FINE, BORDER);
+        v.widgets.hovered.bg_stroke = Stroke::new(t::line::FINE, WHITE);
+        v.widgets.active.bg_stroke = Stroke::new(t::line::FINE, ACCENT);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(t::line::FINE, DIM);
         ctx.set_visuals(v);
     }
 }
 
-use theme::{ACCENT, BLACK, DIM, FAINT, GREY, OFF, WHITE};
+use theme::{ACCENT, BLACK, BORDER, DIM, FAINT, GREY, MUTED, OFF, RULE, WHITE};
 
 /// The bar above the stage (screen pixels).
 const NAV_H: f32 = 40.0;
@@ -187,9 +193,9 @@ impl Xf {
     }
     fn stroke(&self, ink: Ink) -> Stroke {
         match ink {
-            Ink::Primary => Stroke::new(self.s(1.5), WHITE),
-            Ink::Secondary => Stroke::new(self.s(1.0), GREY),
-            Ink::Faint => Stroke::new(self.s(1.0), FAINT),
+            Ink::Primary => Stroke::new(self.s(amp_ui::theme::line::NORMAL), WHITE),
+            Ink::Secondary => Stroke::new(self.s(amp_ui::theme::line::FINE), GREY),
+            Ink::Faint => Stroke::new(self.s(amp_ui::theme::line::FINE), FAINT),
         }
     }
     fn font(&self, size: f32) -> FontId {
@@ -474,11 +480,7 @@ fn icon_button(
     } else {
         WHITE
     };
-    let edge = if enabled {
-        Color32::from_gray(0x55)
-    } else {
-        DIM
-    };
+    let edge = if enabled { BORDER } else { DIM };
     p.rect_stroke(
         rect,
         CornerRadius::same(2),
@@ -512,11 +514,7 @@ fn icon_button(
 /// An outlined button with a label. Returns whether it was clicked.
 fn label_button(ui: &mut Ui, p: &Painter, rect: Rect, id: Id, label: &str, font: FontId) -> bool {
     let response = ui.interact(rect, id, Sense::click());
-    let edge = if response.hovered() {
-        WHITE
-    } else {
-        Color32::from_gray(0x55)
-    };
+    let edge = if response.hovered() { WHITE } else { BORDER };
     p.rect_stroke(
         rect,
         CornerRadius::same(2),
@@ -534,7 +532,7 @@ fn nav_bar(ui: &mut Ui, host: &dyn Host, nav: Rect, rack: &Rack, view: &mut View
     let y = nav.center().y;
     p.line_segment(
         [nav.left_bottom(), nav.right_bottom()],
-        Stroke::new(1.0_f32, Color32::from_gray(0x33)),
+        Stroke::new(1.0_f32, RULE),
     );
     if t < 1.0 {
         let mut p = p.clone();
@@ -580,11 +578,7 @@ fn nav_bar(ui: &mut Ui, host: &dyn Host, nav: Rect, rack: &Rack, view: &mut View
         if s == slot {
             p.rect_filled(r, CornerRadius::ZERO, ACCENT);
         } else {
-            let edge = if rack.get(s).is_some() {
-                Color32::from_gray(0x77)
-            } else {
-                DIM
-            };
+            let edge = if rack.get(s).is_some() { MUTED } else { DIM };
             p.rect_stroke(
                 r,
                 CornerRadius::ZERO,
@@ -895,7 +889,7 @@ fn text_button(ui: &mut Ui, d: &Draw, xf: Xf, control: &Control, id: Id) -> bool
     let edge = if response.as_ref().is_some_and(Response::hovered) {
         WHITE
     } else {
-        Color32::from_gray(0x55)
+        BORDER
     };
     d.p.rect_stroke(
         rect,
@@ -1159,4 +1153,42 @@ fn empty(
     let kind = chosen?;
     let mut rack = *rack;
     rack.place(kind, slot).then_some(rack)
+}
+
+/// A level meter: a flat rectangle filling left to right in the accent colour, in the alert
+/// colour at full scale, with the level in dB on it. `level_db` is a peak in dBFS.
+pub fn meter(ui: &mut Ui, level_db: f32, size: Vec2) -> Response {
+    use amp_ui::theme::meter::{CLIP_DB, FLOOR_DB, fill};
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::ZERO, FAINT);
+    let level = Rect::from_min_size(rect.min, vec2(rect.width() * fill(level_db), rect.height()));
+    let ink = if level_db >= CLIP_DB {
+        theme::ALERT
+    } else {
+        ACCENT
+    };
+    p.rect_filled(level, CornerRadius::ZERO, ink);
+    p.rect_stroke(
+        rect,
+        CornerRadius::ZERO,
+        Stroke::new(amp_ui::theme::line::FINE, DIM),
+        StrokeKind::Inside,
+    );
+    let text = if level_db <= FLOOR_DB + 1.0 {
+        "—".to_string()
+    } else if level_db >= CLIP_DB {
+        "CLIP".to_string()
+    } else {
+        format!("{level_db:.0} dB")
+    };
+    let text_ink = if fill(level_db) > 0.5 { BLACK } else { WHITE };
+    p.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        text,
+        FontId::proportional((rect.height() * 0.7).min(12.0)),
+        text_ink,
+    );
+    response
 }
