@@ -4,6 +4,9 @@ Circuit-modeled guitar amplifier in Rust. Read `docs/DESIGN.md` before changing 
 holds the decisions (three archetypes, shared controls, touch feel first, simulated speaker load,
 no cabinet or reverb) and the build order. Update it in the same change when a decision moves.
 
+Write code in Ponytail mode: follow `docs/PONYTAIL.md` (the smallest complete change). The rules
+below win where they differ.
+
 - `amp-core` holds all the sound. It must not depend on plugin or audio-device crates.
 - Nothing reached from `Amp::process` allocates, locks or blocks. Size buffers in `new` /
   `set_sample_rate`; smooth every control.
