@@ -216,7 +216,7 @@ fn detail(item: Item, host: &dyn Host) -> String {
                 let ir = host.ir();
                 if ir.is_empty() { "No IR".into() } else { ir }
             }
-            BlockKind::Reverb => format!("{} · Decay {}", fmt(B::ReverbType), fmt(B::ReverbDecay)),
+            BlockKind::Reverb => fmt(B::ReverbType),
         },
     }
 }
