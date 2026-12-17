@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use amp_core::{Archetype, Controls, FilterControls, GateControls};
+use amp_core::{Archetype, Controls, FilterControls, GateControls, ReverbControls, ReverbKind};
 use amp_ui::{ModuleKind, Rack};
 
 use crate::audio::Live;
@@ -164,8 +164,68 @@ pub struct Amp {
     pub amp_on: bool,
     /// The In block's noise gate.
     pub gate: Gate,
+    /// The reverb block.
+    pub reverb: ReverbSettings,
     /// The Out block's filters.
     pub filters: Filters,
+}
+
+/// The reverb block. Knobs 0–10, as on the window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReverbSettings {
+    pub on: bool,
+    pub kind: ReverbType,
+    pub decay: f32,
+    pub tone: f32,
+    pub mix: f32,
+}
+
+/// The reverb's kind, as saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReverbType {
+    #[default]
+    Spring,
+    Room,
+    Plate,
+    Hall,
+}
+
+impl From<ReverbType> for ReverbKind {
+    fn from(t: ReverbType) -> Self {
+        match t {
+            ReverbType::Spring => ReverbKind::Spring,
+            ReverbType::Room => ReverbKind::Room,
+            ReverbType::Plate => ReverbKind::Plate,
+            ReverbType::Hall => ReverbKind::Hall,
+        }
+    }
+}
+
+impl Default for ReverbSettings {
+    fn default() -> Self {
+        let r = ReverbControls::default();
+        Self {
+            on: r.on,
+            kind: ReverbType::default(),
+            decay: r.decay * 10.0,
+            tone: r.tone * 10.0,
+            mix: r.mix * 10.0,
+        }
+    }
+}
+
+impl ReverbSettings {
+    pub fn controls(&self) -> ReverbControls {
+        ReverbControls {
+            on: self.on,
+            kind: self.kind.into(),
+            decay: self.decay / 10.0,
+            tone: self.tone / 10.0,
+            mix: self.mix / 10.0,
+        }
+    }
 }
 
 /// The In block's noise gate.
@@ -229,6 +289,7 @@ impl Default for Amp {
             rack: Rack::default().to_bits(),
             amp_on: true,
             gate: Gate::default(),
+            reverb: ReverbSettings::default(),
             filters: Filters::default(),
         }
     }
@@ -297,6 +358,7 @@ impl Amp {
         Live {
             controls: self.controls(),
             cab: self.cab && self.rack().contains(ModuleKind::Cab),
+            reverb: self.reverb.controls(),
             filters: FilterControls {
                 high_pass: self.filters.high_pass,
                 high_pass_hz: self.filters.high_pass_hz,

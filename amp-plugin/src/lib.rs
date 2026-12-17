@@ -5,7 +5,10 @@ use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
-use amp_core::{Amp, Archetype, Controls, FilterControls, GateControls, OutFilters, filters, gate};
+use amp_core::{
+    Amp, Archetype, Controls, FilterControls, GateControls, OutFilters, Reverb, ReverbControls,
+    ReverbKind, filters, gate,
+};
 use amp_ui::{ModuleKind, Rack};
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
@@ -19,8 +22,12 @@ pub struct AmpPlugin {
     params: Arc<AmpParams>,
     amp: Amp,
     cab: CabStage,
-    /// The Out block's filters, after the cabinet.
+    /// The reverb block, after the cabinet: mono in, stereo out on a stereo bus.
+    reverb: Reverb,
+    /// The Out block's filters, after the effects; the second for the right side of a stereo
+    /// output.
     out_filters: OutFilters,
+    out_filters_right: OutFilters,
     shared: Arc<CabShared>,
     levels: LevelStage,
     level_shared: Arc<LevelShared>,
@@ -60,6 +67,34 @@ enum InputChannel {
     #[id = "in2"]
     #[name = "Input 2"]
     Two,
+}
+
+/// The reverb's kinds, as the host shows them. Ids are saved in hosts' projects.
+#[derive(Enum, Debug, Clone, Copy, PartialEq)]
+enum ReverbType {
+    #[id = "spring"]
+    #[name = "Spring"]
+    Spring,
+    #[id = "room"]
+    #[name = "Room"]
+    Room,
+    #[id = "plate"]
+    #[name = "Plate"]
+    Plate,
+    #[id = "hall"]
+    #[name = "Hall"]
+    Hall,
+}
+
+impl From<ReverbType> for ReverbKind {
+    fn from(t: ReverbType) -> Self {
+        match t {
+            ReverbType::Spring => ReverbKind::Spring,
+            ReverbType::Room => ReverbKind::Room,
+            ReverbType::Plate => ReverbKind::Plate,
+            ReverbType::Hall => ReverbKind::Hall,
+        }
+    }
 }
 
 impl From<Style> for Archetype {
@@ -182,6 +217,17 @@ struct AmpParams {
     low_pass_on: BoolParam,
     #[id = "lpf_hz"]
     low_pass_hz: FloatParam,
+    /// The reverb block, after the cabinet. Off by default.
+    #[id = "rev_on"]
+    reverb_on: BoolParam,
+    #[id = "rev_type"]
+    reverb_type: EnumParam<ReverbType>,
+    #[id = "rev_decay"]
+    reverb_decay: FloatParam,
+    #[id = "rev_tone"]
+    reverb_tone: FloatParam,
+    #[id = "rev_mix"]
+    reverb_mix: FloatParam,
     /// The cabinet IR's file name in [`cab::ir_dir`], saved with the project.
     #[persist = "cab-ir"]
     cab_ir: Arc<RwLock<String>>,
@@ -290,6 +336,20 @@ impl Default for AmpParams {
                 filters::DEFAULT_LOW_PASS_HZ,
                 filters::LOW_PASS_HZ_RANGE,
             ),
+            reverb_on: BoolParam::new("Reverb", false),
+            reverb_type: EnumParam::new("Reverb type", ReverbType::Spring),
+            reverb_decay: knob("Reverb decay"),
+            reverb_tone: knob("Reverb tone"),
+            reverb_mix: FloatParam::new(
+                "Reverb mix",
+                ReverbControls::default().mix * 10.0,
+                FloatRange::Linear {
+                    min: 0.0,
+                    max: 10.0,
+                },
+            )
+            .with_step_size(0.1)
+            .with_value_to_string(formatters::v2s_f32_rounded(1)),
             cab_ir: Arc::new(RwLock::new(String::new())),
             rack: Arc::new(AtomicU64::new(Rack::default().to_bits())),
         }
@@ -354,6 +414,16 @@ impl AmpParams {
         }
     }
 
+    fn reverb(&self) -> ReverbControls {
+        ReverbControls {
+            on: self.reverb_on.value(),
+            kind: self.reverb_type.value().into(),
+            decay: self.reverb_decay.value() / 10.0,
+            tone: self.reverb_tone.value() / 10.0,
+            mix: self.reverb_mix.value() / 10.0,
+        }
+    }
+
     fn filters(&self) -> FilterControls {
         FilterControls {
             high_pass: self.high_pass_on.value(),
@@ -370,7 +440,9 @@ impl Default for AmpPlugin {
             params: Arc::new(AmpParams::default()),
             amp: Amp::new(48_000.0),
             cab: CabStage::new(48_000.0, 0),
+            reverb: Reverb::new(48_000.0),
             out_filters: OutFilters::new(48_000.0),
+            out_filters_right: OutFilters::new(48_000.0),
             shared: Arc::new(CabShared::default()),
             levels: LevelStage::new(48_000.0),
             level_shared: Arc::new(LevelShared::default()),
@@ -439,9 +511,14 @@ impl Plugin for AmpPlugin {
             buffer_config.max_buffer_size as usize,
         );
         self.load_cab(buffer_config.sample_rate as u32);
-        self.out_filters.set_sample_rate(buffer_config.sample_rate);
-        self.out_filters.set_controls(self.params.filters());
-        self.out_filters.reset();
+        self.reverb.set_sample_rate(buffer_config.sample_rate);
+        self.reverb.set_controls(self.params.reverb());
+        self.reverb.reset();
+        for f in [&mut self.out_filters, &mut self.out_filters_right] {
+            f.set_sample_rate(buffer_config.sample_rate);
+            f.set_controls(self.params.filters());
+            f.reset();
+        }
         self.levels = LevelStage::new(buffer_config.sample_rate);
         true
     }
@@ -449,7 +526,9 @@ impl Plugin for AmpPlugin {
     fn reset(&mut self) {
         self.amp.reset();
         self.cab.reset();
+        self.reverb.reset();
         self.out_filters.reset();
+        self.out_filters_right.reset();
     }
 
     fn process(
@@ -471,11 +550,23 @@ impl Plugin for AmpPlugin {
             self.amp.process(first);
             let cab_on = self.params.cab.value() && self.params.rack().contains(ModuleKind::Cab);
             self.cab.process(first, cab_on);
-            self.out_filters.set_controls(self.params.filters());
-            self.out_filters.process(first);
-            self.levels.after(first, &self.level_shared);
-            for other in rest {
-                other.copy_from_slice(first);
+            self.reverb.set_controls(self.params.reverb());
+            let filters = self.params.filters();
+            self.out_filters.set_controls(filters);
+            if let Some((second, others)) = rest.split_first_mut() {
+                // Stereo out: the reverb gives each side its own wet signal.
+                self.reverb.process_stereo(first, second);
+                self.out_filters.process(first);
+                self.out_filters_right.set_controls(filters);
+                self.out_filters_right.process(second);
+                self.levels.after(first, &self.level_shared);
+                for other in others {
+                    other.copy_from_slice(first);
+                }
+            } else {
+                self.reverb.process(first);
+                self.out_filters.process(first);
+                self.levels.after(first, &self.level_shared);
             }
         }
         ProcessStatus::Normal
