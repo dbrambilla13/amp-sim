@@ -75,7 +75,7 @@ impl Chain {
         // power amp is driven much harder into its clipping.
         gain_taper: 1.0,
         drive_db: 34.0,
-        level_db: -9.3,
+        level_db: -11.4,
     };
 
     /// Reference: 1959 Super Lead, high-treble input (July 1970 drawing). The first cathode is
@@ -125,7 +125,7 @@ impl Chain {
         power: PowerValues::BRITISH_CRUNCH,
         gain_taper: 100.0,
         drive_db: 22.0,
-        level_db: -15.6,
+        level_db: -15.7,
     };
 
     /// Reference: AC30 with the Top Boost: a gain stage and a cathode follower before the tone
@@ -162,7 +162,7 @@ impl Chain {
         // the preamp.
         gain_taper: 3.5,
         drive_db: -18.0,
-        level_db: -14.1,
+        level_db: -15.0,
     };
 
     /// Reference: Marshall JCM800 2203. The 1959's two stages plus a cold clipper: the input
@@ -209,8 +209,8 @@ impl Chain {
         // so up to Master 5 the drive comes from the preamp and the bass stays tight; above it
         // the power amp joins in, as on a 2203 with the master up.
         gain_taper: 100.0,
-        drive_db: -1.0,
-        level_db: -11.4,
+        drive_db: -4.0,
+        level_db: -8.0,
     };
 
     /// Reference: Trainwreck Express. The first triode drives the tone stack straight from its
@@ -246,7 +246,7 @@ impl Chain {
         power: PowerValues::BOUTIQUE_CRUNCH,
         gain_taper: 100.0,
         drive_db: 0.0,
-        level_db: -13.3,
+        level_db: -13.6,
     };
 
     /// Reference: Peavey 5150, lead channel. The input stage, the lead Gain pot behind a mixer
@@ -296,7 +296,7 @@ impl Chain {
         power: PowerValues::MODERN_HIGH_GAIN,
         gain_taper: 100.0,
         drive_db: -25.0,
-        level_db: 21.0,
+        level_db: 18.9,
     };
 
     /// Reference: Soldano SLO-100, overdrive channel, after Rob Robinette's annotated schematic.
@@ -353,7 +353,7 @@ impl Chain {
         power: PowerValues::AMERICAN_LEAD,
         gain_taper: 100.0,
         drive_db: -1.0,
-        level_db: -6.6,
+        level_db: -9.97,
     };
 
     /// Reference: Friedman Small Box, channel 2. No published schematic: the topology is the
@@ -390,8 +390,8 @@ impl Chain {
         stack_first: false,
         power: PowerValues::BOUTIQUE_LEAD,
         gain_taper: 100.0,
-        drive_db: -1.0,
-        level_db: -11.5,
+        drive_db: -4.0,
+        level_db: -11.22,
     };
 
     /// The stage whose plate drives the follower or the stack: the last one.

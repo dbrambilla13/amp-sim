@@ -217,14 +217,13 @@ un Newton 2×2.
 - **Alimentazione**: 330 V. Il follower prende un nodo più alto degli stadi di
   guadagno (250 V per ora). A 250 V la valvola non regge la corrente del catodo e
   starebbe in conduzione di griglia anche a riposo.
-- **Uscita**: il catodo pilota direttamente il tone stack, risolto insieme al follower
-  (DBR-179). Nel campione lo stack visto dal catodo è lineare: una tensione dalla sua storia
-  dietro una resistenza, con i 100k del catodo dentro la rete. Il Newton del follower la
-  include e la corrente del catodo passa poi allo stack. Sui picchi forti lo stack tira il
-  catodo: contro ngspice (`spice/follower_tone_stack.cir`) prima l'uscita superava il
-  riferimento di 3 V su 27 V, ora coincide entro 0,01 V. Costa un prodotto scalare in più per
-  campione. Vale per Crunch, Lead, Chime e Modern; il Lead ha perso circa 3 dB all'uscita
-  del preamplificatore saturo, ripresi nella spinta del finale (`drive_db` da −4 a −1 dB).
+- **Uscita**: pilota il tone stack come una sorgente da 1k. Il carico del tone
+  stack sul follower non è modellato. Provato a risolverli insieme (DBR-179): contro
+  ngspice l'errore sui picchi scendeva da 3 V a 0,01 V, ma contro le catture NAM
+  (`amp-cli score`, vedi CALIBRATION.md) il Lead peggiorava del 16 % e il Modern del 5 %,
+  anche ritarando `drive_db`. Non adottato: con i valori di circuito tarati sul modello
+  attuale l'errore del follower è compensato altrove. Va riprovato insieme a una nuova
+  taratura dei valori di circuito (patch nei file del progetto, `fedelta/`).
 
 Validazione con ngspice (`spice/cathode_follower.cir`), con il follower pilotato
 dalla placca di `ECC83_PREAMP` a riposo (170,10 V):
@@ -298,13 +297,13 @@ Il primo stadio prende la chitarra senza condensatore di accoppiamento.
 - **American Lead**: dallo schema dell'SLO-100 annotato da Rob Robinette, senza riferimenti
   audio (DBR-233). Il partitore 470k / 1M davanti al cold clipper è il suo equivalente di
   Thevenin (`StageValues::divider`: due terzi del segnale attraverso 320k). Il loop effetti
-  tra i due cathode follower (circa −2 dB netti) non c'è. Drive come il Lead; il livello
+  tra i due cathode follower (circa −2 dB netti) non c'è. Drive −1 dB (quello del Lead quando è stato scritto); il livello
   porta l'archetipo al volume degli altri a ore 12. Da tarare sulle catture.
 - **Boutique Lead**: Friedman non pubblica lo schema (DBR-234). La topologia è quella dei
   tracciati in giro e dello schema del BE-100: una cascata come il 2203, ma il secondo stadio
   tiene la polarizzazione fredda (10k) con il bypass da 0,68 µF, quindi satura forte e
   asimmetrico con tutto il guadagno; 4,7 nF nel terzo stadio, dove il tracciato dice 2,2 nF
-  (nota di Fractal Audio sull'ampli vero). Valori tipici, da verificare sulle catture.
+  (nota di Fractal Audio sull'ampli vero). Drive −4 dB come il Lead: a −1 il finale saturava già a Master 5 e Treble perdeva effetto. Valori tipici, da verificare sulle catture.
 - **Lead**: lo schema del 2203. Il Gain ha il mixer 470k ∥ 470 pF **prima** del pot da
   1M (bright da 470 pF): al massimo i bassi passano circa 3,5 dB sotto gli acuti, e il pot
   pilota direttamente la griglia del secondo stadio. Il secondo stadio, con 10k di catodo
@@ -532,7 +531,7 @@ ore 12, e `level_db` sull'uscita, per un volume simile tra i tre stili.
 
 | | American Clean | British Crunch | British Chime | British Lead |
 | --- | --- | --- | --- | --- |
-| `drive_db` | +14 dB | +22 dB | −26 dB | −1 dB |
+| `drive_db` | +14 dB | +22 dB | −26 dB | −4 dB |
 | `level_db` | +14,8 dB | −6,3 dB | −4,8 dB | −1,5 dB |
 | A ore 12 (DI di Wright) | pulito, 9–10 dB di margine | il finale comprime | rompe | distorce nel preamplificatore |
 
@@ -546,7 +545,7 @@ di margine oltre. La distanza nella dinamica scende da 3,8 a 1,2 dB, quella di t
 taratura la lascia a 8 dB). Le misure del gonfiore qui sotto sono precedenti a questa
 taratura.
 
-**Lead, perché −4 dB** (ora −1 dB: con il tone stack che carica il follower il preamplificatore dà 3 dB in meno, misure sotto con il valore vecchio): il preamplificatore saturo dà già tutta la sua escursione. Con
+**Lead, perché −4 dB**: il preamplificatore saturo dà già tutta la sua escursione. Con
 +4 dB, come il Crunch, il finale saturava già a Master 5 e i bassi si gonfiavano più che sul
 Crunch. Misura del gonfiore (test `british_lead_keeps_the_bass_tighter_than_the_crunch`):
 mi basso stoppato, attacco (primi 15 ms) diviso 40–80 ms, sopra i 600 Hz meno sotto i 120 Hz;
@@ -684,14 +683,17 @@ con il prefisso `crunch_`, `chime_`, `lead_`, `boutique_` e `modern_`.
 Un progetto salvato prima ritrova le sue manopole sull'American Clean.
 
 Output parte da 0 dB per tutti gli stili: il livello proprio di ogni archetipo
-(`Chain::level_db`) li porta già allo stesso volume a ore 12, −18 LUFS
-(`OUTPUT_TARGET_LUFS`). La misura: chitarra sintetica a singolo e humbucker con Input come
-lo mette Input Auto (picco a 1 V), manopole a ore 12, cassa 4x12 (IR a energia unitaria,
-come nel plugin), loudness BS.1770. Gli stili restano entro ±1 dB; con le casse proprie di
-ogni stile pure, salvo IR molto scure (una del Twin è 7 dB sotto: lì serve Output Auto).
+(`Chain::level_db`) li porta già allo stesso volume a ore 12. Regola (Daniele, dicembre
+2026): con tutte le manopole a 5 ogni ampli deve suonare allo stesso volume sulla sua DI.
+La misura è `amp-cli level <DI.wav>` (vedi CALIBRATION.md): Input come lo mette Input Auto
+(picco a 1 V), manopole a ore 12, cassa approssimata da filtri, loudness BS.1770; il
+bersaglio è −27 LUFS lì, cioè −18 LUFS (`OUTPUT_TARGET_LUFS`) con una IR a energia
+unitaria come nel plugin. Ogni stile entro ±0,5 dB, altrimenti il comando fallisce e
+stampa la correzione di `level_db`. Va rifatto dopo ogni modifica che cambia il livello di
+un ampli, e per ogni ampli nuovo. Con le chitarre sintetiche di
+`archetypes_come_out_at_the_same_loudness_at_noon` (amp-cli) gli stili restano intorno al
+bersaglio ma si allargano su circa 5 dB: il test controlla solo la media.
 −18 LUFS lascia al Clean, che ha i picchi più alti, una pennata forte sotto 0 dBFS.
-`archetypes_come_out_at_the_same_loudness_at_noon` (amp-cli) lo verifica con una cassa
-approssimata da filtri.
 
 Un progetto salvato prima tiene l'Output che aveva (−12 dB su Crunch, Lead, Boutique e
 Modern): lì il volume cambia, e Output Auto lo rimette a posto.
@@ -767,7 +769,7 @@ deformazione della bilineare in banda audio.
 | Treble | 250 pF, 250k log | 470 pF, 220k lin | 50 pF, 1M lin |
 | Bass | 100 nF, 250k log | 22 nF, 1M log | 22 nF, 1M log |
 | Mid | 47 nF, 10k log | 22 nF, 25k log | 22 nF, 20k lin |
-| Pilotato da | placca del primo triodo (38k) | catodo del cathode follower, risolti insieme | catodo del cathode follower, risolti insieme |
+| Pilotato da | placca del primo triodo (38k) | cathode follower (1k, ideale per ora) | cathode follower (1k, ideale per ora) |
 | Posizione | tra i due stadi | dopo i due stadi | dopo i due stadi |
 
 Curva log: 10% della resistenza a ore 12. Carico: 1M per tutti.
@@ -963,7 +965,10 @@ colore che non è lì.
 Linee: 1,5 punti per i contorni (`line::NORMAL`), 1 per i dettagli (`line::FINE`), scalate
 con la faccia. I **meter** sono rettangoli piatti: vuoti in `FAINT`, pieni in `ACCENT` da
 −60 dBFS a 0, in `ALERT` a fondo scala, con il livello in dB scritto sopra
-(`amp_ui_egui::meter`); il picco scende di 1 dB per fotogramma.
+(`amp_ui_egui::meter`); il picco scende di 1 dB per fotogramma. Nell'app, accanto a IN e OUT,
+il meter **CPU** (`amp_ui_egui::load_meter`) dice quanto del tempo di ogni buffer passa il
+callback audio a calcolare (il massimo tra un fotogramma e l'altro, che poi scende dell'1% per
+fotogramma); dall'80% è in `ALERT`, perché a 100% il suono si interrompe.
 
 **Icona.** Una testata a linee bianche su nero, con quattro manopole e la spia ambra, su un
 quadrato arrotondato. È disegnata in codice (`amp_ui::icon::rgba`), così non ci sono immagini

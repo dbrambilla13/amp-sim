@@ -353,25 +353,13 @@ impl ToneStack {
     /// One sample: source voltage in, output voltage out.
     #[inline]
     pub fn process(&mut self, vin: f64) -> f64 {
-        self.process_current(vin / self.values.source)
-    }
-
-    /// The input node's voltage this sample with no current into it, and the resistance seen
-    /// there within the sample (`source` to ground included): a cathode that drives the stack
-    /// directly sits at `voc + r · i` ([`ToneStack::process_current`]). No state changes.
-    #[inline]
-    pub fn input_node(&self) -> (f64, f64) {
-        let i = self.injections(0.0);
-        let voc = self.inverse[IN].iter().zip(&i).map(|(a, b)| a * b).sum();
-        (voc, self.inverse[IN][IN])
-    }
-
-    /// One sample driven by a current `i_in` into the input node, which `source` ties to
-    /// ground; output voltage out.
-    #[inline]
-    pub fn process_current(&mut self, i_in: f64) -> f64 {
         let caps = self.values.capacitors();
-        let i = self.injections(i_in);
+        let mut i = [0.0; NODES];
+        i[IN] = vin / self.values.source;
+        for (&j, &(p, q, _)) in self.history.iter().zip(&caps) {
+            i[p] += j;
+            i[q] -= j;
+        }
         let mut v = [0.0; NODES];
         for (vr, row) in v.iter_mut().zip(&self.inverse) {
             *vr = row.iter().zip(&i).map(|(a, b)| a * b).sum();
@@ -381,17 +369,6 @@ impl ToneStack {
             *j = 2.0 * gc * (v[p] - v[q]) - *j;
         }
         v[OUT]
-    }
-
-    #[inline]
-    fn injections(&self, i_in: f64) -> [f64; NODES] {
-        let mut i = [0.0; NODES];
-        i[IN] = i_in;
-        for (&j, &(p, q, _)) in self.history.iter().zip(&self.values.capacitors()) {
-            i[p] += j;
-            i[q] -= j;
-        }
-        i
     }
 }
 

@@ -1,7 +1,6 @@
 use crate::{
     Archetype, CathodeFollower, Chain, Controls, Factor, FollowerValues, Oversampler,
-    PhaseInverter, PowerAmp, Smoothed, ToneStack, ToneStackValues, TriodeStage, Volume,
-    VolumeValues,
+    PhaseInverter, PowerAmp, Smoothed, ToneStack, TriodeStage, Volume, VolumeValues,
 };
 
 const SMOOTHING_MS: f32 = 20.0;
@@ -237,14 +236,7 @@ impl Amp {
                 .plate;
             self.follower = CathodeFollower::new(values, plate);
         }
-        // Behind a follower the stack's input is the cathode itself, tied to ground by `rk`.
-        self.stack.set_values(match chain.follower {
-            Some(f) => ToneStackValues {
-                source: f.rk,
-                ..chain.stack
-            },
-            None => chain.stack,
-        });
+        self.stack.set_values(chain.stack);
         let index = Archetype::ALL
             .iter()
             .position(|&a| a == archetype)
@@ -444,12 +436,9 @@ impl Amp {
                         x = v4.process(x);
                     }
                     if has_follower {
-                        // The cathode drives the stack directly: solved together, the stack
-                        // loads the follower on the loud peaks.
-                        let (voc, r) = stack.input_node();
-                        let (_, i) = follower.process_loaded(x, voc, r);
-                        x = stack.process_current(i) * stack_trim;
-                    } else if !stack_first {
+                        x = follower.process(x);
+                    }
+                    if !stack_first {
                         x = stack.process(x) * stack_trim;
                     }
                     let drive = x * master.next_value() as f64 * drive_trim;
@@ -932,12 +921,7 @@ mod tests {
                 rms(&render(controls, 0.3))
             };
             let (low, mid, high) = (level(0.1), level(0.5), level(1.0));
-            // From noon up the follower clips against the tone stack it drives: the Chime's
-            // level then stays flat within a fraction of a dB instead of rising.
-            assert!(
-                low < mid && mid < high * 1.05,
-                "{archetype:?}: {low} {mid} {high}"
-            );
+            assert!(low < mid && mid < high, "{archetype:?}: {low} {mid} {high}");
             // Saturation: ten times the drive (40 dB on the pot) gives far less than 40 dB more.
             assert!(
                 20.0 * (high / mid).log10() < 15.0,
