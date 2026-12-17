@@ -1,19 +1,19 @@
-//! The rack in a window of its own, with values held in memory: to work on the look without a
+//! The chain in a window of its own, with values held in memory: to work on the look without a
 //! plugin host. `cargo run -p amp-ui-egui --example preview`
 //!
-//! `AMP_UI_RACK=<bits>` starts from another rack ([`Rack::to_bits`]) and `AMP_UI_STYLE=<0..5>`
+//! `AMP_UI_GRID=<text>` starts from another grid ([`Grid::encode`]) and `AMP_UI_STYLE=<0..5>`
 //! from another archetype.
 
 use std::collections::HashMap;
 
 use amp_core::Archetype;
-use amp_ui::{Binding, Host, Rack};
+use amp_ui::{Binding, Grid, Host};
 use eframe::egui;
 
 struct Preview {
     values: HashMap<Binding, f32>,
     archetype: Archetype,
-    rack: Rack,
+    grid: Grid,
     irs: Vec<String>,
     ir: String,
 }
@@ -26,11 +26,7 @@ impl Host for Preview {
             .unwrap_or_else(|| self.default_value(binding))
     }
     fn default_value(&self, binding: Binding) -> f32 {
-        match binding {
-            Binding::PedalOn | Binding::CabOn => 1.0,
-            Binding::Jumped => 0.0,
-            _ => 0.5,
-        }
+        binding.default_travel()
     }
     fn begin(&mut self, _: Binding) {}
     fn set(&mut self, binding: Binding, value: f32) {
@@ -43,11 +39,11 @@ impl Host for Preview {
     fn set_archetype(&mut self, archetype: Archetype) {
         self.archetype = archetype;
     }
-    fn rack(&self) -> Rack {
-        self.rack
+    fn grid(&self) -> Grid {
+        self.grid
     }
-    fn set_rack(&mut self, rack: Rack) {
-        self.rack = rack;
+    fn set_grid(&mut self, grid: Grid) {
+        self.grid = grid;
     }
     fn irs(&self) -> &[String] {
         &self.irs
@@ -73,15 +69,15 @@ impl eframe::App for Preview {
                     .fill(amp_ui_egui::theme::BLACK)
                     .inner_margin(16.0),
             )
-            .show(ctx, |ui| amp_ui_egui::rack(ui, self));
+            .show(ctx, |ui| amp_ui_egui::chain(ui, self));
     }
 }
 
 fn main() -> eframe::Result {
     let env = |name: &str| std::env::var(name).ok();
-    let rack = env("AMP_UI_RACK")
-        .and_then(|b| b.parse().ok())
-        .map_or_else(Rack::default, Rack::from_bits);
+    let grid = env("AMP_UI_GRID")
+        .and_then(|g| Grid::decode(&g))
+        .unwrap_or_default();
     let archetype = env("AMP_UI_STYLE")
         .and_then(|s| s.parse::<usize>().ok())
         .and_then(|i| Archetype::ALL.get(i).copied())
@@ -92,14 +88,14 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Amp Sim rack",
+        "Amp Sim chain",
         options,
         Box::new(move |cc| {
             amp_ui_egui::theme::apply(&cc.egui_ctx);
             Ok(Box::new(Preview {
                 values: HashMap::new(),
                 archetype,
-                rack,
+                grid,
                 irs: vec!["4x12 greenback 57.wav".into(), "2x12 blue.wav".into()],
                 ir: "4x12 greenback 57.wav".into(),
             }))

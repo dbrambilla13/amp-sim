@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use amp_core::{Archetype, Controls, FilterControls, GateControls};
-use amp_ui::{ModuleKind, Rack};
+use amp_ui::{BlockId, BlockKind, Grid};
 
 use crate::audio::Live;
 use serde::{Deserialize, Serialize};
@@ -158,8 +158,10 @@ pub struct Amp {
     pub cab: bool,
     /// The IR's file name in `amp_ir::ir_dir()`; empty for none.
     pub cab_ir: String,
-    /// The rack's slots (`Rack::to_bits`).
+    /// The five-slot rack of settings saved before the grid: read only to open them.
     pub rack: u64,
+    /// The block grid (`Grid::encode`); empty in settings saved with the rack.
+    pub grid: String,
     /// The amp block on, or bypassed.
     pub amp_on: bool,
     /// The In block's noise gate.
@@ -226,7 +228,8 @@ impl Default for Amp {
             pedal: Pedal::default(),
             cab: true,
             cab_ir: String::new(),
-            rack: Rack::default().to_bits(),
+            rack: amp_ui::grid::DEFAULT_RACK_BITS,
+            grid: String::new(),
             amp_on: true,
             gate: Gate::default(),
             filters: Filters::default(),
@@ -258,13 +261,20 @@ impl Amp {
         }
     }
 
-    pub fn rack(&self) -> Rack {
-        Rack::from_bits(self.rack)
+    /// The grid, or for settings saved with the rack, the rack as a grid.
+    pub fn grid(&self) -> Grid {
+        Grid::decode(&self.grid).unwrap_or_else(|| Grid::from_rack_bits(self.rack))
+    }
+
+    pub fn set_grid(&mut self, grid: Grid) {
+        self.grid = grid.encode();
     }
 
     pub fn controls(&self) -> Controls {
         let k = self.knobs();
-        let rack = self.rack();
+        let grid = self.grid();
+        // A block out of the grid is off.
+        let has = |kind| grid.contains(BlockId::new(kind, 0));
         Controls {
             archetype: self.style.archetype(),
             gain: k.gain / 10.0,
@@ -278,14 +288,14 @@ impl Amp {
             speaker_load: self.speaker_load,
             jumped: self.jumped,
             overdrive: amp_core::OverdriveControls {
-                on: self.pedal.on && rack.contains(ModuleKind::Overdrive),
+                on: self.pedal.on && has(BlockKind::Overdrive),
                 drive: self.pedal.drive / 10.0,
                 tone: self.pedal.tone / 10.0,
                 level: self.pedal.level / 10.0,
             },
-            amp_on: self.amp_on,
+            amp_on: self.amp_on && has(BlockKind::Amp),
             gate: GateControls {
-                on: self.gate.on,
+                on: self.gate.on && grid.has_input(),
                 threshold_db: self.gate.threshold_db,
                 release_ms: self.gate.release_ms,
             },
@@ -296,11 +306,11 @@ impl Amp {
     pub fn live(&self) -> Live {
         Live {
             controls: self.controls(),
-            cab: self.cab && self.rack().contains(ModuleKind::Cab),
+            cab: self.cab && self.grid().contains(BlockId::new(BlockKind::Cab, 0)),
             filters: FilterControls {
-                high_pass: self.filters.high_pass,
+                high_pass: self.filters.high_pass && self.grid().has_output(),
                 high_pass_hz: self.filters.high_pass_hz,
-                low_pass: self.filters.low_pass,
+                low_pass: self.filters.low_pass && self.grid().has_output(),
                 low_pass_hz: self.filters.low_pass_hz,
             },
         }
@@ -374,25 +384,40 @@ mod tests {
         assert_eq!(partial.amp.lead, Knobs::noon(0.0));
         assert_eq!(partial.amp.boutique, Knobs::noon(0.0));
         assert_eq!(partial.amp.modern, Knobs::noon(0.0));
-        assert_eq!(partial.amp.rack(), Rack::default());
+        assert_eq!(partial.amp.grid(), Grid::default());
         assert_eq!(partial.audio.buffer, DEFAULT_BUFFER);
         assert_eq!(partial.amp.input_db, DEFAULT_INPUT_DB);
     }
 
     #[test]
-    fn removing_modules_from_rack_bypasses_them() {
+    fn removing_blocks_from_the_grid_bypasses_them() {
         let mut amp = Amp::default();
         amp.pedal.on = true;
         assert!(amp.live().controls.overdrive.on);
         assert!(amp.live().cab);
+        assert!(amp.live().controls.amp_on);
 
-        let mut rack = amp.rack();
-        assert!(rack.remove(0));
-        assert!(rack.remove(2));
-        amp.rack = rack.to_bits();
+        let mut grid = amp.grid();
+        assert!(grid.remove(0, 0));
+        assert!(grid.remove(0, 1));
+        assert!(grid.remove(0, 2));
+        amp.set_grid(grid);
 
         assert!(!amp.live().controls.overdrive.on);
         assert!(!amp.live().cab);
+        assert!(!amp.live().controls.amp_on);
+    }
+
+    #[test]
+    fn settings_saved_with_the_rack_open_as_a_grid() {
+        let amp = Amp {
+            rack: 0x3_0021,
+            grid: String::new(),
+            ..Amp::default()
+        };
+        let grid = amp.grid();
+        assert_eq!(grid.get(0, 4), Some(BlockId::new(BlockKind::Cab, 0)));
+        assert!(grid.has_input() && grid.has_output());
     }
 
     #[test]

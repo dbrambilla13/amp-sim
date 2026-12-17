@@ -1,4 +1,4 @@
-//! The block grid that takes over from the [`Rack`](crate::Rack): rows of blocks between an In
+//! The block grid, which replaced the five-slot rack: rows of blocks between an In
 //! and an Out, where every row below the first is a **branch** that splits off the main row and
 //! merges back into it.
 //!
@@ -14,6 +14,11 @@
 //!
 //! Hosts allow a fixed set of parameters, so each kind of block has a fixed number of copies
 //! ([`BlockKind::copies`]), each with its own parameters; a [`BlockId`] names one copy.
+
+/// Slots of the rack the grid replaced, for [`Grid::from_rack_bits`].
+const RACK_SLOTS: usize = 5;
+/// The old rack's default: pedal, amp, cabinet.
+pub const DEFAULT_RACK_BITS: u64 = 0x321;
 
 /// Most rows: the main row and three branches.
 pub const MAX_ROWS: usize = 4;
@@ -155,20 +160,20 @@ impl Grid {
         }
     }
 
-    /// The grid for a project saved with the rack: its slots as the main row, with In and Out.
-    pub fn from_rack(rack: &crate::Rack) -> Self {
-        let mut grid = Self::empty(crate::SLOTS as u8);
-        for (col, slot) in rack.slots().iter().enumerate() {
-            grid.cells[0][col] = slot.map(|m| {
-                let kind = match m {
-                    crate::ModuleKind::Overdrive => BlockKind::Overdrive,
-                    crate::ModuleKind::Amp => BlockKind::Amp,
-                    crate::ModuleKind::Cab => BlockKind::Cab,
-                };
-                BlockId::new(kind, 0)
-            });
+    /// The grid for a project saved with the old rack (a `u64`, four bits per slot for five
+    /// slots: 0 empty, 1 pedal, 2 amp, 3 cabinet): its slots as the main row, with In and Out.
+    /// A rack that does not read gives the default.
+    pub fn from_rack_bits(bits: u64) -> Self {
+        let mut grid = Self::empty(RACK_SLOTS as u8);
+        for col in 0..RACK_SLOTS {
+            grid.cells[0][col] = match (bits >> (4 * col)) & 0xf {
+                1 => Some(BlockId::new(BlockKind::Overdrive, 0)),
+                2 => Some(BlockId::new(BlockKind::Amp, 0)),
+                3 => Some(BlockId::new(BlockKind::Cab, 0)),
+                _ => None,
+            };
         }
-        grid
+        if grid.valid() { grid } else { Self::default() }
     }
 
     pub fn cols(&self) -> usize {
@@ -236,7 +241,8 @@ impl Grid {
         if self.spans[rows..].iter().any(Option::is_some) {
             return false;
         }
-        let mut seen: Vec<BlockId> = Vec::with_capacity(MAX_ROWS * MAX_COLS);
+        let mut seen = [None; MAX_ROWS * MAX_COLS];
+        let mut n = 0;
         for (r, row) in self.cells.iter().enumerate() {
             let span = if r < rows { self.span(r) } else { None };
             if let Some(s) = span
@@ -248,10 +254,11 @@ impl Grid {
                 let Some(id) = cell else { continue };
                 let inside =
                     span.is_some_and(|s| (s.first as usize..=s.last as usize).contains(&c));
-                if !inside || id.copy >= id.kind.copies() || seen.contains(id) {
+                if !inside || id.copy >= id.kind.copies() || seen[..n].contains(&Some(*id)) {
                     return false;
                 }
-                seen.push(*id);
+                seen[n] = Some(*id);
+                n += 1;
             }
         }
         true
@@ -505,7 +512,13 @@ mod tests {
 
     #[test]
     fn default_matches_the_racks_default() {
-        assert_eq!(Grid::default(), Grid::from_rack(&crate::Rack::default()));
+        assert_eq!(Grid::default(), Grid::from_rack_bits(DEFAULT_RACK_BITS));
+        // Pedal, amp, two empty slots, cabinet.
+        let g = Grid::from_rack_bits(0x3_0021);
+        assert_eq!(g.get(0, 4), Some(id(Cab, 0)));
+        assert_eq!(g.get(0, 2), None);
+        // Two amps do not read.
+        assert_eq!(Grid::from_rack_bits(0x22), Grid::default());
         let g = Grid::default();
         assert_eq!(g.get(0, 0), Some(id(Overdrive, 0)));
         assert_eq!(g.get(0, 1), Some(id(Amp, 0)));
