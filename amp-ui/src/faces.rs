@@ -258,18 +258,29 @@ static PEDAL: [Control; 5] = [
     .bound(Binding::PedalOn),
 ];
 
-/// A square 4x12: four speakers behind the grille, and a panel under them like the head's, with
-/// the IR loader where the head has its knobs.
+/// A square 4x12 with a square grille: the speakers as far from each other as from the grille's
+/// edge, the same across and down. The IR loader sits under the cabinet.
 const CAB_W: f32 = 420.0;
-const CAB_H: f32 = 420.0;
-/// The speakers: centres, cone and dust cap radii.
-const SPEAKER_X: [f32; 2] = [144.0, 276.0];
-const SPEAKER_Y: [f32; 2] = [100.0, 232.0];
-const CONE: f32 = 60.0;
-/// The panel: top edge, the IR row and the status line.
-const PANEL_Y: f32 = 320.0;
-const IR_Y0: f32 = 350.0;
-const IR_Y1: f32 = 376.0;
+/// The cabinet, square, and the grille inside it.
+const BOX: Rect = Rect::new(10.0, 8.0, CAB_W - 10.0, CAB_W - 12.0);
+const GRILLE: Rect = Rect::new(26.0, 24.0, CAB_W - 26.0, CAB_W - 28.0);
+/// The speakers: gap to the grille's edge and between cones, and cone radius
+/// (`2 * EDGE + GAP + 4 * CONE` is the grille's side).
+const EDGE: f32 = 18.0;
+const GAP: f32 = 12.0;
+const CONE: f32 = 80.0;
+const SPEAKER_X: [f32; 2] = [
+    GRILLE.min.x + EDGE + CONE,
+    GRILLE.min.x + EDGE + 3.0 * CONE + GAP,
+];
+const SPEAKER_Y: [f32; 2] = [
+    GRILLE.min.y + EDGE + CONE,
+    GRILLE.min.y + EDGE + 3.0 * CONE + GAP,
+];
+/// Under the cabinet: the IR row and the status line.
+const IR_Y0: f32 = 436.0;
+const IR_Y1: f32 = 462.0;
+const CAB_H: f32 = 492.0;
 
 const fn speaker(x: f32, y: f32, radius: f32, ink: Ink) -> Shape {
     Shape::Circle {
@@ -279,64 +290,63 @@ const fn speaker(x: f32, y: f32, radius: f32, ink: Ink) -> Shape {
     }
 }
 
-static CAB_DRAWING: [Shape; 19] = [
-    // Cabinet, grille cloth and the panel's top edge.
+static CAB_DRAWING: [Shape; 18] = [
+    // Cabinet and grille cloth.
     Shape::Rect {
-        rect: Rect::new(10.0, 8.0, CAB_W - 10.0, CAB_H - 8.0),
+        rect: BOX,
         radius: 12.0,
         ink: Ink::Primary,
     },
     Shape::Rect {
-        rect: Rect::new(26.0, 22.0, CAB_W - 26.0, PANEL_Y - 10.0),
+        rect: GRILLE,
         radius: 3.0,
         ink: Ink::Secondary,
     },
-    Shape::Line(pt(10.0, PANEL_Y), pt(CAB_W - 10.0, PANEL_Y), Ink::Primary),
     // Speakers: frame, cone, surround and dust cap.
     speaker(SPEAKER_X[0], SPEAKER_Y[0], CONE, Ink::Primary),
-    speaker(SPEAKER_X[0], SPEAKER_Y[0], CONE - 10.0, Ink::Secondary),
-    speaker(SPEAKER_X[0], SPEAKER_Y[0], CONE - 32.0, Ink::Secondary),
-    speaker(SPEAKER_X[0], SPEAKER_Y[0], 13.0, Ink::Primary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[0], CONE - 12.0, Ink::Secondary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[0], CONE - 42.0, Ink::Secondary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[0], 17.0, Ink::Primary),
     speaker(SPEAKER_X[1], SPEAKER_Y[0], CONE, Ink::Primary),
-    speaker(SPEAKER_X[1], SPEAKER_Y[0], CONE - 10.0, Ink::Secondary),
-    speaker(SPEAKER_X[1], SPEAKER_Y[0], CONE - 32.0, Ink::Secondary),
-    speaker(SPEAKER_X[1], SPEAKER_Y[0], 13.0, Ink::Primary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[0], CONE - 12.0, Ink::Secondary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[0], CONE - 42.0, Ink::Secondary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[0], 17.0, Ink::Primary),
     speaker(SPEAKER_X[0], SPEAKER_Y[1], CONE, Ink::Primary),
-    speaker(SPEAKER_X[0], SPEAKER_Y[1], CONE - 10.0, Ink::Secondary),
-    speaker(SPEAKER_X[0], SPEAKER_Y[1], CONE - 32.0, Ink::Secondary),
-    speaker(SPEAKER_X[0], SPEAKER_Y[1], 13.0, Ink::Primary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[1], CONE - 12.0, Ink::Secondary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[1], CONE - 42.0, Ink::Secondary),
+    speaker(SPEAKER_X[0], SPEAKER_Y[1], 17.0, Ink::Primary),
     speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE, Ink::Primary),
-    speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE - 10.0, Ink::Secondary),
-    speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE - 32.0, Ink::Secondary),
-    speaker(SPEAKER_X[1], SPEAKER_Y[1], 13.0, Ink::Primary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE - 12.0, Ink::Secondary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[1], CONE - 42.0, Ink::Secondary),
+    speaker(SPEAKER_X[1], SPEAKER_Y[1], 17.0, Ink::Primary),
 ];
 
 static CAB: [Control; 5] = [
     Control::widget(
         ControlKind::IrSelect,
         "Impulse response",
-        Rect::new(30.0, IR_Y0, 214.0, IR_Y1),
+        Rect::new(10.0, IR_Y0, 214.0, IR_Y1),
     ),
     Control::widget(
         ControlKind::OpenFolder,
         "Folder",
-        Rect::new(224.0, IR_Y0, 288.0, IR_Y1),
+        Rect::new(224.0, IR_Y0, 292.0, IR_Y1),
     ),
     Control::widget(
         ControlKind::Rescan,
         "Rescan",
-        Rect::new(296.0, IR_Y0, 360.0, IR_Y1),
+        Rect::new(300.0, IR_Y0, 368.0, IR_Y1),
     ),
     Control::widget(
         ControlKind::Toggle,
         "On",
-        Rect::new(372.0, 340.0, 398.0, 380.0),
+        Rect::new(380.0, 428.0, 408.0, 466.0),
     )
     .bound(Binding::CabOn),
     Control::widget(
         ControlKind::IrStatus,
         "",
-        Rect::new(30.0, 386.0, CAB_W - 30.0, 400.0),
+        Rect::new(10.0, 472.0, CAB_W - 10.0, 486.0),
     ),
 ];
 
