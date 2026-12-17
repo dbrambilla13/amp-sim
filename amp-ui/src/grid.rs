@@ -165,8 +165,8 @@ impl Grid {
     /// A rack that does not read gives the default.
     pub fn from_rack_bits(bits: u64) -> Self {
         let mut grid = Self::empty(RACK_SLOTS as u8);
-        for col in 0..RACK_SLOTS {
-            grid.cells[0][col] = match (bits >> (4 * col)) & 0xf {
+        for (col, cell) in grid.cells[0].iter_mut().enumerate().take(RACK_SLOTS) {
+            *cell = match (bits >> (4 * col)) & 0xf {
                 1 => Some(BlockId::new(BlockKind::Overdrive, 0)),
                 2 => Some(BlockId::new(BlockKind::Amp, 0)),
                 3 => Some(BlockId::new(BlockKind::Cab, 0)),
