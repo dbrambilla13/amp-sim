@@ -10,6 +10,7 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Instant;
 
 use amp_ir::{CABS, CabShared, LevelShared, LevelStage, Rig, RigControls};
 use amp_ui::Grid;
@@ -98,6 +99,9 @@ pub struct Shared {
     out_peak: AtomicU32,
     /// Blocks the output had to fill with silence because the input was late.
     pub dropouts: AtomicU32,
+    /// The highest CPU load since the window last looked, as `f32` bits: the output callback's
+    /// time over the time its buffer lasts (1.0 is the whole budget).
+    load: AtomicU32,
     /// The last stream error, for the window.
     pub error: Mutex<Option<String>>,
 }
@@ -111,6 +115,7 @@ impl Shared {
             in_peak: AtomicU32::new(0),
             out_peak: AtomicU32::new(0),
             dropouts: AtomicU32::new(0),
+            load: AtomicU32::new(0),
             error: Mutex::new(None),
         }
     }
@@ -121,6 +126,11 @@ impl Shared {
             f32::from_bits(self.in_peak.swap(0, Ordering::Relaxed)),
             f32::from_bits(self.out_peak.swap(0, Ordering::Relaxed)),
         )
+    }
+
+    /// The highest CPU load since the last call, then reset.
+    pub fn take_load(&self) -> f32 {
+        f32::from_bits(self.load.swap(0, Ordering::Relaxed))
     }
 
     fn report(&self, err: impl std::fmt::Display) {
@@ -256,6 +266,7 @@ impl Engine {
                 priming: true,
                 channels: out_channels as usize,
                 first: audio.output_channel,
+                frame_seconds: 1.0 / rate as f32,
                 shared: shared.clone(),
             };
             (input, output)
@@ -330,6 +341,8 @@ struct OutputState {
     priming: bool,
     channels: usize,
     first: usize,
+    /// How long one frame lasts, for the CPU load.
+    frame_seconds: f32,
     shared: Arc<Shared>,
 }
 
@@ -354,6 +367,21 @@ impl InputState {
 
 impl OutputState {
     fn process<T>(&mut self, data: &mut [T])
+    where
+        T: SizedSample + FromSample<f32>,
+    {
+        let start = Instant::now();
+        self.run(data);
+        let budget = (data.len() / self.channels.max(1)) as f32 * self.frame_seconds;
+        if budget > 0.0 {
+            let load = start.elapsed().as_secs_f32() / budget;
+            self.shared
+                .load
+                .fetch_max(load.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    fn run<T>(&mut self, data: &mut [T])
     where
         T: SizedSample + FromSample<f32>,
     {
@@ -520,6 +548,7 @@ mod tests {
             priming: true,
             channels: 4,
             first: 2,
+            frame_seconds: 1.0 / 48_000.0,
             shared: shared.clone(),
         };
 
@@ -558,5 +587,8 @@ mod tests {
         assert!(in_peak > 0.29 && in_peak <= 0.3, "{in_peak}");
         assert!(out_peak > 0.0);
         assert_eq!(shared.dropouts.load(Ordering::Relaxed), 0);
+        let load = shared.take_load();
+        assert!(load > 0.0 && load.is_finite(), "{load}");
+        assert_eq!(shared.take_load(), 0.0, "reset after reading");
     }
 }
