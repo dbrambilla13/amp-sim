@@ -1,23 +1,23 @@
-//! The plugin's interface as data, apart from any graphics library: the [`rack`] of slots, the
-//! [`face`] primitives (shapes, controls, what each control drives) and every module's face in
-//! [`faces`]. A renderer draws a [`Rack`] through a [`Host`], which owns the values; changing
+//! The plugin's interface as data, apart from any graphics library: the [`grid`] of blocks, the
+//! [`face`] primitives (shapes, controls, what each control drives) and every block's face in
+//! [`faces`]. A renderer draws a [`Grid`] through a [`Host`], which owns the values; changing
 //! the toolkit means writing a renderer, not touching this crate.
 
 pub mod face;
 pub mod faces;
 pub mod grid;
 pub mod icon;
-pub mod rack;
 pub mod theme;
 
 use amp_core::Archetype;
 
-pub use face::{AmpControl, Binding, Control, ControlKind, Face};
-pub use rack::{ModuleKind, Rack, SLOTS};
+pub use face::{AmpControl, Binding, Control, ControlKind, Face, REVERB_KINDS, Scale};
+pub use grid::{BlockId, BlockKind, Grid, Span, Width};
 
 /// What a renderer reads and changes. The plugin implements it over its host parameters.
 pub trait Host {
-    /// A binding's value: knobs `0.0..=1.0`, switches 0 or 1.
+    /// A binding's travel `0.0..=1.0` ([`Binding::scale`] says what it stands for), switches 0
+    /// or 1.
     fn value(&self, binding: Binding) -> f32;
     /// The value a double click brings back.
     fn default_value(&self, binding: Binding) -> f32;
@@ -29,8 +29,8 @@ pub trait Host {
     fn archetype(&self) -> Archetype;
     fn set_archetype(&mut self, archetype: Archetype);
 
-    fn rack(&self) -> Rack;
-    fn set_rack(&mut self, rack: Rack);
+    fn grid(&self) -> Grid;
+    fn set_grid(&mut self, grid: Grid);
 
     /// IR files to choose from, and the chosen one (empty: none).
     fn irs(&self) -> &[String];

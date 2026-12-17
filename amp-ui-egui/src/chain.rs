@@ -1,0 +1,1039 @@
+//! The chain view and the module view of [`amp_ui`]'s grid.
+//!
+//! - **Chain**: every block a plain tile, one unit high and as wide as its [`Width`]: its name,
+//!   a small drawing, what it is set to and its power switch (off is bypass). Tiles are moved by
+//!   dragging them onto another cell, taken out with ×, added with the + of an empty cell. In and
+//!   Out sit at the two ends and can be taken out too.
+//! - **Module**: a click on a tile zooms it into the block's face, which fills the view and is the
+//!   only thing shown; its controls work. ‹ › (or the arrow keys) go to the next block, Chain
+//!   (or Escape) back.
+
+use amp_core::Archetype;
+use amp_ui::grid::END_WIDTH;
+use amp_ui::{BlockId, BlockKind, Face, Grid, Host, faces};
+use egui::{
+    Align2, CornerRadius, FontId, Id, Key, Painter, PopupCloseBehavior, Pos2, Rect, Response,
+    Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+};
+
+use crate::theme::{ACCENT, DIM, GREY, MUTED, OFF, RULE, WHITE};
+use crate::{Draw, Xf, draw_face, gesture, label_button};
+
+/// The bar above the stage (screen pixels).
+const NAV_H: f32 = 40.0;
+/// In chain units: the base tile's side, the wire between tiles, the gap between rows.
+const UNIT: f32 = 100.0;
+const WIRE: f32 = 28.0;
+const ROW_GAP: f32 = 36.0;
+/// Room left of In and right of Out when they are taken out: the + that brings them back.
+const STUB: f32 = 30.0;
+/// The chain is drawn between these scales; past the window it pans.
+const CHAIN_SCALE: (f32, f32) = (0.6, 1.4);
+/// How much of the stage a zoomed module may fill, and how far it may grow.
+const ZOOM_FILL: (f32, f32) = (0.92, 0.86);
+const ZOOM_MAX: f32 = 3.0;
+const ZOOM_TIME: f32 = 0.28;
+
+/// Something the chain shows: an end or a block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Item {
+    In,
+    Out,
+    Block(BlockId),
+}
+
+/// What the view remembers between frames.
+#[derive(Clone, Copy, Default)]
+struct View {
+    /// The item zoomed into.
+    focus: Option<Item>,
+    /// The last one, for zooming out.
+    last: Option<Item>,
+    /// Pan of the chain view, in chain units.
+    pan: f32,
+}
+
+/// Where everything sits, in chain units: x from the left end, y from the main row's top.
+struct Layout {
+    input: Rect,
+    output: Rect,
+    /// Left edge and width of each column.
+    cols: Vec<(f32, f32)>,
+    rows: usize,
+    width: f32,
+    height: f32,
+}
+
+impl Layout {
+    fn new(grid: &Grid) -> Self {
+        let end = END_WIDTH.units() * UNIT;
+        let mut x = 0.0;
+        let input = if grid.has_input() {
+            let r = Rect::from_min_size(pos2(x, 0.0), vec2(end, UNIT));
+            x += end;
+            r
+        } else {
+            let r = Rect::from_min_size(pos2(x, 0.0), vec2(STUB, UNIT));
+            x += STUB;
+            r
+        };
+        let rows = grid.rows();
+        let mut cols = Vec::with_capacity(grid.cols());
+        for c in 0..grid.cols() {
+            x += WIRE;
+            let w = (0..rows)
+                .filter_map(|r| grid.get(r, c))
+                .map(|id| id.kind.width().units())
+                .fold(1.0_f32, f32::max)
+                * UNIT;
+            cols.push((x, w));
+            x += w;
+        }
+        x += WIRE;
+        let out_w = if grid.has_output() { end } else { STUB };
+        let output = Rect::from_min_size(pos2(x, 0.0), vec2(out_w, UNIT));
+        x += out_w;
+        Self {
+            input,
+            output,
+            cols,
+            rows,
+            width: x,
+            height: rows as f32 * UNIT + (rows - 1) as f32 * ROW_GAP,
+        }
+    }
+
+    fn row_top(&self, row: usize) -> f32 {
+        row as f32 * (UNIT + ROW_GAP)
+    }
+
+    /// The cell at (`row`, `col`): as wide as its block, or one unit when empty, centred in the
+    /// column.
+    fn cell(&self, grid: &Grid, row: usize, col: usize) -> Rect {
+        let (x, cw) = self.cols[col];
+        let w = grid
+            .get(row, col)
+            .map_or(UNIT, |id| id.kind.width().units() * UNIT);
+        Rect::from_min_size(pos2(x + (cw - w) / 2.0, self.row_top(row)), vec2(w, UNIT))
+    }
+
+    fn rect(&self, grid: &Grid, item: Item) -> Option<Rect> {
+        match item {
+            Item::In => grid.has_input().then_some(self.input),
+            Item::Out => grid.has_output().then_some(self.output),
+            Item::Block(id) => grid.position(id).map(|(r, c)| self.cell(grid, r, c)),
+        }
+    }
+}
+
+/// Chain units to screen: `cam` (in units) lands on the stage's centre.
+#[derive(Clone, Copy)]
+struct Camera {
+    center: Pos2,
+    cam: Vec2,
+    scale: f32,
+}
+
+impl Camera {
+    fn p(&self, p: Pos2) -> Pos2 {
+        self.center + (p.to_vec2() - self.cam) * self.scale
+    }
+    fn r(&self, r: Rect) -> Rect {
+        Rect::from_min_max(self.p(r.min), self.p(r.max))
+    }
+}
+
+/// Every item in the chain's order: In, the blocks column by column (main row first), Out.
+fn items(grid: &Grid) -> Vec<Item> {
+    let mut out = Vec::new();
+    if grid.has_input() {
+        out.push(Item::In);
+    }
+    for c in 0..grid.cols() {
+        for r in 0..grid.rows() {
+            if let Some(id) = grid.get(r, c) {
+                out.push(Item::Block(id));
+            }
+        }
+    }
+    if grid.has_output() {
+        out.push(Item::Out);
+    }
+    out
+}
+
+fn face_of(item: Item, archetype: Archetype) -> Face {
+    match item {
+        Item::In => faces::input(),
+        Item::Out => faces::output(),
+        Item::Block(id) => faces::face(id.kind, archetype),
+    }
+}
+
+fn title(item: Item, host: &dyn Host) -> String {
+    match item {
+        Item::In => "IN".into(),
+        Item::Out => "OUT".into(),
+        Item::Block(id) => match id.kind {
+            BlockKind::Amp => host.archetype().display_name().to_uppercase(),
+            BlockKind::Overdrive => "OVERDRIVE".into(),
+            BlockKind::Cab => "CAB".into(),
+            BlockKind::Reverb => "REVERB".into(),
+        },
+    }
+}
+
+/// One line on what the block is set to.
+fn detail(item: Item, host: &dyn Host) -> String {
+    use amp_ui::Binding as B;
+    let fmt = |b: B| b.scale().format(host.value(b));
+    let on = |b: B| host.value(b) > 0.5;
+    match item {
+        Item::In => {
+            if on(B::GateOn) {
+                format!("Gate {}", fmt(B::GateThreshold))
+            } else {
+                "Gate off".into()
+            }
+        }
+        Item::Out => {
+            let hp = if on(B::HighPassOn) {
+                fmt(B::HighPassHz)
+            } else {
+                "off".into()
+            };
+            let lp = if on(B::LowPassOn) {
+                fmt(B::LowPassHz)
+            } else {
+                "off".into()
+            };
+            format!("HP {hp} · LP {lp}")
+        }
+        Item::Block(id) => match id.kind {
+            BlockKind::Amp => faces::amp_subtitle(host.archetype()).into(),
+            BlockKind::Overdrive => format!("Drive {}", fmt(B::PedalDrive)),
+            BlockKind::Cab => {
+                let ir = host.ir();
+                if ir.is_empty() { "No IR".into() } else { ir }
+            }
+            BlockKind::Reverb => format!("{} · Decay {}", fmt(B::ReverbType), fmt(B::ReverbDecay)),
+        },
+    }
+}
+
+/// Whether the sound can follow `grid`. The DSP still runs its blocks in a fixed order (pedal,
+/// amp, cabinet) on one path, so the chain keeps that order until routing follows the grid.
+fn sound_follows(grid: &Grid) -> bool {
+    let stage = |kind: BlockKind| match kind {
+        BlockKind::Overdrive => 0,
+        BlockKind::Amp => 1,
+        BlockKind::Cab => 2,
+        BlockKind::Reverb => 3,
+    };
+    let mut last = 0;
+    for c in 0..grid.cols() {
+        if let Some(id) = grid.get(0, c) {
+            let st = stage(id.kind);
+            if st < last {
+                return false;
+            }
+            last = st;
+        }
+    }
+    grid.rows() == 1
+}
+
+/// Draw the chain in the space `ui` has left and apply what the musician does.
+pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
+    let id = ui.id().with("amp-ui-chain");
+    let mut view: View = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let grid = host.grid();
+    let layout = Layout::new(&grid);
+    // A block taken out since the last frame cannot stay zoomed.
+    if view.focus.is_some_and(|f| layout.rect(&grid, f).is_none()) {
+        view.focus = None;
+    }
+    if view.last.is_some_and(|f| layout.rect(&grid, f).is_none()) {
+        view.last = None;
+    }
+
+    let (area, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+    let nav = Rect::from_min_size(area.min, vec2(area.width(), NAV_H));
+    let stage = Rect::from_min_max(pos2(area.left(), nav.bottom()), area.max);
+
+    // The chain view's camera.
+    let margin = 40.0;
+    let fit =
+        ((stage.width() - margin) / layout.width).min((stage.height() - margin) / layout.height);
+    let scale = fit.clamp(CHAIN_SCALE.0, CHAIN_SCALE.1);
+    let spare = (layout.width - (stage.width() - margin) / scale).max(0.0) / 2.0;
+    view.pan = view.pan.clamp(-spare, spare);
+    let camera = Camera {
+        center: stage.center(),
+        cam: vec2(layout.width / 2.0 + view.pan, layout.height / 2.0),
+        scale,
+    };
+
+    let ctx = ui.ctx().clone();
+    let t = ctx.animate_bool_with_time(id.with("zoom"), view.focus.is_some(), ZOOM_TIME);
+    let chain_live = t == 0.0;
+    let painter = ui.painter_at(stage);
+    let mut new_view = view;
+
+    if t < 1.0 {
+        // Pan a wide chain with the wheel or by dragging the empty stage.
+        if chain_live && spare > 0.0 {
+            let response = ui.interact(stage, id.with("pan"), Sense::drag());
+            let wheel = if response.hovered() {
+                ui.input(|i| i.smooth_scroll_delta)
+            } else {
+                Vec2::ZERO
+            };
+            let delta = response.drag_delta().x + wheel.x + wheel.y;
+            new_view.pan = (view.pan - delta / scale).clamp(-spare, spare);
+        }
+        let mut p = painter.clone();
+        p.multiply_opacity(1.0 - t);
+        if let Some(changed) = draw_chain(
+            ui,
+            host,
+            &p,
+            &camera,
+            &layout,
+            &grid,
+            chain_live,
+            &mut new_view,
+            id,
+        ) {
+            host.set_grid(changed);
+        }
+    }
+
+    // The module view: the face grows out of its tile.
+    if let Some(item) = view.focus.or(view.last).filter(|_| t > 0.0) {
+        if let Some(tile) = layout.rect(&grid, item) {
+            let face = face_of(item, host.archetype());
+            let s = (stage.width() * ZOOM_FILL.0 / face.width)
+                .min(stage.height() * ZOOM_FILL.1 / face.height)
+                .min(ZOOM_MAX);
+            let full = Rect::from_center_size(stage.center(), vec2(face.width, face.height) * s);
+            let from = camera.r(tile);
+            let rect = Rect::from_min_max(from.min.lerp(full.min, t), from.max.lerp(full.max, t));
+            let mut p = painter.clone();
+            p.multiply_opacity(t);
+            let xf = Xf {
+                origin: rect.min,
+                scale: rect.width() / face.width,
+            };
+            let editable = t == 1.0 && view.focus == Some(item);
+            draw_face(ui, host, &Draw { p, editable }, xf, &face, id.with(item));
+        }
+    }
+
+    nav_bar(ui, host, nav, &grid, &mut new_view, t, id);
+    if t == 1.0 {
+        keys(ui, &grid, &mut new_view);
+    }
+    ui.data_mut(|d| d.insert_temp(id, new_view));
+}
+
+fn keys(ui: &Ui, grid: &Grid, view: &mut View) {
+    let (escape, left, right) = ui.input(|i| {
+        (
+            i.key_pressed(Key::Escape),
+            i.key_pressed(Key::ArrowLeft),
+            i.key_pressed(Key::ArrowRight),
+        )
+    });
+    if escape {
+        view.focus = None;
+    } else if let Some(item) = view.focus {
+        let step = if left {
+            -1
+        } else if right {
+            1
+        } else {
+            return;
+        };
+        if let Some(next) = neighbour(grid, item, step) {
+            view.focus = Some(next);
+            view.last = Some(next);
+        }
+    }
+}
+
+fn neighbour(grid: &Grid, item: Item, step: isize) -> Option<Item> {
+    let all = items(grid);
+    let i = all.iter().position(|&x| x == item)?;
+    all.get(i.checked_add_signed(step)?).copied()
+}
+
+/// The chain view: wires, tiles, empty cells and the ends. Returns the new grid when the
+/// musician changed it.
+#[allow(clippy::too_many_arguments)]
+fn draw_chain(
+    ui: &mut Ui,
+    host: &mut dyn Host,
+    p: &Painter,
+    camera: &Camera,
+    layout: &Layout,
+    grid: &Grid,
+    live: bool,
+    view: &mut View,
+    id: Id,
+) -> Option<Grid> {
+    let s = camera.scale;
+    let y = layout.row_top(0) + UNIT / 2.0;
+    let wire = Stroke::new(1.2_f32, GREY);
+    // Wires along the main row: from each piece to the next.
+    let mut edges = vec![layout.input.right()];
+    for &(x, w) in &layout.cols {
+        edges.push(x);
+        edges.push(x + w);
+    }
+    edges.push(layout.output.left());
+    for pair in edges.chunks(2) {
+        if let [a, b] = *pair {
+            arrow(
+                p,
+                camera.p(pos2(a + 2.0, y)),
+                camera.p(pos2(b - 2.0, y)),
+                wire,
+            );
+        }
+    }
+    // Inside a column, the wire runs under an empty cell or a narrow block.
+    for (c, &(x, w)) in layout.cols.iter().enumerate() {
+        let cell = layout.cell(grid, 0, c);
+        if grid.get(0, c).is_none() {
+            p.line_segment(
+                [camera.p(pos2(x, y)), camera.p(pos2(x + w, y))],
+                Stroke::new(1.0_f32, DIM),
+            );
+        } else {
+            for (a, b) in [(x, cell.left()), (cell.right(), x + w)] {
+                if b > a {
+                    p.line_segment([camera.p(pos2(a, y)), camera.p(pos2(b, y))], wire);
+                }
+            }
+        }
+    }
+    // Branches: down from the main row before their span, up after it.
+    for r in 1..layout.rows {
+        let Some(span) = grid.span(r) else { continue };
+        let (x0, _) = layout.cols[span.first as usize];
+        let (x1, w1) = layout.cols[span.last as usize];
+        let (a, b) = (x0 - WIRE / 2.0, x1 + w1 + WIRE / 2.0);
+        let yr = layout.row_top(r) + UNIT / 2.0;
+        let pts = [pos2(a, y), pos2(a, yr), pos2(b, yr), pos2(b, y)];
+        let pts: Vec<Pos2> = pts.iter().map(|&q| camera.p(q)).collect();
+        p.line_segment([pts[0], pts[1]], wire);
+        p.line_segment([pts[1], pts[2]], wire);
+        p.line_segment([pts[2], pts[3]], wire);
+    }
+
+    let mut changed = None;
+    // The ends.
+    for (item, rect, present) in [
+        (Item::In, layout.input, grid.has_input()),
+        (Item::Out, layout.output, grid.has_output()),
+    ] {
+        let screen = camera.r(rect);
+        if present {
+            if let Some(action) = tile(ui, host, p, screen, s, item, live, id.with(item)) {
+                match action {
+                    Action::Open => {
+                        view.focus = Some(item);
+                        view.last = Some(item);
+                    }
+                    Action::Lift => {}
+                    Action::Remove => {
+                        let mut g = *grid;
+                        if item == Item::In {
+                            g.set_input(false);
+                        } else {
+                            g.set_output(false);
+                        }
+                        changed = Some(g);
+                    }
+                }
+            }
+        } else if live {
+            let label = if item == Item::In { "+ IN" } else { "+ OUT" };
+            let b = Rect::from_center_size(screen.center(), vec2(44.0, 22.0));
+            if label_button(
+                ui,
+                p,
+                b,
+                id.with((item, "add")),
+                label,
+                FontId::proportional(10.0),
+            ) {
+                let mut g = *grid;
+                if item == Item::In {
+                    g.set_input(true);
+                } else {
+                    g.set_output(true);
+                }
+                changed = Some(g);
+            }
+        }
+    }
+
+    // Cells, with dragging between them.
+    let drag_id = id.with("drag");
+    let dragging: Option<(usize, usize)> = ui.data(|d| d.get_temp(drag_id));
+    let pointer = ui.input(|i| i.pointer.interact_pos());
+    let mut drop_on = None;
+    for r in 0..layout.rows {
+        let Some(span) = grid.span(r) else { continue };
+        for c in span.first as usize..=span.last as usize {
+            let rect = camera.r(layout.cell(grid, r, c));
+            let cell_id = id.with(("cell", r, c));
+            if let (Some(from), Some(at)) = (dragging, pointer) {
+                if from != (r, c) && rect.contains(at) {
+                    let mut g = *grid;
+                    let ok = g.move_block(from, (r, c)) && sound_follows(&g);
+                    if ok {
+                        drop_on = Some((r, c));
+                    }
+                    p.rect_stroke(
+                        rect.expand(4.0),
+                        CornerRadius::same(4),
+                        Stroke::new(1.5_f32, if ok { ACCENT } else { OFF }),
+                        StrokeKind::Outside,
+                    );
+                }
+            }
+            match grid.get(r, c) {
+                Some(block) => {
+                    let item = Item::Block(block);
+                    let lifted = dragging == Some((r, c));
+                    let mut tp = p.clone();
+                    if lifted {
+                        tp.multiply_opacity(0.3);
+                    }
+                    match tile(ui, host, &tp, rect, s, item, live, cell_id) {
+                        Some(Action::Lift) => {
+                            ui.data_mut(|d| d.insert_temp(drag_id, (r, c)));
+                        }
+                        Some(Action::Open) => {
+                            view.focus = Some(item);
+                            view.last = Some(item);
+                        }
+                        Some(Action::Remove) => {
+                            let mut g = *grid;
+                            if g.remove(r, c) {
+                                changed = Some(g);
+                            }
+                        }
+                        None => {}
+                    }
+                }
+                None => {
+                    if let Some(g) = empty(ui, p, rect, grid, r, c, live, cell_id) {
+                        changed = Some(g);
+                    }
+                }
+            }
+        }
+    }
+
+    // The tile being dragged follows the pointer; letting go over a cell moves it there.
+    if let Some(from) = dragging {
+        let released = ui.input(|i| i.pointer.any_released());
+        if let (Some(at), Some(block)) = (pointer, grid.get(from.0, from.1)) {
+            let size = camera.r(layout.cell(grid, from.0, from.1)).size();
+            let ghost = Rect::from_center_size(at, size);
+            let mut gp = ui
+                .ctx()
+                .layer_painter(egui::LayerId::new(egui::Order::Tooltip, id.with("ghost")));
+            gp.multiply_opacity(0.85);
+            let item = Item::Block(block);
+            let on = face_of(item, host.archetype())
+                .power
+                .is_none_or(|b| host.value(b) > 0.5);
+            draw_tile(&gp, host, ghost, s, item, on, false);
+        }
+        if released || !live {
+            ui.data_mut(|d| d.remove::<(usize, usize)>(drag_id));
+            if let (Some(to), true) = (drop_on, released) {
+                let mut g = *grid;
+                if g.move_block(from, to) && sound_follows(&g) {
+                    changed = Some(g);
+                }
+            }
+        }
+    }
+    changed
+}
+
+fn arrow(p: &Painter, a: Pos2, b: Pos2, stroke: Stroke) {
+    if b.x - a.x < 4.0 {
+        return;
+    }
+    p.line_segment([a, b], stroke);
+    p.line_segment([b, b + vec2(-5.0, -4.0)], stroke);
+    p.line_segment([b, b + vec2(-5.0, 4.0)], stroke);
+}
+
+/// Where a tile's power light and × go: top right and bottom right on a wide tile; on a
+/// narrow one (In, Out) the light at the bottom and the × at the top right.
+struct Spots {
+    narrow: bool,
+    power: Pos2,
+    remove: Pos2,
+    radius: f32,
+}
+
+fn spots(rect: Rect, s: f32) -> Spots {
+    let pad = 8.0 * s;
+    let radius = (7.0 * s).max(5.0);
+    let narrow = rect.width() < 70.0 * s;
+    if narrow {
+        Spots {
+            narrow,
+            power: pos2(rect.center().x, rect.bottom() - pad - radius),
+            remove: pos2(
+                rect.right() - pad * 0.6 - radius * 0.6,
+                rect.top() + pad + radius * 0.6,
+            ),
+            radius,
+        }
+    } else {
+        Spots {
+            narrow,
+            power: pos2(rect.right() - pad - radius, rect.top() + pad + radius),
+            remove: pos2(rect.right() - pad - radius, rect.bottom() - pad - radius),
+            radius,
+        }
+    }
+}
+
+enum Action {
+    Open,
+    /// A drag started on the tile.
+    Lift,
+    Remove,
+}
+
+/// A tile with its power switch and ×. Returns what was clicked.
+#[allow(clippy::too_many_arguments)]
+fn tile(
+    ui: &mut Ui,
+    host: &mut dyn Host,
+    p: &Painter,
+    rect: Rect,
+    s: f32,
+    item: Item,
+    live: bool,
+    id: Id,
+) -> Option<Action> {
+    let face = face_of(item, host.archetype());
+    let power = face.power;
+    let on = power.is_none_or(|b| host.value(b) > 0.5);
+    // Blocks can be dragged to another cell; the ends only open.
+    let body = live.then(|| {
+        if matches!(item, Item::Block(_)) {
+            ui.interact(rect, id.with("tile"), Sense::click_and_drag())
+        } else {
+            ui.interact(rect, id.with("tile"), Sense::click())
+        }
+    });
+    let hovered = body
+        .as_ref()
+        .is_some_and(|r| r.hovered() || r.contains_pointer());
+    draw_tile(p, host, rect, s, item, on, hovered);
+
+    let mut action = None;
+    if !live {
+        return None;
+    }
+    let spot = spots(rect, s);
+    let r = spot.radius;
+    if let Some(binding) = power {
+        let c = spot.power;
+        let hit = Rect::from_center_size(c, Vec2::splat(r * 2.0 + 6.0));
+        let response = ui
+            .interact(hit, id.with("power"), Sense::click())
+            .on_hover_text(if on {
+                "On: click to bypass"
+            } else {
+                "Bypassed: click to turn on"
+            });
+        if response.hovered() {
+            p.circle_stroke(c, r + 3.0, Stroke::new(1.0_f32, ACCENT));
+        }
+        if response.clicked() {
+            gesture(host, binding, if on { 0.0 } else { 1.0 });
+        }
+    }
+    if hovered || ui.rect_contains_pointer(rect) {
+        let c = spot.remove;
+        let hit = Rect::from_center_size(c, Vec2::splat(r * 2.0 + 4.0));
+        let response = ui
+            .interact(hit, id.with("remove"), Sense::click())
+            .on_hover_text("Take out of the chain");
+        let colour = if response.hovered() { ACCENT } else { GREY };
+        let u = r * 0.6;
+        let stroke = Stroke::new(1.4_f32, colour);
+        p.line_segment([c + vec2(-u, -u), c + vec2(u, u)], stroke);
+        p.line_segment([c + vec2(u, -u), c + vec2(-u, u)], stroke);
+        if response.clicked() {
+            action = Some(Action::Remove);
+        }
+    }
+    if action.is_none() {
+        if let Some(b) = &body {
+            if b.drag_started() {
+                action = Some(Action::Lift);
+            } else if b.clicked() {
+                action = Some(Action::Open);
+            }
+        }
+    }
+    action
+}
+
+/// A tile's drawing: outline, name, a small picture of the block, what it is set to and the
+/// power light. A bypassed block is drawn in grey.
+fn draw_tile(p: &Painter, host: &dyn Host, rect: Rect, s: f32, item: Item, on: bool, hot: bool) {
+    let ink = if on { WHITE } else { GREY };
+    let edge = if hot { ACCENT } else { ink };
+    p.rect_filled(
+        rect,
+        CornerRadius::same((6.0 * s) as u8),
+        egui::Color32::BLACK,
+    );
+    p.rect_stroke(
+        rect,
+        CornerRadius::same((6.0 * s) as u8),
+        Stroke::new(1.5_f32, edge),
+        StrokeKind::Inside,
+    );
+    let pad = 8.0 * s;
+    let font = (11.0 * s).clamp(9.0, 14.0);
+    let small = (9.0 * s).clamp(8.0, 12.0);
+    let spot = spots(rect, s);
+    if spot.narrow {
+        p.text(
+            pos2(rect.center().x, rect.top() + pad + font / 2.0),
+            Align2::CENTER_CENTER,
+            title(item, host),
+            FontId::proportional(font),
+            ink,
+        );
+    } else {
+        let title_clip = Rect::from_min_max(
+            rect.min,
+            pos2(spot.power.x - spot.radius - 4.0, rect.bottom()),
+        );
+        p.with_clip_rect(title_clip.intersect(p.clip_rect())).text(
+            pos2(rect.left() + pad, rect.top() + pad + font / 2.0),
+            Align2::LEFT_CENTER,
+            title(item, host),
+            FontId::proportional(font),
+            ink,
+        );
+        let detail_clip = Rect::from_min_max(
+            rect.min,
+            pos2(spot.remove.x - spot.radius - 4.0, rect.bottom()),
+        );
+        p.with_clip_rect(detail_clip.intersect(p.clip_rect())).text(
+            pos2(rect.left() + pad, rect.bottom() - pad - small / 2.0),
+            Align2::LEFT_CENTER,
+            detail(item, host),
+            FontId::monospace(small),
+            GREY,
+        );
+    }
+    // The power light.
+    let face = face_of(item, host.archetype());
+    if face.power.is_some() {
+        let (c, r) = (spot.power, spot.radius);
+        if on {
+            p.circle_filled(c, r * 0.6, ACCENT);
+            p.circle_stroke(c, r, Stroke::new(1.2_f32, ACCENT));
+        } else {
+            p.circle_stroke(c, r, Stroke::new(1.2_f32, OFF));
+        }
+    }
+    glyph(p, rect, s, item, if on { WHITE } else { OFF });
+}
+
+/// The small picture in the middle of a tile.
+fn glyph(p: &Painter, rect: Rect, s: f32, item: Item, ink: egui::Color32) {
+    let c = rect.center() + vec2(0.0, -2.0 * s);
+    let line = Stroke::new(1.5_f32, ink);
+    let thin = Stroke::new(1.0_f32, ink.gamma_multiply(0.7));
+    let u = 1.0 * s;
+    match item {
+        Item::In | Item::Out => {
+            p.circle_stroke(c, 9.0 * u, line);
+            p.circle_filled(c, 3.0 * u, ink);
+        }
+        Item::Block(id) => match id.kind {
+            BlockKind::Overdrive => {
+                let body = Rect::from_center_size(c, vec2(26.0, 38.0) * u);
+                p.rect_stroke(
+                    body,
+                    CornerRadius::same((3.0 * s) as u8),
+                    line,
+                    StrokeKind::Middle,
+                );
+                p.circle_stroke(body.center() + vec2(0.0, 8.0) * u, 5.0 * u, line);
+                for dx in [-6.0, 6.0] {
+                    p.circle_stroke(body.center() + vec2(dx, -9.0) * u, 3.0 * u, thin);
+                }
+            }
+            BlockKind::Amp => {
+                let body = Rect::from_center_size(c + vec2(0.0, 2.0) * u, vec2(84.0, 36.0) * u);
+                p.rect_stroke(
+                    body,
+                    CornerRadius::same((3.0 * s) as u8),
+                    line,
+                    StrokeKind::Middle,
+                );
+                let handle = Rect::from_center_size(
+                    pos2(body.center().x, body.top() - 3.0 * u),
+                    vec2(24.0, 6.0) * u,
+                );
+                p.rect_stroke(
+                    handle,
+                    CornerRadius::same((2.0 * s) as u8),
+                    thin,
+                    StrokeKind::Middle,
+                );
+                let grille = Rect::from_min_max(
+                    body.min + vec2(5.0, 5.0) * u,
+                    pos2(body.right() - 5.0 * u, body.center().y),
+                );
+                p.rect_stroke(grille, CornerRadius::ZERO, thin, StrokeKind::Middle);
+                for i in 0..5 {
+                    let x = body.left() + (14.0 + i as f32 * 12.0) * u;
+                    p.circle_stroke(pos2(x, body.bottom() - 8.0 * u), 3.0 * u, thin);
+                }
+                let light = if ink == WHITE { ACCENT } else { OFF };
+                p.circle_filled(
+                    pos2(body.right() - 10.0 * u, body.bottom() - 8.0 * u),
+                    2.5 * u,
+                    light,
+                );
+            }
+            BlockKind::Cab => {
+                let body = Rect::from_center_size(c, vec2(40.0, 40.0) * u);
+                p.rect_stroke(
+                    body,
+                    CornerRadius::same((2.0 * s) as u8),
+                    line,
+                    StrokeKind::Middle,
+                );
+                for (dx, dy) in [(-9.0, -9.0), (9.0, -9.0), (-9.0, 9.0), (9.0, 9.0)] {
+                    p.circle_stroke(c + vec2(dx, dy) * u, 7.0 * u, thin);
+                }
+            }
+            BlockKind::Reverb => {
+                // A spring between its two transducers.
+                let half = 18.0 * u;
+                let left = c - vec2(half, 0.0);
+                let right = c + vec2(half, 0.0);
+                for end in [left, right] {
+                    p.rect_stroke(
+                        Rect::from_center_size(end, vec2(6.0, 14.0) * u),
+                        CornerRadius::ZERO,
+                        line,
+                        StrokeKind::Middle,
+                    );
+                }
+                let turns = 7;
+                let a = left + vec2(3.0 * u, 0.0);
+                let b = right - vec2(3.0 * u, 0.0);
+                let step = (b.x - a.x) / (2 * turns) as f32;
+                let mut points = vec![a];
+                for i in 1..2 * turns {
+                    let dy = if i % 2 == 1 { -6.0 } else { 6.0 } * u;
+                    points.push(pos2(a.x + step * i as f32, c.y + dy));
+                }
+                points.push(b);
+                p.add(egui::Shape::line(points, thin));
+            }
+        },
+    }
+}
+
+/// An empty cell: a dashed box with a + that offers the blocks that can go there. Returns the
+/// new grid when one was added.
+#[allow(clippy::too_many_arguments)]
+fn empty(
+    ui: &mut Ui,
+    p: &Painter,
+    cell: Rect,
+    grid: &Grid,
+    row: usize,
+    col: usize,
+    live: bool,
+    id: Id,
+) -> Option<Grid> {
+    // One copy of each block for now (the sound has one of each), in the sound's order.
+    let addable = |kind: BlockKind| {
+        let mut g = *grid;
+        g.place(BlockId::new(kind, 0), row, col) && sound_follows(&g)
+    };
+    let any = BlockKind::ALL.into_iter().any(addable);
+    let response = live.then(|| {
+        let sense = if any { Sense::click() } else { Sense::hover() };
+        ui.interact(cell, id, sense)
+    });
+    let popup = id.with("menu");
+    if response.as_ref().is_some_and(Response::clicked) {
+        ui.memory_mut(|m| m.toggle_popup(popup));
+    }
+    let open = live && ui.memory(|m| m.is_popup_open(popup));
+    let colour = if !any {
+        OFF
+    } else if open || response.as_ref().is_some_and(Response::hovered) {
+        ACCENT
+    } else {
+        MUTED
+    };
+    p.extend(egui::Shape::dashed_line(
+        &[
+            cell.left_top(),
+            cell.right_top(),
+            cell.right_bottom(),
+            cell.left_bottom(),
+            cell.left_top(),
+        ],
+        Stroke::new(1.0_f32, if open { ACCENT } else { DIM }),
+        5.0,
+        4.0,
+    ));
+    let c = cell.center();
+    let u = 9.0;
+    let stroke = Stroke::new(1.2_f32, colour);
+    p.line_segment([c - vec2(u, 0.0), c + vec2(u, 0.0)], stroke);
+    p.line_segment([c - vec2(0.0, u), c + vec2(0.0, u)], stroke);
+
+    let hint = if any {
+        "Add a block"
+    } else {
+        "Nothing can go here: each block once, in the order pedal, amp, cab"
+    };
+    let response = response?.on_hover_text(hint);
+    let mut chosen = None;
+    egui::popup_below_widget(
+        ui,
+        popup,
+        &response,
+        PopupCloseBehavior::CloseOnClick,
+        |ui| {
+            ui.set_min_width(180.0);
+            ui.label(egui::RichText::new("ADD BLOCK").small().color(GREY));
+            for kind in BlockKind::ALL {
+                let enabled = addable(kind);
+                let label = if enabled {
+                    kind.display_name().to_string()
+                } else if grid.contains(BlockId::new(kind, 0)) {
+                    format!("{}  ·  in the chain", kind.display_name())
+                } else {
+                    format!("{}  ·  not here: pedal, amp, cab", kind.display_name())
+                };
+                if ui
+                    .add_enabled(enabled, egui::Button::new(label).frame(false))
+                    .clicked()
+                {
+                    chosen = Some(kind);
+                }
+            }
+        },
+    );
+    let mut g = *grid;
+    let kind = chosen?;
+    g.place(BlockId::new(kind, 0), row, col).then_some(g)
+}
+
+/// The bar over the stage: a hint in the chain view; in the module view, the way back, a map of
+/// the chain, the block's name and the way to its neighbours.
+fn nav_bar(ui: &mut Ui, host: &dyn Host, nav: Rect, grid: &Grid, view: &mut View, t: f32, id: Id) {
+    let p = ui.painter_at(nav);
+    let y = nav.center().y;
+    p.line_segment(
+        [nav.left_bottom(), nav.right_bottom()],
+        Stroke::new(1.0_f32, RULE),
+    );
+    if t < 1.0 {
+        let mut p = p.clone();
+        p.multiply_opacity(1.0 - t);
+        p.text(
+            pos2(nav.left(), y),
+            Align2::LEFT_CENTER,
+            "CHAIN  ·  click a block to edit it, drag it to move it",
+            FontId::proportional(11.0),
+            GREY,
+        );
+    }
+    let Some(item) = view.focus.filter(|_| t > 0.0) else {
+        return;
+    };
+    let mut p = p;
+    p.multiply_opacity(t);
+    let font = FontId::proportional(11.0);
+    let back = Rect::from_min_size(pos2(nav.left(), y - 14.0), vec2(84.0, 28.0));
+    if label_button(ui, &p, back, id.with("back"), "‹  CHAIN", font.clone()) {
+        view.focus = None;
+        return;
+    }
+    // The chain in miniature: one box per item, as wide as its tile, the one being edited filled.
+    let all = items(grid);
+    let mut x = back.right() + 18.0;
+    for &other in &all {
+        let w = match other {
+            Item::In | Item::Out => END_WIDTH.units(),
+            Item::Block(b) => b.kind.width().units(),
+        } * 16.0;
+        let r = Rect::from_min_size(pos2(x, y - 7.0), vec2(w, 14.0));
+        if other != item
+            && ui
+                .interact(r, id.with(("map", other)), Sense::click())
+                .clicked()
+        {
+            view.focus = Some(other);
+            view.last = Some(other);
+        }
+        if other == item {
+            p.rect_filled(r, CornerRadius::ZERO, ACCENT);
+        } else {
+            p.rect_stroke(
+                r,
+                CornerRadius::ZERO,
+                Stroke::new(1.0_f32, MUTED),
+                StrokeKind::Inside,
+            );
+        }
+        x += w + 5.0;
+    }
+    p.text(
+        pos2(x + 12.0, y),
+        Align2::LEFT_CENTER,
+        title(item, host),
+        FontId::monospace(11.0),
+        GREY,
+    );
+    let mut right = nav.right();
+    for (step, arrow) in [(1, "›"), (-1, "‹")] {
+        if let Some(next) = neighbour(grid, item, step) {
+            let r = Rect::from_min_max(pos2(right - 120.0, y - 14.0), pos2(right, y + 14.0));
+            let name = title(next, host);
+            let text = if step > 0 {
+                format!("{name}  {arrow}")
+            } else {
+                format!("{arrow}  {name}")
+            };
+            if label_button(ui, &p, r, id.with(("step", step)), &text, font.clone()) {
+                view.focus = Some(next);
+                view.last = Some(next);
+            }
+            right = r.left() - 8.0;
+        }
+    }
+}

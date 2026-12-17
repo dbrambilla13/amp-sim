@@ -6,17 +6,16 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use nih_plug::prelude::*;
 use nih_plug_egui::egui::{self, RichText};
 use nih_plug_egui::{EguiState, create_egui_editor, widgets::ParamSlider};
 
-use crate::{AmpParams, InputChannel, Style};
+use crate::{AmpParams, InputChannel, ReverbType, Style};
 use amp_core::{Archetype, Calibration};
 use amp_ir::{self as cab, CabShared, CalibrationState, LevelShared};
-use amp_ui::{AmpControl, Binding, Host, Rack};
+use amp_ui::{AmpControl, Binding, Grid, Host};
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
 
 const BAR_H: f32 = 48.0;
@@ -77,9 +76,11 @@ struct PluginHost<'a> {
 
 /// A host parameter behind a binding.
 enum Target<'a> {
-    /// A 0–10 knob.
-    Knob(&'a FloatParam),
+    /// A float parameter in the binding's own unit ([`Binding::scale`]).
+    Float(&'a FloatParam),
     Switch(&'a BoolParam),
+    /// The reverb's kind: the binding's steps ([`amp_ui::Scale::Steps`]) are its variants.
+    ReverbType(&'a EnumParam<ReverbType>),
 }
 
 impl PluginHost<'_> {
@@ -87,7 +88,7 @@ impl PluginHost<'_> {
         let p = self.params;
         let k = p.knobs(p.style.value());
         match binding {
-            Binding::Amp(control) => Target::Knob(match control {
+            Binding::Amp(control) => Target::Float(match control {
                 AmpControl::Gain => &k.gain,
                 AmpControl::Bass => &k.bass,
                 AmpControl::Mid => &k.mid,
@@ -97,10 +98,23 @@ impl PluginHost<'_> {
             }),
             Binding::Jumped => Target::Switch(&p.jumped),
             Binding::PedalOn => Target::Switch(&p.od_on),
-            Binding::PedalDrive => Target::Knob(&p.od_drive),
-            Binding::PedalTone => Target::Knob(&p.od_tone),
-            Binding::PedalLevel => Target::Knob(&p.od_level),
+            Binding::PedalDrive => Target::Float(&p.od_drive),
+            Binding::PedalTone => Target::Float(&p.od_tone),
+            Binding::PedalLevel => Target::Float(&p.od_level),
             Binding::CabOn => Target::Switch(&p.cab),
+            Binding::AmpOn => Target::Switch(&p.amp_on),
+            Binding::GateOn => Target::Switch(&p.gate_on),
+            Binding::GateThreshold => Target::Float(&p.gate_threshold),
+            Binding::GateRelease => Target::Float(&p.gate_release),
+            Binding::HighPassOn => Target::Switch(&p.high_pass_on),
+            Binding::HighPassHz => Target::Float(&p.high_pass_hz),
+            Binding::LowPassOn => Target::Switch(&p.low_pass_on),
+            Binding::LowPassHz => Target::Float(&p.low_pass_hz),
+            Binding::ReverbOn => Target::Switch(&p.reverb_on),
+            Binding::ReverbType => Target::ReverbType(&p.reverb_type),
+            Binding::ReverbDecay => Target::Float(&p.reverb_decay),
+            Binding::ReverbTone => Target::Float(&p.reverb_tone),
+            Binding::ReverbMix => Target::Float(&p.reverb_mix),
         }
     }
 }
@@ -108,36 +122,46 @@ impl PluginHost<'_> {
 impl Host for PluginHost<'_> {
     fn value(&self, binding: Binding) -> f32 {
         match self.target(binding) {
-            Target::Knob(p) => p.value() / 10.0,
+            Target::Float(p) => binding.scale().travel(p.value()),
             Target::Switch(p) => f32::from(u8::from(p.value())),
+            Target::ReverbType(p) => binding.scale().travel(p.value().to_index() as f32),
         }
     }
 
     fn default_value(&self, binding: Binding) -> f32 {
         match self.target(binding) {
-            Target::Knob(p) => p.default_plain_value() / 10.0,
+            Target::Float(p) => binding.scale().travel(p.default_plain_value()),
             Target::Switch(p) => f32::from(u8::from(p.default_plain_value())),
+            Target::ReverbType(p) => binding
+                .scale()
+                .travel(p.default_plain_value().to_index() as f32),
         }
     }
 
     fn begin(&mut self, binding: Binding) {
         match self.target(binding) {
-            Target::Knob(p) => self.setter.begin_set_parameter(p),
+            Target::Float(p) => self.setter.begin_set_parameter(p),
             Target::Switch(p) => self.setter.begin_set_parameter(p),
+            Target::ReverbType(p) => self.setter.begin_set_parameter(p),
         }
     }
 
     fn set(&mut self, binding: Binding, value: f32) {
         match self.target(binding) {
-            Target::Knob(p) => self.setter.set_parameter(p, value * 10.0),
+            Target::Float(p) => self.setter.set_parameter(p, binding.scale().plain(value)),
             Target::Switch(p) => self.setter.set_parameter(p, value > 0.5),
+            Target::ReverbType(p) => {
+                let i = binding.scale().plain(value) as usize;
+                self.setter.set_parameter(p, ReverbType::from_index(i));
+            }
         }
     }
 
     fn end(&mut self, binding: Binding) {
         match self.target(binding) {
-            Target::Knob(p) => self.setter.end_set_parameter(p),
+            Target::Float(p) => self.setter.end_set_parameter(p),
             Target::Switch(p) => self.setter.end_set_parameter(p),
+            Target::ReverbType(p) => self.setter.end_set_parameter(p),
         }
     }
 
@@ -152,12 +176,12 @@ impl Host for PluginHost<'_> {
         self.setter.end_set_parameter(param);
     }
 
-    fn rack(&self) -> Rack {
-        self.params.rack()
+    fn grid(&self) -> Grid {
+        self.params.grid()
     }
 
-    fn set_rack(&mut self, rack: Rack) {
-        self.params.rack.store(rack.to_bits(), Ordering::Relaxed);
+    fn set_grid(&mut self, grid: Grid) {
+        self.params.set_grid(grid);
     }
 
     fn irs(&self) -> &[String] {
@@ -388,7 +412,7 @@ pub fn create(
                         shared: &shared,
                         gui,
                     };
-                    amp_ui_egui::rack(ui, &mut host);
+                    amp_ui_egui::chain(ui, &mut host);
                 });
         },
     )

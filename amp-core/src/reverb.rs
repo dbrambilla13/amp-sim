@@ -667,13 +667,19 @@ impl Reverb {
     #[inline]
     fn wet(&mut self, x: f32) -> (f32, f32) {
         self.bias = -self.bias;
-        let x = self.input_high_pass[0].high(x);
-        let x = self.input_high_pass[1].high(x);
         if self.kind == ReverbKind::Spring {
+            // The driver's 500 pF does the tank's high-pass.
+            let drive = self.driver.process(x as f64 * DRIVER_VOLTS);
+            let x = (drive / (self.driver_gain * DRIVER_VOLTS)) as f32;
             let a = self.springs[0].process(x, self.stretch, self.bias);
             let b = self.springs[1].process(x, self.stretch, self.bias);
-            return (SPRING_WET * (a + 0.1 * b), SPRING_WET * (b + 0.1 * a));
+            let scale = 1.0 / (self.recovery_gain * RECOVERY_VOLTS);
+            let left = self.recovery[0].process((a + 0.1 * b) as f64 * RECOVERY_VOLTS) * scale;
+            let right = self.recovery[1].process((b + 0.1 * a) as f64 * RECOVERY_VOLTS) * scale;
+            return (SPRING_WET * left as f32, SPRING_WET * right as f32);
         }
+        let x = self.input_high_pass[0].high(x);
+        let x = self.input_high_pass[1].high(x);
 
         self.predelay.write(x);
         let mut v = self.predelay.read(self.predelay_len);

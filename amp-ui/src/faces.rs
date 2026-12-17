@@ -8,7 +8,7 @@ use amp_core::Archetype;
 use crate::face::{
     AmpControl::*, Binding, Control, ControlKind, Face, Ink, Rect, Shape, TextSize, pt,
 };
-use crate::rack::ModuleKind;
+use crate::grid::BlockKind;
 
 /// An amp is a head: wide and low, a handle on top, grille cloth with the name plate (which picks
 /// the model), and below it the control panel with the input, the knobs in one row and the power
@@ -204,6 +204,7 @@ pub fn amp(archetype: Archetype) -> Face {
         height: HEAD_H,
         drawing: &HEAD_DRAWING,
         controls,
+        power: Some(Binding::AmpOn),
     }
 }
 
@@ -255,6 +256,48 @@ static PEDAL: [Control; 5] = [
         Rect::new(66.0, 278.0, 110.0, 322.0),
     )
     .bound(Binding::PedalOn),
+];
+
+/// The reverb pedal: the same enclosure as the overdrive, the kind chosen from a column of
+/// names beside the Tone knob.
+static REVERB_DRAWING: [Shape; 3] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 6.0, PEDAL_W - 10.0, 354.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(102.0, 30.0),
+        text: "CHECK",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Text {
+        at: pt(88.0, 236.0),
+        text: "REVERB",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+];
+
+static REVERB: [Control; 6] = [
+    Control::widget(ControlKind::Led, "Check", Rect::new(65.0, 25.0, 75.0, 35.0))
+        .bound(Binding::ReverbOn),
+    Control::knob("Decay", 54.0, 80.0, 18.0, Binding::ReverbDecay),
+    Control::knob("Mix", 122.0, 80.0, 18.0, Binding::ReverbMix),
+    Control::knob("Tone", 54.0, 160.0, 15.0, Binding::ReverbTone),
+    Control::widget(
+        ControlKind::Choice,
+        "Type",
+        Rect::new(94.0, 128.0, 158.0, 200.0),
+    )
+    .bound(Binding::ReverbType),
+    Control::widget(
+        ControlKind::Footswitch,
+        "On",
+        Rect::new(66.0, 278.0, 110.0, 322.0),
+    )
+    .bound(Binding::ReverbOn),
 ];
 
 /// A 4x12 with the IR loader under it.
@@ -323,21 +366,160 @@ static CAB: [Control; 5] = [
     ),
 ];
 
-/// The face of a module. For the amp, the chosen archetype's.
-pub fn face(kind: ModuleKind, archetype: Archetype) -> Face {
+/// The In block: the guitar's jack and the noise gate.
+const END_W: f32 = 300.0;
+const END_H: f32 = 260.0;
+
+static INPUT_DRAWING: [Shape; 5] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 10.0, END_W - 10.0, END_H - 10.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(END_W / 2.0, 36.0),
+        text: "INPUT",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+    // The jack.
+    Shape::Circle {
+        center: pt(48.0, 130.0),
+        radius: 14.0,
+        ink: Ink::Primary,
+    },
+    Shape::Circle {
+        center: pt(48.0, 130.0),
+        radius: 5.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(184.0, 70.0),
+        text: "NOISE GATE",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+];
+
+static INPUT: [Control; 4] = [
+    Control::widget(
+        ControlKind::Led,
+        "Gate",
+        Rect::new(240.0, 65.0, 250.0, 75.0),
+    )
+    .bound(Binding::GateOn),
+    Control::knob("Threshold", 140.0, 130.0, 22.0, Binding::GateThreshold),
+    Control::knob("Release", 228.0, 130.0, 22.0, Binding::GateRelease),
+    Control::widget(
+        ControlKind::Toggle,
+        "Gate",
+        Rect::new(170.0, 190.0, 198.0, 226.0),
+    )
+    .bound(Binding::GateOn),
+];
+
+/// The Out block: the two filters and the output jack.
+static OUTPUT_DRAWING: [Shape; 7] = [
+    Shape::Rect {
+        rect: Rect::new(10.0, 10.0, END_W - 10.0, END_H - 10.0),
+        radius: 10.0,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(END_W / 2.0, 36.0),
+        text: "OUTPUT",
+        size: TextSize::Title,
+        ink: Ink::Primary,
+    },
+    Shape::Text {
+        at: pt(90.0, 70.0),
+        text: "HIGH-PASS",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Text {
+        at: pt(186.0, 70.0),
+        text: "LOW-PASS",
+        size: TextSize::Small,
+        ink: Ink::Secondary,
+    },
+    Shape::Line(pt(138.0, 62.0), pt(138.0, 230.0), Ink::Secondary),
+    // The jack.
+    Shape::Circle {
+        center: pt(252.0, 130.0),
+        radius: 14.0,
+        ink: Ink::Primary,
+    },
+    Shape::Circle {
+        center: pt(252.0, 130.0),
+        radius: 5.0,
+        ink: Ink::Primary,
+    },
+];
+
+static OUTPUT: [Control; 4] = [
+    Control::knob("Frequency", 90.0, 130.0, 22.0, Binding::HighPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(76.0, 190.0, 104.0, 226.0),
+    )
+    .bound(Binding::HighPassOn),
+    Control::knob("Frequency", 186.0, 130.0, 22.0, Binding::LowPassHz),
+    Control::widget(
+        ControlKind::Toggle,
+        "On",
+        Rect::new(172.0, 190.0, 200.0, 226.0),
+    )
+    .bound(Binding::LowPassOn),
+];
+
+/// The In block's face.
+pub fn input() -> Face {
+    Face {
+        width: END_W,
+        height: END_H,
+        drawing: &INPUT_DRAWING,
+        controls: &INPUT,
+        power: Some(Binding::GateOn),
+    }
+}
+
+/// The Out block's face.
+pub fn output() -> Face {
+    Face {
+        width: END_W,
+        height: END_H,
+        drawing: &OUTPUT_DRAWING,
+        controls: &OUTPUT,
+        power: None,
+    }
+}
+
+/// The face of a block. For the amp, the chosen archetype's.
+pub fn face(kind: BlockKind, archetype: Archetype) -> Face {
     match kind {
-        ModuleKind::Overdrive => Face {
+        BlockKind::Overdrive => Face {
             width: PEDAL_W,
             height: PEDAL_H,
             drawing: &PEDAL_DRAWING,
             controls: &PEDAL,
+            power: Some(Binding::PedalOn),
         },
-        ModuleKind::Amp => amp(archetype),
-        ModuleKind::Cab => Face {
+        BlockKind::Amp => amp(archetype),
+        BlockKind::Cab => Face {
             width: CAB_W,
             height: CAB_H,
             drawing: &CAB_DRAWING,
             controls: &CAB,
+            power: Some(Binding::CabOn),
+        },
+        BlockKind::Reverb => Face {
+            width: PEDAL_W,
+            height: PEDAL_H,
+            drawing: &REVERB_DRAWING,
+            controls: &REVERB,
+            power: Some(Binding::ReverbOn),
         },
     }
 }
@@ -349,8 +531,11 @@ mod tests {
 
     fn all_faces() -> Vec<Face> {
         let mut faces: Vec<Face> = Archetype::ALL.into_iter().map(amp).collect();
-        faces.push(face(ModuleKind::Overdrive, Archetype::default()));
-        faces.push(face(ModuleKind::Cab, Archetype::default()));
+        for kind in BlockKind::ALL {
+            faces.push(face(kind, Archetype::default()));
+        }
+        faces.push(input());
+        faces.push(output());
         faces
     }
 
