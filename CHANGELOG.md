@@ -22,6 +22,15 @@ Pre-release, with everything in 0.3.0-beta.1: the website still offers 0.2.0.
   Californian high-gain head (four preamp stages with a cold clipper, four 6L6s), and
   **Boutique Lead**, inspired by a modern hot-rodded British 50 W (a tight, aggressive cascade,
   two EL34s). Both are modelled from their circuits.
+- **More delays and reverbs**: up to 4 of each, each with its own settings. Reverbs go anywhere
+  in the grid, branches included: the one at the end of the main row, after every branch has
+  merged, is stereo; the others are mono, like a reverb pedal in front of the amp.
+- **Module view**: the rest of the chain stays visible around the open block, blurred; click it
+  to go back to the chain.
+- **CPU meter** in the standalone app, next to IN and OUT: how much of each audio buffer's time
+  the processing takes. It turns red from 80%, close to dropouts.
+- **Equal loudness**: every amp with its knobs at noon now plays at the same volume on a real
+  guitar DI, within 0.1 dB.
 
 ### Italiano
 
@@ -36,6 +45,16 @@ Pre-release, con tutto quello della 0.3.0-beta.1: il sito offre ancora la 0.2.0.
   californiana ad alto guadagno (quattro stadi di preamplificatore con un cold clipper, quattro
   6L6), e **Boutique Lead**, ispirato a un moderno 50 W britannico modificato (una cascata
   compatta e aggressiva, due EL34). Tutti e due sono modellati a partire dal circuito.
+- **Più delay e riverberi**: fino a 4 per tipo, ognuno con le sue regolazioni. I riverberi vanno
+  dove si vuole nella griglia, anche sui rami: quello in fondo alla riga principale, dopo che
+  tutti i rami si sono uniti, è stereo; gli altri sono mono, come un pedale riverbero davanti
+  all'ampli.
+- **Vista modulo**: intorno al blocco aperto resta visibile il resto della catena, sfocato; un
+  clic lì torna alla catena.
+- **Meter CPU** nell'app standalone, accanto a IN e OUT: quanto del tempo di ogni buffer audio
+  serve per il calcolo. Dall'80% diventa rosso, vicino alle interruzioni.
+- **Stesso volume**: tutti gli ampli con le manopole a ore 12 ora suonano allo stesso volume su
+  una vera DI di chitarra, entro 0,1 dB.
 
 ## 0.3.0-beta.1
 
