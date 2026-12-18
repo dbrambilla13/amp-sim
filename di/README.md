@@ -1,42 +1,42 @@
-# DI per i test d'ascolto
+# DIs for listening tests
 
-Registrazioni di chitarra "pulita", presa direttamente senza amplificatore. La cartella è
-ignorata da git, tranne questo file e `fetch.sh`. Convenzione di livello: un campione di 1,0 è
-1 V all'ingresso dell'amplificatore (`amp_core::FULL_SCALE_VOLTS`). Se una registrazione è
-più bassa o più alta di una chitarra vera, correggi con `--input-gain-db`.
+"Clean" guitar recordings, taken directly without an amplifier. The folder is ignored by git,
+except this file and `fetch.sh`. Level convention: a sample of 1.0 is 1 V at the amplifier's
+input (`amp_core::FULL_SCALE_VOLTS`). If a recording is lower or higher than a real guitar,
+correct it with `--input-gain-db`.
 
-## Registrazioni vere
+## Real recordings
 
-`di/fetch.sh` scarica due file del dataset di Alec Wright (DAFx 2019), che sta in un
-repository GPL-3.0. Sono mono, 44,1 kHz, 16 bit, con picchi a circa −5 dBFS. Il modello di
-chitarra non è indicato.
+`di/fetch.sh` downloads two files from Alec Wright's dataset (DAFx 2019), which lives in a
+GPL-3.0 repository. They are mono, 44.1 kHz, 16 bit, peaking at about −5 dBFS. The guitar
+model is not given.
 
-| File | Durata | Chitarra |
+| File | Length | Guitar |
 | --- | --- | --- |
-| `wright-a.wav` | 60 s | da 35 s a 58 s (prima c'è un basso) |
-| `wright-b.wav` | 51 s | da 0 a 49 s |
+| `wright-a.wav` | 60 s | from 35 s to 58 s (a bass comes first) |
+| `wright-b.wav` | 51 s | from 0 to 49 s |
 
 ```sh
 cargo run --release -p amp-cli -- render di/wright-a.wav out.wav --start 35 --end 58 --gain 6 --cab
 ```
 
-## Chitarra sintetica
+## Synthetic guitar
 
-`amp-cli synth` genera circa 22 s di frase di prova: note singole dal piano al forte, un
-accordo di Mi dal piano al forte, un riff di power chord, un arpeggio e un accordo finale.
-Le due versioni hanno lo stesso modello di corda e cambiano solo il pickup.
+`amp-cli synth` generates a test phrase of about 22 s: single notes from soft to loud, an E
+chord from soft to loud, a power chord riff, an arpeggio and a final chord. The two versions
+have the same string model and change only the pickup.
 
-| Pickup | Posizione di default | Risonanza | Picco |
+| Pickup | Default position | Resonance | Peak |
 | --- | --- | --- | --- |
-| `--pickup single` (stile Strato) | manico | ~4,2 kHz | 0,5 V |
-| `--pickup humbucker` (stile Les Paul) | ponte | ~3,0 kHz | 1,0 V |
+| `--pickup single` (Strat style) | neck | ~4.2 kHz | 0.5 V |
+| `--pickup humbucker` (Les Paul style) | bridge | ~3.0 kHz | 1.0 V |
 
 ```sh
 cargo run --release -p amp-cli -- synth di/strat.wav --pickup single
 cargo run --release -p amp-cli -- synth di/lespaul.wav --pickup humbucker
 ```
 
-## Le tue DI
+## Your DIs
 
-Mettile qui: `di/*.wav` resta fuori da git. Annota qui sotto la chitarra, il pickup e
-l'interfaccia, e il guadagno se lo conosci.
+Put them here: `di/*.wav` stays out of git. Note below the guitar, the pickup and the
+interface, and the gain if you know it.

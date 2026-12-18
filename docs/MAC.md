@@ -1,238 +1,234 @@
-# Provare Oxidize Amps in Reaper su Mac
+# Trying Oxidize Amps in Reaper on a Mac
 
-Il plugin è un VST3 per Mac Intel e Apple Silicon. Non è firmato da Apple: il passo 3
-serve a farlo accettare dal Mac. C'è anche un'app standalone: vedi in fondo.
+The plugin is a VST3 for Intel and Apple Silicon Macs. It is not signed by Apple: step 3 makes
+the Mac accept it. There is also a standalone app: see the end.
 
-## Installazione da una versione pubblicata
+## Installing a published version
 
-Il modo più semplice: scarica **Oxidize-Amps-macOS.zip** dal sito
-(https://dbrambilla13.github.io/amp-sim/) o dalle release su GitHub, aprilo e fai doppio clic
-su **Install Oxidize Amps.command**. Installa plugin e app già compilati, toglie la quarantena e
-scarica i quattro IR: niente Rust, niente account. Se il Mac non lo apre, nel Terminale
-scrivi `bash ` (con lo spazio), trascina dentro il file e premi Invio.
+The simplest way: download **Oxidize-Amps-macOS.zip** from the website
+(https://oxidize-amps.vercel.app/) or from the GitHub releases, open it and double-click
+**Install Oxidize Amps.command**. It installs the already built plugin and app, removes the
+quarantine and downloads the four IRs: no Rust, no account. If the Mac does not open it, in
+the Terminal type `bash ` (with the space), drag the file in and press Return.
 
-Per aggiornare all'ultima versione pubblicata, dal Terminale:
+To update to the latest published version, from the Terminal:
 
 ```sh
 bash <(curl -fsSL https://raw.githubusercontent.com/dbrambilla13/amp-sim/main/packaging/macos/install.sh) --release
 ```
 
-Le versioni pubblicate escono di tanto in tanto; per provare `main` o una PR prima, usa i
-metodi qui sotto, che compilano sul Mac.
+Published versions come out now and then; to try `main` or a PR earlier, use the methods
+below, which build on the Mac.
 
-## Installazione senza GitHub (pacchetto)
+## Installing without GitHub (package)
 
-Non serve un account GitHub: basta un pacchetto zip con il codice, per esempio
-`amp-sim-e3eb59f.zip` (il numero è il commit). Te lo prepara Claude, o chi ha il
-repository, con `bash packaging/macos/pack.sh`, e lo mette per esempio su Google Drive.
+No GitHub account is needed: just a zip package with the source, for example
+`amp-sim-e3eb59f.zip` (the number is the commit). Claude, or whoever has the repository,
+makes it with `bash packaging/macos/pack.sh` and puts it on Google Drive, for example.
 
-1. Scarica lo zip e aprilo: esce la cartella `amp-sim-…`.
-2. Doppio clic su **Installa Oxidize Amps.command**. Si apre il Terminale e fa tutto: la
-   prima volta installa Rust e gli strumenti di Xcode, poi compila plugin e app sul tuo
-   Mac, li installa e scarica i quattro IR.
-3. Se il Mac non lo apre («sviluppatore non identificato»): apri il Terminale, scrivi
-   `bash ` (con lo spazio), trascina dentro il file **Installa Oxidize Amps.command** e premi
-   Invio.
+1. Download the zip and open it: the `amp-sim-…` folder comes out.
+2. Double-click **Install Oxidize Amps.command**. The Terminal opens and does everything:
+   the first time it installs Rust and the Xcode tools, then builds plugin and app on your
+   Mac, installs them and downloads the four IRs.
+3. If the Mac does not open it ("unidentified developer"): open the Terminal, type `bash `
+   (with the space), drag in the file **Install Oxidize Amps.command** and press Return.
 
-Per aggiornare: scarica il pacchetto nuovo e rifai il doppio clic. Le compilazioni
-restano in `~/Library/Caches/amp-sim/target`, quindi le volte dopo si ricompila solo
-quello che è cambiato. La cartella dei pacchetti vecchi si può cancellare.
+To update: download the new package and double-click again. Builds stay in
+`~/Library/Caches/amp-sim/target`, so later runs only rebuild what changed. The folders of
+old packages can be deleted.
 
-Serve la connessione a internet: Rust, le librerie e gli IR si scaricano da indirizzi
-pubblici, senza accesso.
+An internet connection is needed: Rust, the libraries and the IRs are downloaded from public
+addresses, with no sign-in.
 
-## Installazione con lo script e GitHub
+## Installing with the script and GitHub
 
-`packaging/macos/install.sh` installa o aggiorna in un colpo il plugin, l'app e i quattro IR
-gratuiti. Compila plugin e app sul tuo Mac dal codice di `main`: la prima volta installa
-Rust e gli strumenti di Xcode e ci mette qualche minuto, le volte dopo molto meno. Le
-build su GitHub non si usano più di default, perché i minuti macOS di GitHub Actions
-sono finiti e costano.
+`packaging/macos/install.sh` installs or updates the plugin, the app and the four free IRs in
+one go. It builds plugin and app on your Mac from the code of `main`: the first time it
+installs Rust and the Xcode tools and takes a few minutes, later much less. The GitHub builds
+are no longer used by default, because GitHub Actions' macOS minutes ran out and cost money.
 
-Se `gh` è già installato e hai già fatto l'accesso (dopo il primo giro), basta una riga
-nel Terminale, senza scaricare niente:
+If `gh` is already installed and signed in (after the first run), one line in the Terminal is
+enough, without downloading anything:
 
 ```sh
 bash <(gh api -H 'Accept: application/vnd.github.raw' repos/dbrambilla13/amp-sim/contents/packaging/macos/install.sh)
 ```
 
-Per non doverla ricordare, aggiungila una volta come comando `ampsim-update`:
+So you do not have to remember it, add it once as the `ampsim-update` command:
 
 ```sh
 echo "alias ampsim-update=\"bash <(gh api -H 'Accept: application/vnd.github.raw' repos/dbrambilla13/amp-sim/contents/packaging/macos/install.sh)\"" >> ~/.zshrc
 ```
 
-La prima volta, o senza `gh`:
+The first time, or without `gh`:
 
-1. Su GitHub apri `packaging/macos/install.sh` nel repository `amp-sim` e premi
-   **Download raw file** (l'icona con la freccia in alto a destra del file).
-2. Nel Terminale:
+1. On GitHub open `packaging/macos/install.sh` in the `amp-sim` repository and press
+   **Download raw file** (the arrow icon at the top right of the file).
+2. In the Terminal:
 
    ```sh
    bash ~/Downloads/install.sh
    ```
 
-Il repository è privato, quindi lo script scarica tramite la GitHub CLI (`gh`): se manca
-la installa con Homebrew (o ti dice dove scaricarla), e la prima volta ti fa accedere a
-GitHub dal browser. Per aggiornare basta rilanciarlo. Altre opzioni:
+The script downloads through the GitHub CLI (`gh`), a leftover from when the repository was
+private: if it is missing it installs it with Homebrew (or tells you where to get it), and
+the first time it has you sign in to GitHub in the browser. To update, run it again. Other
+options:
 
-- `--branch NOME` compila un branch, per esempio quello di una PR, così la senti prima
-  del merge: `ampsim-update --branch claude/plexi-v2-bypass`. Per tornare a `main`
-  rilancia senza opzioni.
-- `--ci` scarica l'ultima build verde da GitHub Actions invece di compilare: serve che
-  qualcuno abbia lanciato a mano il workflow **macOS VST3** (**Run workflow**) negli
-  ultimi 30 giorni.
-- `--no-app`, `--no-vst3` e `--no-irs` saltano una parte.
+- `--branch NAME` builds a branch, for example a PR's, so you hear it before the merge:
+  `ampsim-update --branch claude/plexi-v2-bypass`. To go back to `main`, run it again
+  without options.
+- `--ci` downloads the latest green build from GitHub Actions instead of building: someone
+  must have started the **macOS VST3** workflow by hand (**Run workflow**) in the last 30
+  days.
+- `--no-app`, `--no-vst3` and `--no-irs` skip a part.
 
-Se la prima volta si apre una finestra per gli strumenti da riga di comando di Xcode,
-installali e rilancia lo script.
+If the first time a window opens for Xcode's command line tools, install them and run the
+script again.
 
-Senza script, i passi a mano sono questi (servono una build sulla pagina Actions).
+Without the script, these are the steps by hand (they need a build on the Actions page).
 
-## 1. Scarica il plugin
+## 1. Download the plugin
 
-1. Su GitHub apri il repository `amp-sim`, scheda **Actions**, workflow **macOS VST3**.
-2. Apri l'ultima esecuzione con la spunta verde sul branch `main`.
-3. In fondo, in **Artifacts**, scarica **Oxidize-Amps-VST3-macOS**.
-4. Apri lo zip scaricato e poi lo zip che contiene: esce la cartella `Oxidize Amps.vst3`.
+1. On GitHub open the `amp-sim` repository, **Actions** tab, **macOS VST3** workflow.
+2. Open the latest run with the green tick on the `main` branch.
+3. At the bottom, under **Artifacts**, download **Oxidize-Amps-VST3-macOS**.
+4. Open the downloaded zip and then the zip inside it: the `Oxidize Amps.vst3` folder comes
+   out.
 
-## 2. Mettilo al suo posto
+## 2. Put it in place
 
-Nel Finder: menu **Vai › Vai alla cartella…**, scrivi `~/Library/Audio/Plug-Ins/VST3` e
-trascina lì dentro `Oxidize Amps.vst3`.
+In the Finder: menu **Go › Go to Folder…**, type `~/Library/Audio/Plug-Ins/VST3` and drag
+`Oxidize Amps.vst3` in there.
 
-## 3. Sbloccalo
+## 3. Unblock it
 
-Apri **Terminale** e incolla:
+Open **Terminal** and paste:
 
 ```sh
 xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Oxidize Amps.vst3"
 ```
 
-Senza questo passo macOS lo blocca perché è scaricato da internet e non è firmato da Apple.
+Without this step macOS blocks it because it was downloaded from the internet and is not
+signed by Apple.
 
 ## 4. In Reaper
 
-1. **Reaper › Settings › Plug-ins › VST**: premi **Re-scan**.
-2. Crea una traccia, scegli l'ingresso della chitarra nella scheda audio e arma il
-   monitoraggio (l'icona dell'altoparlante sulla traccia).
-3. **FX** sulla traccia: aggiungi **VST3: Oxidize Amps (Oxidize Amps)**. Si apre la sua finestra:
-   l'ingresso e lo stile in alto, poi un cursore per controllo, in fondo la cassa.
-   Doppio clic su un cursore per riportarlo al default. Il pulsante **UI** di Reaper
-   passa alla vista generica.
-4. La cassa è nel plugin: scegli l'IR nel menu in fondo (vedi sotto). Se dopo il
-   plugin usi una cassa vera, togli la spunta a **Cabinet**.
-5. **Settings › Device**: un buffer da 64 o 128 campioni tiene bassa la latenza. Se
-   senti click, passa a 128 o 256.
+1. **Reaper › Settings › Plug-ins › VST**: press **Re-scan**.
+2. Create a track, choose the guitar input on the audio interface and arm monitoring (the
+   speaker icon on the track).
+3. **FX** on the track: add **VST3: Oxidize Amps (Oxidize Amps)**. Its window opens: the
+   chain of blocks between In and Out (see the [user guide](https://oxidize-amps.vercel.app/guide.html)).
+   Reaper's **UI** button switches to the generic view.
+4. The cabinet is in the plugin: pick the IR in the cabinet block (see below). If you use a
+   real cabinet after the plugin, switch the cabinet block off.
+5. **Settings › Device**: a 64 or 128 sample buffer keeps latency low. If you hear clicks,
+   go to 128 or 256.
 
-## IR delle casse
+## Cabinet IRs
 
-Senza cassa il suono è aspro. Il plugin e l'app leggono gli IR (file `.wav`) dalla
-cartella **Musica › Oxidize Amps › IR** (`~/Music/Oxidize Amps/IR`), che creano da soli: il
-pulsante **Folder** nella finestra la apre nel Finder. Mettici gli IR che vuoi, poi
-premi **↻** e scegli il file nel menu. La scelta si salva col progetto; la prima volta
-il plugin prende il primo file della cartella. Gli IR più lunghi di 0,5 s vengono
-tagliati.
+Without a cabinet the sound is harsh. The plugin and the app read the IRs (`.wav` files) from
+the folder **Music › Oxidize Amps › IR** (`~/Music/Oxidize Amps/IR`), which they create
+themselves: the **Folder** button in the window opens it in the Finder. Put in the IRs you
+like, then press **↻** and pick the file in the menu. The choice is saved with the project;
+the first time the plugin takes the folder's first file. IRs longer than 0.5 s are cut.
 
-`install.sh` scarica quattro IR gratuiti, uno per stile (repository `fnpngn/IR`), con
-nomi che dicono stile e cassa:
+`install.sh` downloads four free IRs, one per style (repository `fnpngn/IR`), with names
+that say style and cabinet:
 
-| Stile | IR | Cassa |
+| Style | IR | Cabinet |
 | --- | --- | --- |
 | Top Boost 30 | `Chime - Vox AC30.wav` | Vox AC30 2x12 (DYNAX) |
 | Blackface Twin | `Clean - Fender Twin Reverb.wav` | Fender Twin Reverb 2x12 (DYNAX) |
 | Plexi 59 | `Crunch - Marshall 1960AHW.wav` | Marshall 1960AHW 4x12, Greenback (DYNAX) |
-| Brit 800 | `Lead - 4x12 V30.wav` | 4x12 britannico con Vintage 30 (SMG) |
-| Wreck Express | `Crunch - Marshall 1960AHW.wav` | la stessa del Crunch, finché non ne scegliamo una sua |
-| Lead 6160 | `Lead - 4x12 V30.wav` | la stessa del Lead (4x12 con Vintage 30) |
+| Brit 800 | `Lead - 4x12 V30.wav` | British 4x12 with Vintage 30 (SMG) |
+| Wreck Express | `Crunch - Marshall 1960AHW.wav` | the same as the Crunch, until we choose one of its own |
+| Lead 6160 | `Lead - 4x12 V30.wav` | the same as the Lead (4x12 with Vintage 30) |
 
-Si spengono in pochi millisecondi e lasciano passare l'attacco delle note. Gli IR Allure
-scaricati dalle versioni precedenti restano nella cartella: si possono cancellare.
+They die away in a few milliseconds and let the notes' attack through. The Allure IRs
+downloaded by earlier versions stay in the folder: they can be deleted.
 
-La cassa del plugin non aggiunge latenza. Volendo si può ancora usare **ReaVerb** dopo il
-plugin (con **Cabinet** spento): **Add › File**, solo **Wet**, **ZL** attivo.
+The plugin's cabinet adds no latency. You can still use **ReaVerb** after the plugin (with
+the cabinet off): **Add › File**, **Wet** only, **ZL** on.
 
-## Livello d'ingresso
+## Input level
 
-1. Premi **Auto** accanto a **Input** e, per i sei secondi del conto alla rovescia
-   ("Play! 6 s"), suona forte come suoni di solito. Oxidize Amps regola Input perché le
-   pennate più forti arrivino all'ampli a circa 1 V, come da una humbucker suonata forte.
-   Se non arriva niente lo dice e Input non cambia.
-2. A mano: Input a +12 dB vuol dire pennate forti a −12 dBFS sul meter della traccia.
-   Se l'ampli satura poco alza Input; se rompe troppo presto, abbassalo.
+1. Press **Auto** next to **Input** and, for the six-second countdown ("Play! 6 s"), play as
+   hard as you usually do. Oxidize Amps sets Input so that the hardest picks reach the amp at
+   about 1 V, like a humbucker played hard. If nothing arrives it says so and Input does not
+   change.
+2. By hand: Input at +12 dB means hard picks at −12 dBFS on the track's meter. If the amp
+   saturates too little raise Input; if it breaks up too early, lower it.
 
-Ogni stile ricorda le sue manopole e il suo Output: passando da uno stile all'altro
-ritrovi le regolazioni di ciascuno. Output parte da 0 dB per tutti: a ore 12 gli stili
-escono allo stesso volume.
+Each style remembers its knobs and its Output: switching from one style to another you find
+each one's settings. Output starts at 0 dB for all: at noon the styles come out at the same
+loudness.
 
-Se cambi Gain, Master o cassa e il volume cambia molto, premi **Auto** accanto a
-**Output** e suona per sei secondi come suonerai: Output si regola perché il suono arrivi
-al volume comune a tutti gli stili (−18 LUFS). Agisce solo quando lo premi.
+If you change Gain, Master or cabinet and the loudness changes a lot, press **Auto** next to
+**Output** and play for six seconds as you will play: Output adjusts so the sound reaches the
+loudness shared by all styles (−18 LUFS). It acts only when you press it.
 
 ## Live
 
-- **Livelli**: con tutte le manopole a ore 12 gli stili escono allo stesso volume,
-  circa −18 LUFS. Alzando il Master il volume cresce come su un ampli vero: sul
-  Clean fino a 20 dB. Usa **Output** (o il suo **Auto**) per rimettere a posto il livello, e tieni
-  d'occhio il meter del master di Reaper (sopra 0 dBFS la scheda distorce).
-- **CPU**: per blocco il plugin usa in media il 20–35% di un core di un computer recente
-  (misura su Linux; un Mac Apple Silicon di solito è più veloce), con picchi entro il
-  65%, a qualsiasi sample rate: a 88,2–96 kHz sovracampiona 2× invece di 4×.
-- **Latenza**: il plugin non ne aggiunge (nessun lookahead).
-- **Cambio di Style**: azzera il preamplificatore, quindi fa un piccolo stacco. Cambialo
-  tra un pezzo e l'altro, non mentre suoni.
-- **Stato salvato**: Reaper salva i controlli nel progetto. Per avere i tuoi suoni a
-  portata salva dei preset dal menu **+** della finestra FX.
+- **Levels**: with every knob at noon the styles come out at the same loudness, about
+  −18 LUFS. Raising the Master the loudness grows as on a real amp: on the Clean up to 20 dB.
+  Use **Output** (or its **Auto**) to put the level right, and keep an eye on Reaper's master
+  meter (above 0 dBFS the interface distorts).
+- **CPU**: per block the plugin uses on average 20–35% of one core of a recent computer
+  (measured on Linux; an Apple Silicon Mac is usually faster), with peaks within 65%, at any
+  sample rate: at 88.2–96 kHz it oversamples 2× instead of 4×.
+- **Latency**: the plugin adds none (no lookahead).
+- **Changing Style**: resets the preamp, so it makes a small gap. Change it between songs,
+  not while you play.
+- **Saved state**: Reaper saves the controls in the project. To have your sounds at hand,
+  save presets from the **+** menu of the FX window.
 
-## Cosa c'è e cosa manca
+## What is there and what is missing
 
-- Style, Gain, Bass, Mid, Treble, Presence, Master, Input e Output funzionano. Il
-  Master spinge il finale: dal Chime che rompe già a ore 12 al Clean, che resta pulito
-  fino a circa 7.
-- Speaker load (attivo di default) carica il finale con un altoparlante simulato: più
-  bassi sulla risonanza e più acuti, soprattutto sul Chime. Spegnilo se dopo il plugin
-  usi una cassa vera.
-- L'interfaccia è semplice: l'ingresso, i tre stili, un cursore per controllo, la cassa.
-- **Guitar on: Input 1 / Input 2** sceglie su quale dei due canali di una traccia
-  stereo (o della scheda, nell'app) c'è la chitarra. L'ampli è mono: l'altro canale
-  non si usa.
-- Licenza: GPLv3, software libero (vedi `LICENSE`).
+- Style, Gain, Bass, Mid, Treble, Presence, Master, Input and Output work. The Master pushes
+  the power amp: from the Chime, which already breaks up at noon, to the Clean, which stays
+  clean up to about 7.
+- Speaker load (on by default) loads the power amp with a simulated speaker: more bass at
+  the resonance and more treble, especially on the Chime. Switch it off if you use a real
+  cabinet after the plugin.
+- **Guitar on: Input 1 / Input 2** chooses which of a stereo track's two channels (or the
+  interface's, in the app) carries the guitar. The amp is mono: the other channel is not
+  used.
+- Licence: GPLv3, free software (see `LICENSE`).
 
-## App standalone
+## Standalone app
 
-Per suonare senza Reaper: l'ampli e la cassa (vedi «IR delle casse») tra l'ingresso e
-l'uscita della scheda audio, con la sua configurazione audio come le app dei simulatori
-d'ampli. Lo script di installazione la installa insieme al plugin; a mano:
+To play without Reaper: the amp and the cabinet (see "Cabinet IRs") between the audio
+interface's input and output, with its own audio settings like amp simulator apps. The
+install script installs it together with the plugin; by hand:
 
-1. Su GitHub, scheda **Actions**, workflow **macOS VST3**, ultima esecuzione verde su
-   `main`: scarica **Oxidize-Amps-App-macOS** e aprilo fino ad avere `Oxidize Amps.app`.
-2. Trascinalo in **Applicazioni**, poi nel Terminale:
+1. On GitHub, **Actions** tab, **macOS VST3** workflow, latest green run on `main`: download
+   **Oxidize-Amps-App-macOS** and open it until you have `Oxidize Amps.app`.
+2. Drag it into **Applications**, then in the Terminal:
 
    ```sh
    xattr -dr com.apple.quarantine "/Applications/Oxidize Amps.app"
    ```
 
-3. Aprila. La prima volta macOS chiede l'accesso al microfono: consenti, altrimenti
-   l'ingresso resta muto. Se l'hai negato: **Impostazioni di Sistema › Privacy e
-   sicurezza › Microfono**.
-4. Premi **Audio settings** in alto a destra (si apre da solo se l'audio non parte) e
-   scegli:
-   - **Input device** e **Output device**: la scheda audio (o *System default*, i
-     dispositivi scelti in Impostazioni di Sistema › Suono);
-   - **Guitar on**: l'ingresso della scheda a cui è collegata la chitarra. L'ampli è
-     mono, gli altri ingressi non si usano;
-   - **Outputs**: la coppia d'uscite su cui suonare (di solito 1–2);
-   - **Sample rate**: *Device default* va bene;
-   - **Buffer**: 128 campioni. Più basso = meno latenza e più CPU; se senti click,
-     alzalo.
+3. Open it. The first time macOS asks for microphone access: allow it, otherwise the input
+   stays silent. If you denied it: **System Settings › Privacy & Security › Microphone**.
+4. Press **Audio settings** at the top right (it opens by itself if the audio does not start)
+   and choose:
+   - **Input device** and **Output device**: the audio interface (or *System default*, the
+     devices chosen in System Settings › Sound);
+   - **Guitar on**: the interface input the guitar is plugged into. The amp is mono, the
+     other inputs are not used;
+   - **Outputs**: the output pair to play on (usually 1–2);
+   - **Sample rate**: *Device default* is fine;
+   - **Buffer**: 128 samples. Lower = less latency and more CPU; if you hear clicks, raise
+     it.
 
-   Ogni cambio riapre l'audio subito. Tutto, controlli compresi, si salva e si riapre
-   all'avvio.
+   Every change reopens the audio at once. Everything, controls included, is saved and
+   reopened at start-up.
 
-In cima alla finestra la riga verde dice cosa è aperto (sample rate, buffer, latenza,
-dispositivi e canali), o in rosso perché l'audio non parte. I misuratori **In** e **Out**
-mostrano il segnale: se suonando **In** non si muove, l'ingresso scelto non è quello della
-chitarra (o manca il permesso del microfono); se **In** si muove e non senti nulla,
-controlla **Outputs** e il volume della scheda. **In** dovrebbe arrivare a circa −12 dB
-sulle pennate forti: regola il gain della scheda.
-
+At the top of the window the green line says what is open (sample rate, buffer, latency,
+devices and channels), or in red why the audio does not start. The **In** and **Out** meters
+show the signal: if **In** does not move while you play, the chosen input is not the
+guitar's (or the microphone permission is missing); if **In** moves and you hear nothing,
+check **Outputs** and the interface's volume. **In** should reach about −12 dB on hard
+picks: adjust the interface's gain.

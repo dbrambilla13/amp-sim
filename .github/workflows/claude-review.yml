@@ -63,7 +63,7 @@ jobs:
             marker="<!-- claude-review:round-limit -->"
             if ! gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq '.[].body' | grep -qF "$marker"; then
               gh api "repos/$REPO/issues/$PR/comments" -f body="$marker
-          La revisione automatica si è fermata: questa pull request ha già avuto $rounds correzioni automatiche. Serve il tuo intervento; il merge resta a te."
+          Automatic review stopped: this pull request has already had $rounds automatic fixes. It needs you now; the merge is yours."
             fi
             skip "Fix round limit reached on PR #$PR."
           fi
@@ -112,16 +112,16 @@ jobs:
                steward skill until they pass, commit on this branch with a message whose last line
                is exactly `Review-Round: auto`, and `git push origin HEAD:${{ steps.gate.outputs.head }}`.
                Reply on each Claude thread you addressed. Return pushed_fix.
-            5. If a fix would change a design decision, or you cannot fix it, comment on the PR in
-               Italian saying what and why, and return needs_owner.
+            5. If a fix would change a design decision, or you cannot fix it, comment on the PR
+               saying what and why, and return needs_owner.
             6. If CI is success and there is nothing to fix, return merge. Do not merge yourself: a
                later step does it after checking the PR again.
 
             Never merge, enable auto-merge, force-push, rebase, or skip or loosen a test. Write PR
-            comments in Italian and end each with:
+            comments in English and end each with:
 
             ---
-            _Revisione automatica di Claude Code_
+            _Automatic review by Claude Code_
           claude_args: >-
             --max-turns 80
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(cargo:*),Bash(rustup:*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr checks:*),Bash(gh run view:*),Bash(gh api:*)"

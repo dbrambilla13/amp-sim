@@ -1,1259 +1,1250 @@
-# Oxidize Amps: documento di progetto
+# Oxidize Amps: design document
 
-Il nome del progetto è **Oxidize Amps** (prima «Amp Sim»): ossidare, arrugginire, richiama
-Rust. Gli id del plugin (VST3, CLAP, bundle id dell'app) e la cartella delle impostazioni restano
-quelli di «Amp Sim», così progetti e impostazioni salvati si riaprono.
+The project's name is **Oxidize Amps** (formerly "Amp Sim"): to oxidize, to rust, a nod to
+Rust. The plugin ids (VST3, CLAP, the app's bundle id) and the settings folder keep the
+"Amp Sim" ones, so saved projects and settings still open.
 
-Un amplificatore per chitarra **idealizzato**, simulato a partire dal circuito, che
-elabora l'audio in tempo reale. Scritto in Rust.
+An **idealized** guitar amplifier, simulated from the circuit, that processes audio in real
+time. Written in Rust.
 
-## Obiettivo
+## Goal
 
-1. **La sensazione al tocco viene prima di tutto.** Il modello deve rispondere
-   alla dinamica della mano e al volume della chitarra come un amplificatore a
-   valvole.
-2. **Il suono deve essere simile allo stile di riferimento**, non la copia di un
-   esemplare. Le imperfezioni dei modelli originali (ronzio, rumore, tolleranze,
-   invecchiamento) non servono.
-3. **Tempo reale**: latenza bassa e costo di CPU sostenibile in un plugin.
+1. **Touch feel comes first.** The model must respond to picking dynamics and to the
+   guitar's volume knob like a tube amplifier.
+2. **The sound must resemble the reference style**, not copy one specimen. The flaws of
+   the original models (hum, noise, tolerances, ageing) are not wanted.
+3. **Real time**: low latency and a CPU cost a plugin can afford.
 
-## Fuori dal progetto
+## Out of scope
 
-- **Modello della cassa**: la cassa non si modella. Il plugin ha un convolutore
-  per un IR registrato scelto dal musicista (vedi «Cassa»), che si spegne quando
-  dopo c'è una cassa vera. Nessun IR è incluso: quelli gratuiti trovati non si
-  possono ridistribuire.
-- **Tremolo e vibrato** (anche quelli del Twin Reverb). Il riverbero c'è: vedi «Riverbero».
-- Rumore, ronzio, microfonicità.
+- **Cabinet model**: the cabinet is not modelled. The plugin has a convolver for a recorded
+  IR chosen by the musician (see "Cabinet"), switched off when a real cabinet follows. No IR
+  is included: the free ones we found cannot be redistributed.
+- **Tremolo and vibrato** (the Twin Reverb's too). There is a reverb: see "Reverb".
+- Noise, hum, microphonics.
 
-## Gli archetipi
+## The archetypes
 
-Nel codice e nei documenti si usano nomi descrittivi (gli archetipi). Verso l'utente
-ogni stile ha un nome che richiama il soprannome o il numero di modello dell'originale
-senza il marchio, come i pedali overdrive (Scream 808, Gold Horse…): Vox, Fender,
-Marshall e gli altri sono marchi e restano solo come riferimento tecnico. Il nome mostrato
-cambia solo in `Archetype::display_name` e nei `#[name]` del plugin: gli id restano.
+Code and docs use descriptive names (the archetypes). Towards the user each style has a
+name that evokes the original's nickname or model number without the brand, like the
+overdrive pedals (Scream 808, Gold Horse…): Vox, Fender, Marshall and the others are
+trademarks and appear only as technical references. The shown name changes only in
+`Archetype::display_name` and in the plugin's `#[name]`s: the ids stay.
 
-| Nome | Nome mostrato | Riferimento | Preamplificatore | Tone stack | Finale | Dove satura |
+| Name | Shown name | Reference | Preamp | Tone stack | Power amp | Where it saturates |
 | --- | --- | --- | --- | --- | --- | --- |
-| British Chime | Top Boost 30 | Vox AC30 Top Boost | ECC83, canale Top Boost | valori Top Boost nella forma FMV degli AC30 successivi | 4× EL84 in classe AB polarizzati di catodo, senza controreazione globale | soprattutto nel finale; comprime presto |
-| American Clean | Blackface Twin | Fender Twin Reverb (blackface) | 12AX7, canale Vibrato | FMV con valori Fender: medi bassi | 4× 6L6 con controreazione | quasi solo a volume alto; resta pulito a lungo |
-| British Crunch | Plexi 59 | Marshall Plexi (1959 Super Lead) | due triodi 12AX7 in cascata (canali uniti), cathode follower | FMV con valori Marshall dopo il cathode follower: medi alti | 4× EL34 con controreazione e presence | nel preamplificatore e, a master alto, nel finale |
-| British Lead | Brit 800 | Marshall JCM800 2203 | tre triodi 12AX7 in cascata, il secondo è un cold clipper; cathode follower | come il Crunch | come il Crunch; il Master è il master volume | nel preamplificatore; il finale entra sopra Master 5 |
-| Boutique Crunch | Wreck Express | Trainwreck Express | tre triodi 12AX7 in cascata, tone stack subito dopo il primo, nessun cathode follower | FMV con condensatori Marshall, Bass da 250k e Mid da 50k, pilotato dalla placca: Treble e Mid decidono quanto spingono gli stadi dopo | 2× EL34 su 3,4k, poca controreazione (4 dB), presence e master | nel preamplificatore; dal country rock pulito-crunch al lead |
-| Modern High Gain | Lead 6160 | Peavey 5150 (canale lead) | quattro triodi 12AX7 in cascata, il secondo è un cold clipper; condensatori piccoli tra gli stadi e sulle placche; cathode follower | FMV dopo il cathode follower, slope 47k | 4× 6L6 con controreazione e presence; il Master è il post gain | tutto nel preamplificatore |
-| American Lead | Solo 100 | Soldano SLO-100 (canale Overdrive) | quattro triodi 12AX7 in cascata, il terzo è un cold clipper da 39k dietro un partitore 470k / 1M; cathode follower | come il Lead, slope 47k | 4× 6L6 su 2,2k con controreazione forte (14 dB dallo schema, 22 tarata sulle catture NAM) e presence | tutto nel preamplificatore |
-| Boutique Lead | Little Box | Friedman Small Box (canale 2) | tre triodi 12AX7 in cascata, il secondo polarizzato freddo (10k) ma bypassato; cathode follower | come il Lead | 2× EL34 su 3,4k con controreazione (22 dB, tarata sulle catture NAM) e presence | tutto nel preamplificatore |
+| British Chime | Top Boost 30 | Vox AC30 Top Boost | ECC83, Top Boost channel | Top Boost values in the FMV form of later AC30s | 4× EL84 in class AB, cathode biased, no global feedback | mostly in the power amp; compresses early |
+| American Clean | Blackface Twin | Fender Twin Reverb (blackface) | 12AX7, Vibrato channel | FMV with Fender values: low mids | 4× 6L6 with feedback | almost only at high volume; stays clean a long way |
+| British Crunch | Plexi 59 | Marshall Plexi (1959 Super Lead) | two cascaded 12AX7 triodes (channels jumped), cathode follower | FMV with Marshall values after the cathode follower: high mids | 4× EL34 with feedback and presence | in the preamp and, at high master, in the power amp |
+| British Lead | Brit 800 | Marshall JCM800 2203 | three cascaded 12AX7 triodes, the second a cold clipper; cathode follower | like the Crunch | like the Crunch; Master is the master volume | in the preamp; the power amp joins above Master 5 |
+| Boutique Crunch | Wreck Express | Trainwreck Express | three cascaded 12AX7 triodes, tone stack right after the first, no cathode follower | FMV with Marshall capacitors, 250k Bass and 50k Mid, driven by the plate: Treble and Mid decide how hard the later stages are pushed | 2× EL34 into 3.4k, little feedback (4 dB), presence and master | in the preamp; from clean-crunch country rock to lead |
+| Modern High Gain | Lead 6160 | Peavey 5150 (lead channel) | four cascaded 12AX7 triodes, the second a cold clipper; small capacitors between stages and on the plates; cathode follower | FMV after the cathode follower, 47k slope | 4× 6L6 with feedback and presence; Master is the post gain | all in the preamp |
+| American Lead | Solo 100 | Soldano SLO-100 (Overdrive channel) | four cascaded 12AX7 triodes, the third a 39k cold clipper behind a 470k / 1M divider; cathode follower | like the Lead, 47k slope | 4× 6L6 into 2.2k with strong feedback (14 dB from the schematic, 22 fitted to the NAM captures) and presence | all in the preamp |
+| Boutique Lead | Little Box | Friedman Small Box (channel 2) | three cascaded 12AX7 triodes, the second biased cold (10k) but bypassed; cathode follower | like the Lead | 2× EL34 into 3.4k with feedback (22 dB, fitted to the NAM captures) and presence | all in the preamp |
 
-Un archetipo è una **configurazione** di moduli comuni (quali, in che ordine, con
-quali valori), non un motore a parte. Il British Lead è stato aggiunto così: una
-configurazione nuova, più un terzo stadio facoltativo nella catena e una variante della
-rete del Gain.
+An archetype is a **configuration** of shared modules (which ones, in what order, with
+what values), not a separate engine. The British Lead was added that way: a new
+configuration, plus an optional third stage in the chain and a variant of the Gain network.
 
-## Controlli uguali per tutti
+## Controls shared by all
 
-| Controllo | Significato | Note per archetipo |
+| Control | Meaning | Notes per archetype |
 | --- | --- | --- |
-| Style | archetipo | |
-| Gain | saturazione del preamplificatore | |
-| Bass, Mid, Treble | tone stack dell'archetipo | il Top Boost non ha Mid: al posto della 10k fissa c'è un potenziometro lineare da 20k, che a ore 12 vale 10k |
-| Presence | alti nel finale | sul British Chime sostituisce il Cut, invertito; sul Twin (che non ha Presence) agisce sulla controreazione come sugli altri |
-| Master | quanto si spinge il finale | il Plexi non ha master: a 10 si comporta come il Plexi a volume pieno |
-| Output | livello d'uscita | non cambia il suono |
-| Speaker load | carico di altoparlante simulato | attivo di default |
+| Style | archetype | |
+| Gain | preamp saturation | |
+| Bass, Mid, Treble | the archetype's tone stack | the Top Boost has no Mid: in place of the fixed 10k there is a 20k linear pot, worth 10k at noon |
+| Presence | highs in the power amp | on the British Chime it replaces the Cut, inverted; on the Twin (which has no Presence) it acts on the feedback as on the others |
+| Master | how hard the power amp is pushed | the Plexi has no master: at 10 it behaves like the Plexi at full volume |
+| Output | output level | does not change the sound |
+| Speaker load | simulated speaker load | on by default |
 
-Le manopole vanno da 0 a 10. Per ogni archetipo la mappatura è calibrata perché
-con tutto a ore 12 suoni **tipico** di quell'amplificatore.
+Knobs go from 0 to 10. For each archetype the mapping is calibrated so that with everything
+at noon it sounds **typical** of that amplifier.
 
-Nel plugin ogni ampli ha tutti e sei i controlli (vedi «Interfaccia»): quelli del
-pannello originale con i loro nomi e nel loro ordine; quelli che l'originale non ha
-sono disegnati in grigio, nel posto che avrebbero su un pannello della stessa famiglia. Funzionano come gli altri:
-i progetti salvati suonano come prima. Il motore resta lo stesso per tutti.
+In the plugin every amp has all six controls (see "Interface"): the original panel's, with
+their names and in their order; those the original lacks are drawn in grey, where they would
+sit on a panel of the same family. They work like the others: saved projects sound as
+before. The engine is the same for all.
 
-## La sensazione al tocco
+## Touch feel
 
-Sono i fenomeni che il modello deve riprodurre con fedeltà, anche dove il resto
-è semplificato:
+These are the phenomena the model must reproduce faithfully, even where the rest is
+simplified:
 
-1. **Corrente di griglia e bias shift** nei triodi: con la pennata forte la
-   griglia conduce, il condensatore di accoppiamento si carica e il punto di
-   lavoro si sposta. Il suono si rompe sull'attacco e "si riapre" mentre la nota
-   decade. Serve un modello del triodo con la corrente di griglia (Koren o
-   Dempwolf) e i condensatori di accoppiamento nel circuito, non un waveshaper
-   statico.
-2. **Condensatori di bypass dei catodi**: la loro carica cambia guadagno e
-   risposta con la dinamica.
-3. **Sag dell'alimentazione**: sugli accordi forti la tensione cala e
-   l'amplificatore comprime, poi recupera. Forte su British Chime (raddrizzatore
-   a valvola GZ34), medio su British Crunch (raddrizzatore a diodi, ma finale
-   spinto), quasi assente su American Clean.
-4. **Compressione del finale**: dipende dalla controreazione (nessuna sul Chime,
-   media sul Crunch, forte sul Clean).
-5. **Volume della chitarra**: abbassandolo il suono torna pulito senza perdere
-   brillantezza. Lo ottengono i punti 1–4 se l'ingresso ha l'impedenza giusta;
-   valutare una piccola simulazione del potenziometro di volume e del cavo
-   (opzionale).
-6. **Niente aliasing**: la saturazione genera armoniche sopra Nyquist, quindi le
-   parti non lineari girano sovracampionate (4× di default; 1, 2 e 8 selezionabili).
-7. **Latenza**: nessun lookahead. Il sovracampionamento usa filtri IIR half-band
-   polifase (lo schema di HIIR di Laurent de Soras): ritardo di pochi campioni,
-   fase non lineare solo vicino a Nyquist, nessuna latenza da dichiarare all'host.
+1. **Grid current and bias shift** in the triodes: on a hard pick the grid conducts, the
+   coupling capacitor charges and the operating point moves. The sound breaks up on the
+   attack and "opens up" again as the note decays. This needs a triode model with grid
+   current (Koren or Dempwolf) and the coupling capacitors in the circuit, not a static
+   waveshaper.
+2. **Cathode bypass capacitors**: their charge changes gain and response with the dynamics.
+3. **Power-supply sag**: on loud chords the voltage drops and the amp compresses, then
+   recovers. Strong on British Chime (GZ34 tube rectifier), medium on British Crunch (diode
+   rectifier, but a pushed power amp), almost absent on American Clean.
+4. **Power-amp compression**: depends on the feedback (none on the Chime, medium on the
+   Crunch, strong on the Clean).
+5. **Guitar volume**: turning it down cleans the sound up without losing sparkle. Points 1–4
+   give this if the input has the right impedance; consider a small simulation of the volume
+   pot and the cable (optional).
+6. **No aliasing**: saturation creates harmonics above Nyquist, so the non-linear parts run
+   oversampled (4× by default; 1, 2 and 8 selectable).
+7. **Latency**: no lookahead. Oversampling uses polyphase half-band IIR filters (the design
+   of Laurent de Soras' HIIR): a delay of a few samples, non-linear phase only near Nyquist,
+   no latency to report to the host.
 
-## Carico di altoparlante
+## Speaker load
 
-Il finale lavora contro l'impedenza di un altoparlante generico: picco di
-risonanza nei bassi (circa 80–120 Hz) e impedenza crescente sugli acuti. Cambia
-la risposta e la compressione del finale, anche quando dopo c'è un IR registrato
-su carico resistivo. Modello: rete RLC equivalente vista attraverso il
-trasformatore d'uscita. Con una cassa reale dopo un finale neutro va spento
-(`Speaker load` off).
+The power amp works into the impedance of a generic speaker: a resonance peak in the bass
+(about 80–120 Hz) and impedance rising in the treble. It changes the power amp's response
+and compression, even when a recorded IR (taken on a resistive load) follows. Model: an
+equivalent RLC network seen through the output transformer. With a real cabinet after a
+neutral power amp, switch it off (`Speaker load` off).
 
-## Come si modella
+## How it is modelled
 
-| Parte | Metodo |
+| Part | Method |
 | --- | --- |
-| Stadi a triodo, cathode follower | circuito con triodo non lineare (corrente di griglia inclusa), risolto per campione: metodo DK / spazio di stato con Newton-Raphson, oppure WDF con una radice non lineare |
-| Tone stack (FMV, Top Boost) | lineari: filtri IIR di terzo ordine ricavati dalle funzioni di trasferimento, coefficienti ricalcolati quando cambia un controllo |
-| Inverter di fase | coppia a coda lunga risolta come circuito all'avvio, curva statica in tabella |
-| Finale push-pull | modello semplificato: pentodo/tetrodo push-pull con crossover, controreazione e presence come filtro nel loop |
-| Trasformatore d'uscita | induttanza primaria che satura, in parallelo al carico; senza isteresi né induttanza di dispersione |
-| Alimentazione | sag con raddrizzatore (valvola o diodi), resistenza e condensatore di filtro, pilotato dalla corrente media del finale |
-| Carico di altoparlante | RLC equivalente |
+| Triode stages, cathode follower | circuit with a non-linear triode (grid current included), solved per sample: DK method / state space with Newton-Raphson, or WDF with one non-linear root |
+| Tone stack (FMV, Top Boost) | linear: third-order IIR filters derived from the transfer functions, coefficients recomputed when a control changes |
+| Phase inverter | long-tailed pair solved as a circuit at start-up, static curve in a table |
+| Push-pull power amp | simplified model: push-pull pentode/tetrode with crossover, feedback and presence as a filter in the loop |
+| Output transformer | saturating primary inductance in parallel with the load; no hysteresis or leakage inductance |
+| Power supply | sag with rectifier (tube or diodes), resistance and filter capacitor, driven by the power amp's mean current |
+| Speaker load | equivalent RLC |
 
-Validazione: ogni stadio ha una simulazione ngspice di riferimento dello stesso
-circuito. I test confrontano risposta in frequenza dei tone stack e curve di
-trasferimento e dinamiche degli stadi non lineari entro una tolleranza.
+Validation: every stage has an ngspice reference simulation of the same circuit. Tests
+compare the tone stacks' frequency responses and the non-linear stages' transfer curves and
+dynamics within a tolerance.
 
-## Sovracampionamento
+## Oversampling
 
-`amp-core/src/oversample.rs`: stadi 2× in cascata, ciascuno con due catene di
-all-pass del primo ordine. I coefficienti si calcolano all'avvio (progetto
-ellittico di de Soras).
+`amp-core/src/oversample.rs`: cascaded 2× stages, each with two chains of first-order
+all-passes. Coefficients are computed at start-up (de Soras' elliptic design).
 
-| Stadio | Coefficienti | Banda di transizione |
+| Stage | Coefficients | Transition band |
 | --- | --- | --- |
-| 1× → 2× | 12 | 0,03 (piatto fino a ~22,5 kHz a 48 kHz) |
-| 2× → 4× | 6 | 0,2 |
-| 4× → 8× | 4 | 0,3 |
+| 1× → 2× | 12 | 0.03 (flat up to ~22.5 kHz at 48 kHz) |
+| 2× → 4× | 6 | 0.2 |
+| 4× → 8× | 4 | 0.3 |
 
-Misure nei test, a 48 kHz: risposta piatta entro 0,1 dB fino a 18 kHz e
-reiezione delle immagini oltre 130 dB. Su una sinusoide a 5 kHz saturata con
-forza, l'aliasing peggiore passa da −17 dB (senza) a −87 dB (4×). L'ultimo valore
-è il residuo a 23 kHz, nella banda di transizione e inudibile.
+Measured in the tests, at 48 kHz: response flat within 0.1 dB up to 18 kHz and image
+rejection above 130 dB. On a hard-driven 5 kHz sine the worst alias goes from −17 dB
+(without) to −87 dB (4×). The last value is the residue at 23 kHz, in the transition band
+and inaudible.
 
-`Amp` passa ogni blocco all'oversampler, a pezzi di 256 campioni, e gli stadi
-non lineari girano nella closure ad alta frequenza.
+`Amp` hands each block to the oversampler in 256-sample pieces, and the non-linear stages
+run in the high-rate closure.
 
-## Stadio a triodo
+## Triode stage
 
-`amp-core/src/triode.rs`: stadio a catodo comune con 12AX7, risolto per campione
-alla frequenza interna. Il circuito: condensatore d'ingresso, resistenza di fuga,
-grid stopper, valvola, resistenza di placca, catodo con Rk e Ck.
+`amp-core/src/triode.rs`: common-cathode stage with a 12AX7, solved per sample at the
+internal rate. The circuit: input capacitor, grid leak, grid stopper, tube, plate resistor,
+cathode with Rk and Ck.
 
-- **Corrente di placca**: modello di Koren (mu 100, ex 1,4, kg1 1060, kp 600,
-  kvb 300).
-- **Corrente di griglia**: modello di Dempwolf. Carica il condensatore
-  d'ingresso sulle pennate forti e sposta il bias (bias shift), poi torna a riposo.
-- **Capacità degli elettrodi**: griglia-placca 1,7 pF, griglia-catodo 1,6 pF,
-  placca-catodo 0,46 pF (datasheet RCA 12AX7, più un po' di cablaggio), come
-  condensatori trapezoidali tra i nodi. La griglia-placca, moltiplicata dal
-  guadagno (effetto Miller, circa 100 pF), con il grid stopper fa un passa-basso
-  verso i 20 kHz che toglie le armoniche più alte prima dello stadio dopo. Con il
-  4× l'aliasing peggiore del Lead passa da −35 a −44 dB a 1,2 kHz, quello del
-  Chime da −42 a −51 dB a 2,5 kHz. All'ascolto la differenza è piccola. Il
-  follower e l'invertitore non le hanno.
-- **Soluzione**: condensatori trapezoidali, Newton-Raphson 3×3 sui nodi griglia,
-  catodo e placca, con passo limitato. Il punto di lavoro si calcola all'avvio a
-  condensatori aperti.
+- **Plate current**: Koren model (mu 100, ex 1.4, kg1 1060, kp 600, kvb 300).
+- **Grid current**: Dempwolf model. It charges the input capacitor on hard picks and
+  shifts the bias (bias shift), then returns to rest.
+- **Electrode capacitances**: grid-plate 1.7 pF, grid-cathode 1.6 pF, plate-cathode
+  0.46 pF (RCA 12AX7 datasheet, plus a little wiring), as trapezoidal capacitors between
+  the nodes. The grid-plate one, multiplied by the gain (Miller effect, about 100 pF), makes
+  a low-pass near 20 kHz with the grid stopper that removes the highest harmonics before the
+  next stage. At 4× the Lead's worst alias goes from −35 to −44 dB at 1.2 kHz, the Chime's
+  from −42 to −51 dB at 2.5 kHz. By ear the difference is small. The follower and the
+  inverter do not have them.
+- **Solution**: trapezoidal capacitors, a 3×3 Newton-Raphson on the grid, cathode and plate
+  nodes, with a limited step. The operating point is computed at start-up with the
+  capacitors open.
 
-- **Impedenza della sorgente**: in serie al grid stopper c'è l'impedenza d'uscita di
-  ciò che pilota la griglia (`set_source_impedance`). Può essere la placca precedente,
-  `ra ∥ (rp + (mu+1)·rk)` con rk solo se non bypassato (38k per 100k bypassato, come
-  il calcolatore di Ampbooks). Oppure la rete del Gain, del tone stack o del
-  potenziometro, ricalcolata quando si gira la manopola.
-  Più resistenza prima della griglia vuol dire che la corrente di griglia taglia
-  presto il lato positivo, quindi lo stadio clippa su entrambi i lati e prevalgono
-  le dispari, come nelle catture NAM (Valve Wizard, cap. 1, §1.14). Con questa
-  modifica la distanza dai NAM è scesa su tutte le 12 catture di confronto (TW 6
-  da 9,2 a 7,5, JCM800 G10 da 20,1 a 18,5).
+- **Source impedance**: in series with the grid stopper is the output impedance of whatever
+  drives the grid (`set_source_impedance`). It may be the previous plate,
+  `ra ∥ (rp + (mu+1)·rk)` with rk only if unbypassed (38k for a bypassed 100k, like the
+  Ampbooks calculator). Or the Gain, tone stack or pot network, recomputed when the knob
+  turns. More resistance before the grid means grid current clips the positive side early,
+  so the stage clips on both sides and odd harmonics dominate, as in the NAM captures (Valve
+  Wizard, ch. 1, §1.14). With this change the distance from the NAMs went down on all 12
+  comparison captures (TW 6 from 9.2 to 7.5, JCM800 G10 from 20.1 to 18.5).
 
-Valori di `StageValues::ECC83_PREAMP`: B+ 250 V, Ra 100k, Rk 1,5k, Ck 22 µF,
-Cin 22 nF, fuga 1M, stopper 68k. Punto di lavoro: placca 170,10 V, catodo
-1,198 V, 0,80 mA.
+Values of `StageValues::ECC83_PREAMP`: B+ 250 V, Ra 100k, Rk 1.5k, Ck 22 µF, Cin 22 nF,
+leak 1M, stopper 68k. Operating point: plate 170.10 V, cathode 1.198 V, 0.80 mA.
 
-Validazione con ngspice (`spice/triode_stage.cir`, stesso circuito con Koren e
-Dempwolf come sorgenti B). Placca massima / minima:
+Validated with ngspice (`spice/triode_stage.cir`, the same circuit with Koren and Dempwolf
+as B sources). Plate maximum / minimum:
 
-| Ingresso | ngspice | Rust |
+| Input | ngspice | Rust |
 | --- | --- | --- |
-| 0,01 V, 1 kHz | 170,70 / 169,50 V | entro lo 0,2% |
-| 2 V, 200 Hz | 249,12 / 93,62 V | entro lo 0,2% |
-| 8 V, 200 Hz | 250,00 / 83,21 V | entro lo 0,2% |
+| 0.01 V, 1 kHz | 170.70 / 169.50 V | within 0.2% |
+| 2 V, 200 Hz | 249.12 / 93.62 V | within 0.2% |
+| 8 V, 200 Hz | 250.00 / 83.21 V | within 0.2% |
 
-Il test `matches_ngspice` confronta questi valori.
+The `matches_ngspice` test compares these values.
 
-Il preamplificatore completo del Crunch, simulato in ngspice con i carichi reciproci
-tra gli stadi e le capacità, sui palm mute della DI di prova: il livello di Rust è
-1 dB sopra, l'attacco è uguale o più marcato, e le bande da 1 a 20 kHz coincidono
-entro 1 dB. Il calo d'attacco che si sente non nasce nel preamplificatore.
+The Crunch's complete preamp, simulated in ngspice with the stages loading each other and
+the capacitances, on the test DI's palm mutes: Rust's level is 1 dB higher, the attack is
+the same or sharper, and the bands from 1 to 20 kHz match within 1 dB. The attack dip you
+hear does not come from the preamp.
 
-**Preamplificatore**: la catena di ogni archetipo è nella sezione "Catena del
-preamplificatore"; finale, sag e altoparlante nelle sezioni che seguono.
+**Preamp**: each archetype's chain is in the section "Preamp chain"; power amp, sag and
+speaker in the sections that follow.
 
-**Livelli**: un campione di 1,0 è 1 V all'ingresso dell'amplificatore
-(`FULL_SCALE_VOLTS`). Un pickup single coil dà picchi intorno a 0,5 V, un
-humbucker intorno a 1 V: le DI vanno registrate (o scalate) così, perché la
-saturazione dipende dal livello vero.
+**Levels**: a sample of 1.0 is 1 V at the amplifier's input (`FULL_SCALE_VOLTS`). A single
+coil pickup peaks around 0.5 V, a humbucker around 1 V: DIs must be recorded (or scaled)
+that way, because saturation depends on the true level.
 
-**CPU**: 23 s di audio con due stadi a 4× si elaborano in 2,8 s, circa 8 volte
-più veloce del tempo reale su un core.
+**CPU**: 23 s of audio with two stages at 4× is processed in 2.8 s, about 8 times faster
+than real time on one core.
 
 ## Cathode follower
 
-`amp-core/src/follower.rs`: 12AX7 con la placca all'alimentazione e 100k sul
-catodo, collegato in continua alla placca dello stadio prima. La griglia sta alla
-tensione di quella placca, poco sotto il catodo. Quando lo stadio prima va in
-interdizione la sua placca sale, la griglia supera il catodo, la corrente di
-griglia scorre nella resistenza in serie e la cima dell'onda si appiattisce: è il
-clipping asimmetrico tipico del Plexi. Non ci sono condensatori: ogni campione è
-un Newton 2×2.
+`amp-core/src/follower.rs`: a 12AX7 with its plate on the supply and 100k on the cathode,
+DC-coupled to the previous stage's plate. The grid sits at that plate's voltage, just below
+the cathode. When the previous stage cuts off its plate rises, the grid passes the cathode,
+grid current flows through the series resistance and the top of the wave flattens: the
+asymmetric clipping typical of the Plexi. There are no capacitors: each sample is a 2×2
+Newton.
 
-- **Resistenza in serie**: grid stopper più l'impedenza d'uscita della placca che
-  lo pilota, 270k + 60k sul Crunch. È un'approssimazione: la placca è trattata
-  come una sorgente con quell'impedenza, non risolta insieme al follower.
-- **Alimentazione**: 330 V. Il follower prende un nodo più alto degli stadi di
-  guadagno (250 V per ora). A 250 V la valvola non regge la corrente del catodo e
-  starebbe in conduzione di griglia anche a riposo.
-- **Uscita**: pilota il tone stack come una sorgente da 1k. Il carico del tone
-  stack sul follower non è modellato. Provato a risolverli insieme (DBR-179): contro
-  ngspice l'errore sui picchi scendeva da 3 V a 0,01 V, ma contro le catture NAM
-  (`amp-cli score`, vedi CALIBRATION.md) il Lead peggiorava del 16 % e il Modern del 5 %,
-  anche ritarando `drive_db`. Non adottato: con i valori di circuito tarati sul modello
-  attuale l'errore del follower è compensato altrove. Va riprovato insieme a una nuova
-  taratura dei valori di circuito (patch nei file del progetto, `fedelta/`).
+- **Series resistance**: grid stopper plus the output impedance of the plate driving it,
+  270k + 60k on the Crunch. It is an approximation: the plate is treated as a source with
+  that impedance, not solved together with the follower.
+- **Supply**: 330 V. The follower takes a higher node than the gain stages (250 V for now).
+  At 250 V the tube cannot carry the cathode current and would sit in grid conduction even
+  at rest.
+- **Output**: drives the tone stack as a 1k source. The tone stack's load on the follower
+  is not modelled. Solving them together was tried (DBR-179): against ngspice the peak
+  error fell from 3 V to 0.01 V, but against the NAM captures (`amp-cli score`, see
+  CALIBRATION.md) the Lead got 16 % worse and the Modern 5 %, even after refitting
+  `drive_db`. Not adopted: with the circuit values fitted to the current model, the
+  follower's error is compensated elsewhere. To be retried together with a new fit of the
+  circuit values (patch in the project files, `fedelta/`).
 
-Validazione con ngspice (`spice/cathode_follower.cir`), con il follower pilotato
-dalla placca di `ECC83_PREAMP` a riposo (170,10 V):
+Validated with ngspice (`spice/cathode_follower.cir`), with the follower driven by the plate
+of `ECC83_PREAMP` at rest (170.10 V):
 
-| Ingresso | ngspice: catodo max / min | Rust |
+| Input | ngspice: cathode max / min | Rust |
 | --- | --- | --- |
-| a riposo | 170,775 V | entro 0,01 V |
-| ±1 V, 200 Hz | 171,761 / 169,789 V | entro 0,05 V |
-| ±80 V, 200 Hz | 231,969 / 91,987 V | entro 0,05 V |
+| at rest | 170.775 V | within 0.01 V |
+| ±1 V, 200 Hz | 171.761 / 169.789 V | within 0.05 V |
+| ±80 V, 200 Hz | 231.969 / 91.987 V | within 0.05 V |
 
-A ±80 V la cima sale di 61 V e il fondo scende di 79 V.
+At ±80 V the top rises by 61 V and the bottom falls by 79 V.
 
-## Catena del preamplificatore
+## Preamp chain
 
-`amp-core/src/chain.rs`: un archetipo sceglie gli stadi, l'ordine e i valori.
+`amp-core/src/chain.rs`: an archetype picks the stages, their order and their values.
 
 | | American Clean | British Crunch | British Chime | British Lead | Boutique Crunch | Modern High Gain | American Lead | Boutique Lead |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Primo triodo | 100k, 1,5k ∥ 25 µF | 100k, 2,7k ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 220k, 2,7k ∥ 0,68 µF | 100k, 1,5k ∥ 0,68 µF | 100k, 1,5k ∥ 0,68 µF, 470 pF sulla placca |220k, 1,8k ∥ 1 µF | 220k, 2,7k ∥ 0,68 µF |
-| Poi | tone stack, Gain | Gain | Gain | Gain (mixer prima del pot) | tone stack (dalla placca), Gain | Gain (mixer prima del pot) |Gain (mixer 470k ∥ 2 nF prima del pot da 500k) | Gain (mixer prima del pot) |
-| Secondo triodo | 100k, 1,5k ∥ 25 µF | 100k, 820 Ω ∥ 0,68 µF, B+ 282 V | 220k, 1,5k ∥ 25 µF | 100k, 10k senza bypass (cold clipper) | 100k, 1,5k ∥ 0,68 µF | 100k, 10k senza bypass (cold clipper), 1 nF sulla placca |100k, 1,8k ∥ 1 µF, 470k di griglia | 100k, 10k ∥ 0,68 µF (freddo ma bypassato) |
-| Terzo triodo | — | — | — | 100k, 820 Ω senza bypass, fuga 470k | 100k, 820 Ω senza bypass, fuga 470k | 1 nF d'ingresso, 1,5k ∥ 1 µF, fuga 470k, 1 nF sulla placca |20 nF in un partitore 470k / 1M, 39k senza bypass (cold clipper), 1 nF sulla placca | 4,7 nF d'ingresso, 820 Ω senza bypass, fuga 470k |
-| Quarto triodo | — | — | — | — | — | 2,2 nF d'ingresso, 1,5k senza bypass, fuga 470k, 2,2 nF sulla placca |20 nF, 220k di griglia, 220k, 1,8k ∥ 1 µF | — |
-| Poi | — | cathode follower, tone stack | cathode follower (150k in serie), tone stack | cathode follower, tone stack | — | cathode follower, tone stack |cathode follower, tone stack | cathode follower, tone stack |
+| First triode | 100k, 1.5k ∥ 25 µF | 100k, 2.7k ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 220k, 2.7k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF | 100k, 1.5k ∥ 0.68 µF, 470 pF on the plate | 220k, 1.8k ∥ 1 µF | 220k, 2.7k ∥ 0.68 µF |
+| Then | tone stack, Gain | Gain | Gain | Gain (mixer before the pot) | tone stack (from the plate), Gain | Gain (mixer before the pot) | Gain (470k ∥ 2 nF mixer before the 500k pot) | Gain (mixer before the pot) |
+| Second triode | 100k, 1.5k ∥ 25 µF | 100k, 820 Ω ∥ 0.68 µF, B+ 282 V | 220k, 1.5k ∥ 25 µF | 100k, 10k unbypassed (cold clipper) | 100k, 1.5k ∥ 0.68 µF | 100k, 10k unbypassed (cold clipper), 1 nF on the plate | 100k, 1.8k ∥ 1 µF, 470k grid | 100k, 10k ∥ 0.68 µF (cold but bypassed) |
+| Third triode | — | — | — | 100k, 820 Ω unbypassed, 470k leak | 100k, 820 Ω unbypassed, 470k leak | 1 nF input, 1.5k ∥ 1 µF, 470k leak, 1 nF on the plate | 20 nF into a 470k / 1M divider, 39k unbypassed (cold clipper), 1 nF on the plate | 4.7 nF input, 820 Ω unbypassed, 470k leak |
+| Fourth triode | — | — | — | — | — | 2.2 nF input, 1.5k unbypassed, 470k leak, 2.2 nF on the plate | 20 nF, 220k grid, 220k, 1.8k ∥ 1 µF | — |
+| Then | — | cathode follower, tone stack | cathode follower (150k in series), tone stack | cathode follower, tone stack | — | cathode follower, tone stack | cathode follower, tone stack | cathode follower, tone stack |
 
-Il primo stadio prende la chitarra senza condensatore di accoppiamento.
+The first stage takes the guitar without a coupling capacitor.
 
-- **Crunch**: i 0,68 µF sui due catodi alzano il guadagno solo sopra i bassi,
-  quindi i bassi restano asciutti prima della saturazione. Valori del disegno Unicord
-  del luglio 1970 (ricostruito in LiveWDF): il secondo catodo è 820 Ω ∥ 0,68 µF (prima
-  era senza bypass), e gli stadi di guadagno stanno a 282 V dopo la resistenza da 10k
-  (prima 250 V, il valore comune agli altri archetipi). Confrontato con un profilo NAM
-  di un 1959 vero (catturato solo l'ampli, non distribuito con il progetto): con il
-  bypass le armoniche tra 2 e 11 kHz salgono di 1–3 dB, verso quelle del profilo.
-- **Crunch, il Gain**: non è un partitore ideale ma la rete del 1959 sul canale high
-  treble (`amp-core/src/volume.rs`): accoppiamento da 2,2 nF (il 22 nF è del canale
-  normal; fino a questa versione usavamo 22 nF per errore), pot da 1M logaritmico con il
-  condensatore bright da 5 nF sulla parte alta, mixer 470k ∥ 470 pF verso il secondo
-  triodo, caricato dal mixer dell'altro canale (volume a zero). Sotto il massimo il bright
-  scavalca il pot sopra i bassi: a ore 12 passano gli acuti a −10 dB, 1 kHz a −11,7 dB e
-  i 120 Hz a −25,7 dB, dove il partitore ideale dava −20 dB a tutte le frequenze. Al
-  massimo 1–3 kHz passano a −7,5 dB e il Mi basso (82 Hz) a −12,7 dB: il 2,2 nF toglie
-  bassi anche a volume pieno. Rispetto al profilo NAM il 22 nF lasciava 3–4 dB di troppo
-  tra 160 e 400 Hz. È la "croccantezza" del Plexi: i bassi restano fuori dalla saturazione del
-  secondo stadio. Introdotta perché all'ascolto il Crunch risultava gommoso.
-  La griglia del secondo stadio è attaccata al mixer senza condensatore proprio, come sul
-  1959 (`cin: 0` in `StageValues`: stadio accoppiato in continua). La griglia è un nodo della
-  rete del Volume, risolta insieme allo stadio: nel campione la rete vale una tensione a vuoto
-  dietro una resistenza (`Volume::open_circuit`, `grid_resistance`), lo stadio la usa come
-  sorgente e la sua corrente di griglia torna nella rete (`Volume::commit`). Così sulle note
-  forti la corrente di griglia carica il condensatore d'accoppiamento e quelli del mixer, la
-  griglia scende e lo stadio lavora più freddo per qualche millisecondo, come in ngspice
-  (`spice/crunch_v2_volume.cir`: prima 15 V di errore efficace sulla placca durante il colpo,
-  ora meno di 0,01 V). Prima la rete dava solo la tensione a vuoto e la griglia vedeva una
-  resistenza fissa da 270k con 940 pF: limitava la corrente di griglia ma non aveva memoria.
-  Nell'ampli intero la differenza è piccola (distanza 0,17 sul profilo). Prima
-  lo stadio aveva un suo 22 nF caricato attraverso uno stopper da 68k: con le note forti la
-  griglia restava interdetta per mezzo ciclo e la seconda armonica saliva fino a −3 dB dalla
-  fondamentale, contro i −22…−33 dB del profilo NAM (misurato con `amp-cli probe`, vedi
-  [CALIBRATION.md](CALIBRATION.md)). Ora a 880 Hz e −18 dBFS è a −17 dB.
-- **Crunch, ingressi uniti** (opzione "Jumped inputs", spenta di default): la chitarra va
-  anche al canale normal, come col ponticello tra gli ingressi del 1959. Il suo triodo ha il
-  catodo da 820 Ω tutto bypassato (250 µF), si accoppia con 22 nF al suo volume da 1M e il
-  cursore raggiunge il secondo triodo attraverso il mixer 470k ∥ 470 pF che altrimenti va a
-  massa. Il volume normal segue la manopola Gain. I due canali invertono entrambi, quindi si
-  sommano in fase. A volume massimo la pendenza tra 82 Hz e 1 kHz quasi sparisce e il Mi
-  basso guadagna più di 4 dB. Contro il NAM del Plexi "Driven", con Gain 7, Bass 1, Mid 8, la
-  distanza media per bande scende da 0,92 a 0,62 dB. Resta un'opzione perché cambia il
-  carattere dei bassi: l'attacco del Mi basso non cresce più col master come sul canale
-  high treble da solo.
-- **American Lead**: dallo schema dell'SLO-100 annotato da Rob Robinette, senza riferimenti
-  audio (DBR-233). Il partitore 470k / 1M davanti al cold clipper è il suo equivalente di
-  Thevenin (`StageValues::divider`: due terzi del segnale attraverso 320k). Il loop effetti
-  tra i due cathode follower (circa −2 dB netti) non c'è. Drive −1 dB (quello del Lead quando è stato scritto); il livello
-  porta l'archetipo al volume degli altri a ore 12. Da tarare sulle catture.
-- **Boutique Lead**: Friedman non pubblica lo schema (DBR-234). La topologia è quella dei
-  tracciati in giro e dello schema del BE-100: una cascata come il 2203, ma il secondo stadio
-  tiene la polarizzazione fredda (10k) con il bypass da 0,68 µF, quindi satura forte e
-  asimmetrico con tutto il guadagno; 4,7 nF nel terzo stadio, dove il tracciato dice 2,2 nF
-  (nota di Fractal Audio sull'ampli vero). Drive −4 dB come il Lead: a −1 il finale saturava già a Master 5 e Treble perdeva effetto. Valori tipici, da verificare sulle catture.
-- **Lead**: lo schema del 2203. Il Gain ha il mixer 470k ∥ 470 pF **prima** del pot da
-  1M (bright da 470 pF): al massimo i bassi passano circa 3,5 dB sotto gli acuti, e il pot
-  pilota direttamente la griglia del secondo stadio. Il secondo stadio, con 10k di catodo
-  senza bypass, a riposo è vicino all'interdizione (placca al 91% della B+) e taglia di netto
-  la parte bassa dell'onda: è il cold clipper che dà al 2203 la sua compressione. Dove gli
-  schemi differiscono (fuga del terzo stadio) ci sono valori tipici. Il terzo stadio c'è solo
-  in questa catena (`Chain::v3`).
-- **Boutique Crunch**: ispirato al Trainwreck Express, l'ampli da country rock e classic rock. Il tone stack con valori Marshall (pot dei Treble da 250k) sta subito dopo il primo triodo e lo pilota la placca da 100k, come su un Fender: la sua perdita viene prima del guadagno, quindi Treble e Mid fanno anche da Gain per i due stadi dopo. Niente cathode follower. Il finale ha due EL34 su 3,4k e solo 4 dB di controreazione. Tarato su tre catture NAM di un TW Express vero (TONE3000, fuori dal repo), a Gain 6,2, 7,5 e 10: con il finale del Crunch (quattro EL34, 8 dB) e i pot del Marshall (Bass 1M, Mid 25k) ogni fit abbassava la controreazione e il Bass e alzava il Mid. Con Bass da 250k, Mid da 50k e il nuovo finale, alle manopole della cattura a Gain 6,2 la distanza scende da 14,2 a 11.
-- **Modern High Gain**: ispirato al canale lead del 5150. Quattro stadi in cascata, il secondo è un cold clipper come sul 2203. Quello che lo distingue è il filtraggio: condensatori d'accoppiamento piccoli (1 e 2,2 nF verso 470k) tagliano i bassi prima che arrivino agli stadi che saturano, e un condensatore in parallelo al resistore di placca (`StageValues::c_plate`) su quasi ogni stadio taglia gli acuti. La risposta a piccolo segnale della cattura NAM di un 5150 II (canale lead, Gain 5) è una campana stretta intorno a 1,6 kHz: −16 dB a 160 Hz, −35 dB a 12,5 kHz. Il primo abbozzo senza quei condensatori aveva 23 dB di acuti in più; con questi valori la distanza dal riferimento scende da 40 a 15. Il finale ha quattro 6L6 con controreazione e presence; il Master fa da post gain. Tarato su tre catture del canale lead (Gain 3, 5 e 10): tutte volevano il finale spinto 13–19 dB in meno (`drive_db` da −10 a −25, con `level_db` +22 per lo stesso volume del Crunch a ore 12) e il preamplificatore più saturo, con la Presence al massimo. Con quei valori la distanza a Gain 5 scende a 13. Resta più dinamico del vero (fattore di cresta) e il livello a cui sono state fatte le catture non è noto: il resto è in DBR-201.
-- **Chime**: i valori sono tipici, non la copia di uno schema. Manca ancora il
-  condensatore "bright" sul volume.
+- **Crunch**: the 0.68 µF on both cathodes raise the gain only above the bass, so the bass
+  stays tight before saturation. Values from the Unicord drawing of July 1970 (rebuilt in
+  LiveWDF): the second cathode is 820 Ω ∥ 0.68 µF (it used to be unbypassed), and the gain
+  stages sit at 282 V after the 10k resistor (formerly 250 V, the value shared with the
+  other archetypes). Compared with a NAM profile of a real 1959 (amp only captured, not
+  distributed with the project): with the bypass the harmonics between 2 and 11 kHz rise by
+  1–3 dB, towards the profile's.
+- **Crunch, the Gain**: not an ideal divider but the 1959's high treble channel network
+  (`amp-core/src/volume.rs`): 2.2 nF coupling (the 22 nF belongs to the normal channel; up
+  to this version we used 22 nF by mistake), a 1M log pot with the 5 nF bright capacitor on
+  its top part, a 470k ∥ 470 pF mixer towards the second triode, loaded by the other
+  channel's mixer (volume at zero). Below maximum the bright cap bypasses the pot above the
+  bass: at noon treble passes at −10 dB, 1 kHz at −11.7 dB and 120 Hz at −25.7 dB, where
+  the ideal divider gave −20 dB at every frequency. At maximum 1–3 kHz pass at −7.5 dB and
+  the low E (82 Hz) at −12.7 dB: the 2.2 nF cuts bass even at full volume. Against the NAM
+  profile the 22 nF left 3–4 dB too much between 160 and 400 Hz. It is the Plexi's
+  "crunch": the bass stays out of the second stage's saturation. Introduced because the
+  Crunch sounded rubbery.
+  The second stage's grid is attached to the mixer with no capacitor of its own, as on the
+  1959 (`cin: 0` in `StageValues`: a DC-coupled stage). The grid is a node of the Volume
+  network, solved together with the stage: within the sample the network is an open-circuit
+  voltage behind a resistance (`Volume::open_circuit`, `grid_resistance`), the stage uses
+  it as its source and its grid current flows back into the network (`Volume::commit`). So
+  on loud notes the grid current charges the coupling capacitor and the mixer's, the grid
+  drops and the stage runs colder for a few milliseconds, as in ngspice
+  (`spice/crunch_v2_volume.cir`: formerly 15 V RMS error on the plate during the hit, now
+  under 0.01 V). Before, the network gave only the open-circuit voltage and the grid saw a
+  fixed 270k with 940 pF: it limited grid current but had no memory. In the whole amp the
+  difference is small (distance 0.17 on the profile). Before that the stage had its own
+  22 nF charged through a 68k stopper: on loud notes the grid stayed cut off for half a
+  cycle and the second harmonic rose to −3 dB from the fundamental, against the profile's
+  −22…−33 dB (measured with `amp-cli probe`, see [CALIBRATION.md](CALIBRATION.md)). Now at
+  880 Hz and −18 dBFS it is at −17 dB.
+- **Crunch, jumped inputs** ("Jumped inputs" option, off by default): the guitar also goes
+  to the normal channel, as with the jumper between the 1959's inputs. Its triode has an
+  820 Ω cathode fully bypassed (250 µF), couples through 22 nF to its 1M volume and the
+  wiper reaches the second triode through the 470k ∥ 470 pF mixer that otherwise goes to
+  ground. The normal volume follows the Gain knob. Both channels invert, so they add in
+  phase. At full volume the slope between 82 Hz and 1 kHz almost disappears and the low E
+  gains more than 4 dB. Against the Plexi "Driven" NAM, at Gain 7, Bass 1, Mid 8, the mean
+  band distance falls from 0.92 to 0.62 dB. It stays an option because it changes the
+  character of the bass: the low E's attack no longer grows with the master as on the high
+  treble channel alone.
+- **American Lead**: from Rob Robinette's annotated SLO-100 schematic, without audio
+  references (DBR-233). The 470k / 1M divider in front of the cold clipper is its Thevenin
+  equivalent (`StageValues::divider`: two thirds of the signal through 320k). The effects
+  loop between the two cathode followers (about −2 dB net) is left out. Drive −1 dB (the
+  Lead's when it was written); the level brings the archetype to the others' loudness at
+  noon. To be fitted to the captures.
+- **Boutique Lead**: Friedman does not publish the schematic (DBR-234). The topology is the
+  one of the tracings around and of the BE-100 schematic: a cascade like the 2203, but the
+  second stage keeps the cold bias (10k) with the 0.68 µF bypass, so it saturates hard and
+  asymmetrically with all the gain; 4.7 nF in the third stage, where the tracing says
+  2.2 nF (Fractal Audio's note on the real amp). Drive −4 dB like the Lead: at −1 the power
+  amp already saturated at Master 5 and Treble lost effect. Typical values, to be checked on
+  the captures.
+- **Lead**: the 2203 schematic. The Gain has the 470k ∥ 470 pF mixer **before** the 1M pot
+  (470 pF bright): at maximum the bass passes about 3.5 dB below the treble, and the pot
+  drives the second stage's grid directly. The second stage, with an unbypassed 10k
+  cathode, sits near cutoff at rest (plate at 91% of B+) and cleanly cuts the bottom of the
+  wave: the cold clipper that gives the 2203 its compression. Where schematics differ
+  (third stage leak) there are typical values. The third stage exists only in this chain
+  (`Chain::v3`).
+- **Boutique Crunch**: inspired by the Trainwreck Express, the country rock and classic rock
+  amp. The tone stack with Marshall values (250k Treble pot) sits right after the first
+  triode and is driven by the 100k plate, as on a Fender: its loss comes before the gain, so
+  Treble and Mid also act as Gain for the two later stages. No cathode follower. The power
+  amp has two EL34s into 3.4k and only 4 dB of feedback. Fitted to three NAM captures of a
+  real TW Express (TONE3000, outside the repo), at Gain 6.2, 7.5 and 10: with the Crunch's
+  power amp (four EL34s, 8 dB) and the Marshall's pots (Bass 1M, Mid 25k) every fit lowered
+  the feedback and the Bass and raised the Mid. With a 250k Bass, 50k Mid and the new power
+  amp, at the knobs of the Gain 6.2 capture the distance falls from 14.2 to 11.
+- **Modern High Gain**: inspired by the 5150's lead channel. Four cascaded stages, the
+  second a cold clipper as on the 2203. What sets it apart is the filtering: small coupling
+  capacitors (1 and 2.2 nF into 470k) cut the bass before it reaches the saturating stages,
+  and a capacitor across the plate resistor (`StageValues::c_plate`) on almost every stage
+  cuts the treble. The small-signal response of the NAM capture of a 5150 II (lead channel,
+  Gain 5) is a narrow bell around 1.6 kHz: −16 dB at 160 Hz, −35 dB at 12.5 kHz. The first
+  draft without those capacitors had 23 dB more treble; with these values the distance from
+  the reference falls from 40 to 15. The power amp has four 6L6s with feedback and presence;
+  the Master acts as post gain. Fitted to three captures of the lead channel (Gain 3, 5 and
+  10): all wanted the power amp pushed 13–19 dB less (`drive_db` from −10 to −25, with
+  `level_db` +22 for the same loudness as the Crunch at noon) and the preamp more saturated,
+  with Presence at maximum. With those values the distance at Gain 5 falls to 13. It stays
+  more dynamic than the real one (crest factor), and the level the captures were made at is
+  unknown: the rest is in DBR-201.
+- **Chime**: the values are typical, not a copy of one schematic. The "bright" capacitor on
+  the volume is still missing.
 
-CPU: 23 s di audio sul Crunch in 3,7 s, circa 6 volte più veloce del tempo reale.
+CPU: 23 s of audio on the Crunch in 3.7 s, about 6 times faster than real time.
 
-## Finale
+## Power amp
 
-`amp-core/src/power.rs`: inverter di fase, pentodi push-pull nel trasformatore
-d'uscita, controreazione e presence. Gira alla frequenza sovracampionata, dopo
-il Master (pot audio più ripido del Gain: circa −30 dB a ore 12).
+`amp-core/src/power.rs`: phase inverter, push-pull pentodes into the output transformer,
+feedback and presence. It runs at the oversampled rate, after the Master (an audio pot
+steeper than the Gain: about −30 dB at noon).
 
-- **Inverter di fase** (`amp-core/src/inverter.rs`): coppia a coda lunga 12AX7
-  risolta come circuito (Koren per le placche, Dempwolf per le griglie): due
-  placche con carichi diversi, resistenza di polarizzazione e coda, la seconda
-  griglia a massa per il segnale, la prima pilotata attraverso 47k (lì scorre la
-  sua corrente di griglia). Le due uscite hanno guadagni diversi (la seconda è
-  pilotata solo dalla coda) e limiti diversi: una placca sale fino a B+ quando
-  il suo triodo si interdice, l'altra scende solo quanto lo permettono il triodo
-  che conduce e la coda. I condensatori della coppia sono grandi e non hanno
-  memoria utile all'audio, quindi la curva è statica: si risolve con Newton
-  all'avvio, 1025 punti su una griglia `asinh` (fitta a riposo, rada nella
-  saturazione), e il thread audio interpola. Costa come la tanh di prima.
-  `Amp::new` costruisce le tre curve una volta: il cambio di stile le copia
-  soltanto, senza calcoli sul thread audio.
+- **Phase inverter** (`amp-core/src/inverter.rs`): a 12AX7 long-tailed pair solved as a
+  circuit (Koren for the plates, Dempwolf for the grids): two plates with different loads,
+  bias resistor and tail, the second grid grounded for signal, the first driven through 47k
+  (where its grid current flows). The two outputs have different gains (the second is
+  driven only by the tail) and different limits: one plate rises to B+ when its triode cuts
+  off, the other falls only as far as the conducting triode and the tail allow. The pair's
+  capacitors are large and have no memory that matters for audio, so the curve is static:
+  it is solved with Newton at start-up, 1025 points on an `asinh` grid (dense at rest,
+  sparse in saturation), and the audio thread interpolates. It costs as much as the old
+  tanh. `Amp::new` builds the three curves once: a style change only copies them, with no
+  computation on the audio thread.
 
-  Prima era una tanh simmetrica (guadagno 27, ±70 V). L'ha sostituita una misura:
-  con Gain 5,9 e Master 8 l'ingresso dell'inverter supera metà della sua
-  escursione nel 60–70% dei campioni, quindi è la saturazione principale a
-  volume alto.
+  It used to be a symmetric tanh (gain 27, ±70 V). A measurement replaced it: at Gain 5.9
+  and Master 8 the inverter's input exceeds half its swing in 60–70% of the samples, so it
+  is the main saturation at high volume.
 
   | | American Clean | British Crunch | British Chime |
   | --- | --- | --- | --- |
   | B+ | 420 V | 340 V | 300 V |
-  | Placche (invertente / non invertente) | 82k / 100k | 82k / 100k | 100k / 100k |
-  | Polarizzazione / coda | 1k / 22k | 470 / 10k | 1k / 47k |
-  | Guadagno a riposo, per lato | −27 / +30 | −31 / +33 | −29 / +28 |
-  | Escursione non invertente / invertente | −108…+102 / −191…+95 V | −110…+121 / −159…+114 V | −64…+66 / −101…+66 V |
+  | Plates (inverting / non-inverting) | 82k / 100k | 82k / 100k | 100k / 100k |
+  | Bias / tail | 1k / 22k | 470 / 10k | 1k / 47k |
+  | Gain at rest, per side | −27 / +30 | −31 / +33 | −29 / +28 |
+  | Swing non-inverting / inverting | −108…+102 / −191…+95 V | −110…+121 / −159…+114 V | −64…+66 / −101…+66 V |
 
-  Il Crunch è il 1959; Clean e Chime hanno valori tipici. Validazione con
-  ngspice (`spice/phase_inverter.cir` per il riposo,
-  `spice/phase_inverter_sweep.cir` per la curva): riposo entro 0,01 V, curva
-  entro 0,1 V da −40 a +40 V d'ingresso.
-- **Accoppiamento e corrente di griglia**: ogni lato ha il suo condensatore di
-  accoppiamento e la resistenza di polarizzazione. Quando le griglie finali
-  superano il catodo assorbono corrente, il condensatore si carica e la
-  polarizzazione si sposta (blocking), poi recupera.
-- **Pentodi** (`amp-core/src/pentode.rs`): l'EL34 segue il modello generico di
-  pentodo di Ayumi Nakabayashi (v3.10, 2008), tarato sulle curve intere del
-  datasheet; 6L6GC ed EL84 restano col modello di Koren, con i parametri entro il
-  10–13% dai datasheet. Le placche si muovono contro il carico riflesso da un
-  trasformatore ideale a presa centrale, `Raa/4` per metà avvolgimento. Al
-  ginocchio la corrente smette di crescere e l'uscita si appiattisce.
-  Nel modello di Koren il ginocchio è un arcotangente, più morbido delle valvole
-  vere: a 460 V di schermo e 10 V di placca dava quasi tre volte la corrente
-  dell'EL34 di Ayumi (188 contro 66 mA a griglia zero), e conduceva il 25–50% in
-  più dappertutto. In quello di Ayumi la corrente di placca si ferma a un limite
-  di carica spaziale che cresce come Va^1,5 (ginocchio netto, arrotondato su
-  1 mA per il metodo di Newton), e lo schermo prende la corrente di catodo che la
-  placca non può prendere: circa un ottavo a placca alta, quasi tutta a placca
-  bassa. Con questo modello la polarizzazione per 35 mA a riposo esce −41,5 V,
-  contro i −42 V dello schema del 1959. Il modulo lo confronta con il
-  sottocircuito pubblicato in ngspice su 36 punti (entro l'1%) e ne calcola le
-  derivate in modo esatto (numeri duali). La corrente di griglia del modello è
-  lasciata fuori: il finale ha la sua. Il carico è descritto sotto.
-- **Trasformatore d'uscita**: l'induttanza del primario sta in parallelo al
-  carico. Prima il trasformatore era ideale, e lasciava passare anche la
-  continua: con l'inverter asimmetrico l'uscita portava circa 7 V di DC verso
-  l'altoparlante (in un ampli vero non ci arrivano). Ora la corrente
-  magnetizzante cresce con il flusso (l'integrale della tensione): lineare a
-  basso livello, poi con la quinta potenza del flusso oltre il ginocchio del
-  nucleo. Sulle note basse e forti questa corrente si somma a quella del carico,
-  le placche arrivano prima al ginocchio e l'uscita si schiaccia. Le note sopra
-  80 Hz non cambiano. L'induttore è un compagno trapezoidale con la pendenza presa
-  al flusso del campione prima: resta lineare nel campione, quindi la soluzione
-  dell'uscita non cambia e il costo è nullo. Senza isteresi: alle frequenze in
-  gioco conta poco, e costerebbe uno stato in più per ogni campione.
+  The Crunch is the 1959; Clean and Chime have typical values. Validated with ngspice
+  (`spice/phase_inverter.cir` for rest, `spice/phase_inverter_sweep.cir` for the curve):
+  rest within 0.01 V, curve within 0.1 V from −40 to +40 V of input.
+- **Coupling and grid current**: each side has its coupling capacitor and bias resistor.
+  When the output grids pass the cathode they draw current, the capacitor charges and the
+  bias shifts (blocking), then recovers.
+- **Pentodes** (`amp-core/src/pentode.rs`): the EL34 follows Ayumi Nakabayashi's generic
+  pentode model (v3.10, 2008), fitted to the datasheet's full curves; the 6L6GC and EL84
+  keep the Koren model, with parameters within 10–13% of the datasheets. The plates move
+  against the load reflected by an ideal centre-tapped transformer, `Raa/4` per half
+  winding. At the knee the current stops growing and the output flattens.
+  In the Koren model the knee is an arctangent, softer than real tubes: at 460 V screen and
+  10 V plate it gave almost three times the current of Ayumi's EL34 (188 against 66 mA at
+  zero grid), and conducted 25–50% more everywhere. In Ayumi's the plate current stops at a
+  space-charge limit that grows as Va^1.5 (a sharp knee, rounded over 1 mA for Newton's
+  sake), and the screen takes the cathode current the plate cannot: about an eighth at high
+  plate voltage, almost all of it at low plate voltage. With this model the bias for 35 mA
+  at rest comes out at −41.5 V, against −42 V on the 1959 schematic. The module compares it
+  with the published subcircuit in ngspice on 36 points (within 1%) and computes its
+  derivatives exactly (dual numbers). The model's grid current is left out: the power amp
+  has its own. The load is described below.
+- **Output transformer**: the primary inductance sits in parallel with the load. The
+  transformer used to be ideal, and passed DC too: with the asymmetric inverter the output
+  carried about 7 V DC towards the speaker (in a real amp none gets there). Now the
+  magnetizing current grows with the flux (the integral of the voltage): linear at low
+  level, then with the fifth power of the flux beyond the core's knee. On loud low notes
+  this current adds to the load's, the plates reach the knee sooner and the output
+  squashes. Notes above 80 Hz do not change. The inductor is a trapezoidal companion with
+  the slope taken at the previous sample's flux: it stays linear within the sample, so the
+  output solution does not change and the cost is nil. No hysteresis: at these frequencies
+  it matters little, and it would cost one more state per sample.
 
   | | American Clean | British Crunch | British Chime |
   | --- | --- | --- | --- |
-  | Induttanza primaria (placca–placca) | 25 H | 35 H | 40 H |
-  | Saturazione a piena escursione sotto | 30 Hz | 45 Hz | 55 Hz |
+  | Primary inductance (plate–plate) | 25 H | 35 H | 40 H |
+  | Saturation at full swing below | 30 Hz | 45 Hz | 55 Hz |
 
-  I valori sono tipici, non misurati. Sul Chime, senza controreazione, l'angolo
-  è a circa 20 Hz (−3 dB); sul Crunch a Master 10, a 41 Hz l'armonica
-  fondamentale cala di 1,2 dB e la distorsione sale dall'11% al 26%.
-- **Polarizzazione**: fissa (griglia regolata per la corrente a riposo) su Clean
-  e Crunch, di catodo sul Chime. Lì la tensione del catodo sale con la corrente
-  media e lo stadio comprime sulle note lunghe.
-- **Controreazione**: l'uscita torna all'ingresso dell'inverter **nello stesso
-  campione**, risolta con il metodo della secante. Un campione di ritardo rende
-  instabile l'anello: ci ho provato. β si calcola dal guadagno ad anello aperto a
-  riposo, così la riduzione di guadagno è quella di progetto. La partenza dalla
-  previsione lineare e la pendenza del campione prima chiudono quasi sempre in
-  due valutazioni. La tolleranza è 10 µV più 10⁻⁴ dell'uscita: stretta a riposo
-  (una tolleranza fissa di 1 mV lasciava un residuo a −113 dBFS nel silenzio),
-  larga sulle grandi escursioni, dove risparmia valutazioni. Con il nuovo inverter
-  e questa tolleranza il Crunch costa il 15% in meno di prima.
-- **Presence**: con la controreazione riduce la controreazione sopra 2 kHz (fino
-  al 90%). Sul Chime, che non ha controreazione, apre un filtro taglia-alti
-  sulla differenza tra le due uscite dell'inverter (il Cut sta tra le due
-  placche): è il Cut al contrario.
+  The values are typical, not measured. On the Chime, without feedback, the corner is at
+  about 20 Hz (−3 dB); on the Crunch at Master 10, at 41 Hz the fundamental drops by 1.2 dB
+  and distortion rises from 11% to 26%.
+- **Bias**: fixed (grid set for the idle current) on Clean and Crunch, cathode bias on the
+  Chime. There the cathode voltage rises with the mean current and the stage compresses on
+  long notes.
+- **Feedback**: the output returns to the inverter's input **in the same sample**, solved
+  with the secant method. One sample of delay makes the loop unstable: I tried. β is
+  computed from the open-loop gain at rest, so the gain reduction is the design's. Starting
+  from the linear prediction and the previous sample's slope almost always closes in two
+  evaluations. The tolerance is 10 µV plus 10⁻⁴ of the output: tight at rest (a fixed 1 mV
+  tolerance left a residue at −113 dBFS in silence), loose on large swings, where it saves
+  evaluations. With the new inverter and this tolerance the Crunch costs 15% less than
+  before.
+- **Presence**: with feedback it reduces the feedback above 2 kHz (by up to 90%). On the
+  Chime, which has no feedback, it opens a treble-cut filter on the difference between the
+  inverter's two outputs (the Cut sits between the two plates): it is the Cut in reverse.
 
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
-| Valvole | 4× 6L6GC | 4× EL34 | 4× EL84 |
-| B+ / griglia schermo | 460 / 450 V | 470 / 460 V | 330 / 320 V |
-| Raa | 2k | 1,7k | 4k |
-| Polarizzazione | fissa, 35 mA a valvola | fissa, 35 mA a valvola | catodo, 50 Ω e 500 µF |
-| Accoppiamento | 100 nF, 220k | 22 nF, 220k | 100 nF, 220k |
-| Controreazione | 12 dB | 8 dB | nessuna |
-| Presence | sulla controreazione | sulla controreazione | apre il Cut |
+| Tubes | 4× 6L6GC | 4× EL34 | 4× EL84 |
+| B+ / screen grid | 460 / 450 V | 470 / 460 V | 330 / 320 V |
+| Raa | 2k | 1.7k | 4k |
+| Bias | fixed, 35 mA per tube | fixed, 35 mA per tube | cathode, 50 Ω and 500 µF |
+| Coupling | 100 nF, 220k | 22 nF, 220k | 100 nF, 220k |
+| Feedback | 12 dB | 8 dB | none |
+| Presence | on the feedback | on the feedback | opens the Cut |
 
-Il condensatore di catodo del Chime (500 µF) è scelto per un recupero di circa
-25 ms, non copiato.
+The Chime's cathode capacitor (500 µF) is chosen for a recovery of about 25 ms, not copied.
 
-Validazione con ngspice (`spice/push_pull.cir`): lo stadio d'uscita del Crunch
-in statica, con le griglie al bias ± a. Uscita a 1, 10, 30 e 60 V di pilotaggio:
-7,93, 86,56, 333,44 e 449,26 V, uguali entro 0,01 V.
+Validated with ngspice (`spice/push_pull.cir`): the Crunch's output stage, static, with the
+grids at bias ± a. Output at 1, 10, 30 and 60 V of drive: 7.93, 86.56, 333.44 and
+449.26 V, equal within 0.01 V.
 
-Uscita: mezzo primario all'alimentazione = 0,5 (−6 dBFS).
+Output: half primary at the supply = 0.5 (−6 dBFS).
 
-CPU: 23 s di audio sul Crunch in 6,4 s, circa 3,6 volte più veloce del tempo
-reale su un core di questa macchina. Il finale costa circa quanto il
-preamplificatore. Con sag e altoparlante: 21 s in 6,7 s.
+CPU: 23 s of audio on the Crunch in 6.4 s, about 3.6 times faster than real time on one
+core of this machine. The power amp costs about as much as the preamp. With sag and
+speaker: 21 s in 6.7 s.
 
-## Alimentazione e altoparlante
+## Power supply and speaker
 
-**Sag**: il raddrizzatore carica il condensatore di filtro attraverso la sua
-resistenza interna, le valvole finali (placche e schermi) lo scaricano. Il
-raddrizzatore non assorbe corrente, quindi tra le pennate la tensione torna su
-con la costante R·C. La tensione a vuoto è scelta perché a riposo B+ sia quella
-nominale; lo schermo segue B+ con la sua caduta a riposo. Inverter di fase e
-preamplificatore restano su un'alimentazione fissa.
+**Sag**: the rectifier charges the filter capacitor through its internal resistance, the
+output tubes (plates and screens) discharge it. The rectifier sinks no current, so between
+picks the voltage comes back with the R·C time constant. The no-load voltage is chosen so
+that B+ at rest is the nominal one; the screen follows B+ with its idle drop. Phase
+inverter and preamp stay on a fixed supply.
 
-**Resistenze di schermo** (British Crunch): come nel disegno del 1970, gli schermi
-di ogni coppia di EL34 prendono la B+ attraverso 500 Ω. La tensione di schermo è
-quindi un'incognita: si risolve con il metodo di Newton insieme all'uscita (un
-passo per iterazione dell'uscita, poi fino in fondo a fine campione), con le
-derivate rispetto allo schermo del modello di Ayumi. Quando le valvole saturano,
-la corrente di schermo sale e la tensione cala: in statico, con ±60 V sulle
-griglie, lo schermo del lato che conduce scende da 470 a 276 V (ngspice,
-`spice/push_pull.cir`). Il finale comprime così in modo graduale invece di
-fermarsi a un tetto fisso. A riposo la polarizzazione per 35 mA esce −42,0 V,
-come nello schema. Gli altri archetipi non hanno resistenza di schermo
-(`screen_r: 0`).
+**Screen resistors** (British Crunch): as on the 1970 drawing, the screens of each EL34
+pair take B+ through 500 Ω. The screen voltage is therefore an unknown: it is solved with
+Newton's method together with the output (one step per output iteration, then all the way
+at the end of the sample), with the screen derivatives of Ayumi's model. When the tubes
+saturate the screen current rises and the voltage drops: statically, with ±60 V on the
+grids, the conducting side's screen falls from 470 to 276 V (ngspice,
+`spice/push_pull.cir`). The power amp thus compresses gradually instead of stopping at a
+fixed ceiling. At rest the bias for 35 mA comes out at −42.0 V, as on the schematic. The
+other archetypes have no screen resistor (`screen_r: 0`).
 
-**Catena di filtri** (British Crunch e Lead): dopo il serbatoio, una bobina di
-filtro (5 H, 70 Ω) porta la B+ al nodo degli schermi con il suo 50 µF; la placca
-resta sul serbatoio. Bobina e condensatore sono due stati in più (Eulero
-semi-implicito), con risonanza attorno ai 10 Hz: sulle note forti il nodo degli
-schermi cala e rimbalza, invece di seguire la B+ istantaneamente. Più a valle, le
-resistenze di caduta e i condensatori verso l'inverter di fase e il
-preamplificatore seguono quel calo con una costante di tempo di 0,4 s
-(`Supply::preamp_tau`). Ogni pochi campioni gli stadi del preamplificatore e il
-cathode follower ricevono la B+ abbassata (`set_supply_droop`); l'inverter, che è
-una tabella, scala ingresso e uscita in proporzione alla sua alimentazione.
-Dopo un secondo forte la caduta vista dal preamplificatore è di qualche volt e
-torna in qualche secondo. Contro il NAM cambia poco (bassi +0,2 dB): l'effetto è
-il "respiro" lento sugli accordi tenuti, non il timbro.
+**Filter chain** (British Crunch and Lead): after the reservoir, a filter choke (5 H,
+70 Ω) brings B+ to the screen node with its 50 µF; the plate stays on the reservoir. Choke
+and capacitor are two more states (semi-implicit Euler), resonating around 10 Hz: on loud
+notes the screen node sags and bounces, instead of following B+ instantly. Further down,
+the dropping resistors and capacitors towards the phase inverter and the preamp follow that
+sag with a 0.4 s time constant (`Supply::preamp_tau`). Every few samples the preamp stages
+and the cathode follower get the lowered B+ (`set_supply_droop`); the inverter, being a
+table, scales input and output in proportion to its supply. After a loud second the drop
+seen by the preamp is a few volts and recovers in a few seconds. Against the NAM it changes
+little (bass +0.2 dB): the effect is the slow "breathing" on held chords, not the tone.
 
-**Valvole non accoppiate** (British Crunch e Lead): la seconda coppia di EL34 è il
-6% più debole della prima (`mismatch`), come un quartetto comprato senza
-selezione. Con un'unica polarizzazione per i due lati, la coppia debole sta a
-riposo circa 2 mA sotto. Il primario porta la differenza come corrente
-magnetizzante: il trasformatore parte dal suo flusso di riposo, così il silenzio
-resta silenzio, e la saturazione del nucleo arriva prima da un lato che
-dall'altro. Su una nota pulita la seconda armonica sale dallo 0,8% (dovuto
-all'inverter) all'1,2%. In ngspice (`spice/push_pull.cir`, `wb=0.94`) l'uscita
-statica con le griglie a riposo è già a 1,6 V invece di zero. All'ascolto e contro
-il NAM l'effetto è minimo: è un dettaglio di realismo, non un cambio di timbro.
+**Unmatched tubes** (British Crunch and Lead): the second EL34 pair is 6% weaker than the
+first (`mismatch`), like a quartet bought unsorted. With one bias for both sides, the weak
+pair idles about 2 mA lower. The primary carries the difference as magnetizing current:
+the transformer starts from its idle flux, so silence stays silent, and core saturation
+comes sooner on one side than the other. On a clean note the second harmonic rises from
+0.8% (due to the inverter) to 1.2%. In ngspice (`spice/push_pull.cir`, `wb=0.94`) the
+static output with the grids at rest is already 1.6 V instead of zero. By ear and against
+the NAM the effect is minimal: a detail of realism, not a change of tone.
 
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
-| Raddrizzatore | diodi | diodi | GZ34 |
-| Resistenza interna | 40 Ω | 45 Ω | 250 Ω |
-| Condensatore | 70 µF | 50 µF | 32 µF |
-| Calo di B+ a piena potenza, 100 Hz, carico resistivo | ~6 V (1%) | ~22 V (5%) | ~23 V (7%) |
+| Rectifier | diodes | diodes | GZ34 |
+| Internal resistance | 40 Ω | 45 Ω | 250 Ω |
+| Capacitor | 70 µF | 50 µF | 32 µF |
+| B+ drop at full power, 100 Hz, resistive load | ~6 V (1%) | ~22 V (5%) | ~23 V (7%) |
 
-Sul Chime il sag si somma alla polarizzazione di catodo: è l'archetipo più
-cedevole al tocco.
+On the Chime the sag adds to the cathode bias: it is the archetype that gives most under
+the fingers.
 
-**Altoparlante**: un altoparlante da 8 Ω nella sua cassa, la bobina (6,5 Ω e
-0,6 mH ∥ 30 Ω) in serie con la risonanza del cono (R ∥ L ∥ C), visto attraverso
-il trasformatore e scalato perché 8 Ω valgano `Raa/4`. Due casse:
+**Speaker**: an 8 Ω speaker in its cabinet, the voice coil (6.5 Ω and 0.6 mH ∥ 30 Ω) in
+series with the cone resonance (R ∥ L ∥ C), seen through the transformer and scaled so
+that 8 Ω is worth `Raa/4`. Two cabinets:
 
-| Cassa | Stili | Risonanza | Picco |
+| Cabinet | Styles | Resonance | Peak |
 | --- | --- | --- | --- |
-| `OPEN_BACK` (combo aperto) | Clean, Chime | 100 Hz, Q 3 | circa 41 Ω |
-| `CLOSED_4X12` | Crunch, Lead | 118 Hz, Q 2 | circa 21 Ω |
+| `OPEN_BACK` (open combo) | Clean, Chime | 100 Hz, Q 3 | about 41 Ω |
+| `CLOSED_4X12` | Crunch, Lead | 118 Hz, Q 2 | about 21 Ω |
 
-Il 4x12 chiuso: l'aria intrappolata irrigidisce i coni e porta la risonanza dai 75 Hz
-del Greenback in aria libera (datasheet Celestion) ai 118 Hz misurati su un Marshall
-1960B; le perdite della cassa tengono il picco più basso e largo (altezza stimata).
-Prima il Crunch usava il picco da 41 Ω: sui palm mute gonfiava la fondamentale per
-circa 10 ms dopo il colpo e ammorbidiva l'attacco. Spegnendo solo la risonanza
-l'attacco tornava uguale a quello su una resistenza; spegnendo solo la bobina, no.
-Impedenza del combo aperto: circa 41 Ω a 100 Hz, 7 Ω a 400 Hz, 20 Ω a 5 kHz, 29 Ω
-a 10 kHz. I
-30 Ω in parallelo alla bobina sono le perdite per correnti parassite: senza,
-l'impedenza cresce senza limite in alto, e quando i pentodi commutano forte la
-tensione d'uscita salta oltre ciò che il solutore riesce a seguire (è successo:
-lo stato divergeva). Bobina e risonanza sono modelli compagni trapezoidali. Nel campione il carico è lineare, `i = g·v − j`,
-quindi entra nel Newton dell'uscita senza costi in più. Il test confronta
-l'impedenza discreta con quella analitica entro l'1%.
+The closed 4x12: the trapped air stiffens the cones and moves the resonance from the
+Greenback's 75 Hz in free air (Celestion datasheet) to the 118 Hz measured on a Marshall
+1960B; the cabinet's losses keep the peak lower and broader (estimated height). The Crunch
+used to have the 41 Ω peak: on palm mutes it swelled the fundamental for about 10 ms after
+the hit and softened the attack. Switching off only the resonance made the attack the same
+as on a resistor; switching off only the voice coil did not. Open combo impedance: about
+41 Ω at 100 Hz, 7 Ω at 400 Hz, 20 Ω at 5 kHz, 29 Ω at 10 kHz. The 30 Ω across the voice
+coil are the eddy-current losses: without them the impedance grows without limit at the top,
+and when the pentodes switch hard the output voltage jumps beyond what the solver can follow
+(it happened: the state diverged). Voice coil and resonance are trapezoidal companion
+models. Within the sample the load is linear, `i = g·v − j`, so it enters the output's
+Newton at no extra cost. The test compares the discrete impedance with the analytic one
+within 1%.
 
-Effetto rispetto al carico resistivo, a piccolo segnale (100 Hz e 5 kHz contro
-400 Hz): sul Chime, senza controreazione, i pentodi sono quasi un generatore di
-corrente e l'uscita segue l'impedenza, +14 dB e +9 dB. Con la controreazione
-molto meno: +4 e +4 dB sul Crunch, +2,5 e +2,5 dB sul Clean.
+Effect against a resistive load, at small signal (100 Hz and 5 kHz against 400 Hz): on the
+Chime, without feedback, the pentodes are almost a current source and the output follows
+the impedance, +14 dB and +9 dB. With feedback much less: +4 and +4 dB on the Crunch, +2.5
+and +2.5 dB on the Clean.
 
-## Taratura a ore 12
+## Calibration at noon
 
-Ogni catena ha due valori in più, scelti misurando e non copiati:
-`drive_db` tra il Master e il finale, per quanto il finale lavora con tutto a
-ore 12, e `level_db` sull'uscita, per un volume simile tra i tre stili.
+Each chain has two more values, chosen by measuring and not copied: `drive_db` between the
+Master and the power amp, for how hard the power amp works with everything at noon, and
+`level_db` on the output, for a similar loudness across the three styles.
 
 | | American Clean | British Crunch | British Chime | British Lead |
 | --- | --- | --- | --- | --- |
 | `drive_db` | +14 dB | +22 dB | −26 dB | −4 dB |
-| `level_db` | +14,8 dB | −6,3 dB | −4,8 dB | −1,5 dB |
-| A ore 12 (DI di Wright) | pulito, 9–10 dB di margine | il finale comprime | rompe | distorce nel preamplificatore |
+| `level_db` | +14.8 dB | −6.3 dB | −4.8 dB | −1.5 dB |
+| At noon (Wright DI) | clean, 9–10 dB of headroom | the power amp compresses | breaks up | distorts in the preamp |
 
-**Crunch, perché +22 dB**: tarato sul profilo NAM del Plexi "Driven" con la taratura
-automatica (timbro, dinamica nel tempo e fattore di cresta). Il NAM distorce soprattutto nel
-finale: col vecchio +4 dB l'ottimizzatore portava il Master a 10 e chiedeva ancora circa 12 dB
-di spinta in più e 5 dB in meno nel preamplificatore. Con +22 dB il suono del NAM arriva a
-Master 9 (Input −1,6 dB, Gain 8, Bass 0, Mid 8, Treble 8, Presence 0); Master 10 lascia 6 dB
-di margine oltre. La distanza nella dinamica scende da 3,8 a 1,2 dB, quella di timbro sale da
-0,67 a 1,0 dB per circa 1,5 dB di alti in più, che non vengono dalla controreazione (la
-taratura la lascia a 8 dB). Le misure del gonfiore qui sotto sono precedenti a questa
-taratura.
+**Crunch, why +22 dB**: fitted to the Plexi "Driven" NAM profile with the automatic fit
+(tone, dynamics over time and crest factor). The NAM distorts mostly in the power amp: with
+the old +4 dB the optimizer took the Master to 10 and still asked for about 12 dB more push
+and 5 dB less in the preamp. With +22 dB the NAM's sound arrives at Master 9 (Input
+−1.6 dB, Gain 8, Bass 0, Mid 8, Treble 8, Presence 0); Master 10 leaves 6 dB of margin
+beyond. The distance in dynamics falls from 3.8 to 1.2 dB, the tone distance rises from
+0.67 to 1.0 dB for about 1.5 dB more treble, which does not come from the feedback (the fit
+leaves it at 8 dB). The bloat measurements below predate this fit.
 
-**Lead, perché −4 dB**: il preamplificatore saturo dà già tutta la sua escursione. Con
-+4 dB, come il Crunch, il finale saturava già a Master 5 e i bassi si gonfiavano più che sul
-Crunch. Misura del gonfiore (test `british_lead_keeps_the_bass_tighter_than_the_crunch`):
-mi basso stoppato, attacco (primi 15 ms) diviso 40–80 ms, sopra i 600 Hz meno sotto i 120 Hz;
-più alto vuol dire più spugnoso. Gain 7:
+**Lead, why −4 dB**: the saturated preamp already gives its full swing. With +4 dB, like
+the Crunch, the power amp saturated already at Master 5 and the bass bloated more than on
+the Crunch. Bloat measurement (test `british_lead_keeps_the_bass_tighter_than_the_crunch`):
+palm-muted low E, attack (first 15 ms) divided by 40–80 ms, above 600 Hz minus below
+120 Hz; higher means spongier. Gain 7:
 
 | Master | Crunch | Lead (+4 dB) | Lead (−4 dB) |
 | --- | --- | --- | --- |
-| 3 | 1,7 dB | 0,6 dB | 0,7 dB |
-| 5 | 1,6 dB | 3,0 dB | 1,0 dB |
-| 6,5 | 1,0 dB | 3,6 dB | 3,3 dB |
-| 8 | 1,5 dB | 3,6 dB | 3,4 dB |
+| 3 | 1.7 dB | 0.6 dB | 0.7 dB |
+| 5 | 1.6 dB | 3.0 dB | 1.0 dB |
+| 6.5 | 1.0 dB | 3.6 dB | 3.3 dB |
+| 8 | 1.5 dB | 3.6 dB | 3.4 dB |
 
-Con il finale pulito il preamplificatore del Lead si gonfia di 0,7 dB: il gonfiore viene dal
-finale (altoparlante, trasformatore, blocking), come già misurato sul Crunch. Il Lead resta
-quindi più stretto del Crunch fino a Master 5; sopra, come un 2203 col master alto, entra il
-finale.
+With a clean power amp the Lead's preamp bloats by 0.7 dB: the bloat comes from the power
+amp (speaker, transformer, blocking), as already measured on the Crunch. So the Lead stays
+tighter than the Crunch up to Master 5; above that, like a 2203 with the master up, the
+power amp joins in.
 
-Il Chime ha bisogno di −26 dB perché gli EL84 senza controreazione arrivano a
-piena potenza con una decina di volt di griglia: senza trim era già saturo col
-Master a 2. Con tutto a ore 12 i tre stili escono a circa −20 dBFS RMS, entro
-6 dB l'uno dall'altro (test `archetypes_match_in_level_at_noon`). La taratura
-all'ascolto con le DI dell'utente resta da fare (passo 8).
+The Chime needs −26 dB because EL84s without feedback reach full power with about ten
+volts on the grid: without a trim it was already saturated with the Master at 2. With
+everything at noon the three styles come out at about −20 dBFS RMS, within 6 dB of each
+other (test `archetypes_match_in_level_at_noon`). Calibration by ear with the user's DIs is
+still to do (step 8).
 
-**Ingresso**: `Controls::input_db` (0 dB nel core: 1,0 = 1 V). Il plugin ha il
-parametro Input a +12 dB: con le pennate forti a −12 dBFS nella scheda audio,
-all'ampli arriva circa 1 V.
+**Input**: `Controls::input_db` (0 dB in the core: 1.0 = 1 V). The plugin has the Input
+parameter at +12 dB: with hard picks at −12 dBFS in the audio interface, about 1 V reaches
+the amp.
 
-## Pedale overdrive
+## Overdrive pedal
 
-Davanti all'ampli c'è un overdrive, spento di default, con quattro tipi scelti da un menu a tendina sotto il nome: **Scream 808**, **Super Drive**, **Gold Horse** e **Blue Pre**, nomi che ricordano gli originali senza i loro marchi (sotto, «Altri tipi»). Lo Scream 808, il tipo di default, è ispirato al TS808 (`amp-core/src/overdrive.rs`), spento di default. È un blocco a sé (`amp-core/src/pedal.rs`), con il suo sovracampionamento (lo stesso fattore dell'ampli) e il trim d'ingresso dell'ampli per sentire la chitarra in volt come la sentirebbe l'ampli: così può stare ovunque nella riga, anche dopo l'ampli o la cassa.
+In front of the amp there is an overdrive, off by default, with four types picked from a
+drop-down menu under its name: **Scream 808**, **Super Drive**, **Gold Horse** and **Blue
+Pre**, names that recall the originals without their trademarks (below, "Other types"). The
+Scream 808, the default type, is inspired by the TS808 (`amp-core/src/overdrive.rs`). It is
+a block of its own (`amp-core/src/pedal.rs`), with its own oversampling (the same factor as
+the amp) and the amp's input trim, so it hears the guitar in volts as the amp would: so it
+can sit anywhere in the row, even after the amp or the cabinet.
 
-- Ingresso: passa alto a 20 Hz (il condensatore d'ingresso del pedale).
-- Stadio di clipping: l'operazionale non invertente con 4,7 kΩ e 56 nF verso massa (passa alto a circa 600 Hz: per questo il TS taglia i bassi e spinge i medi) e, in controreazione, 51 kΩ più il potenziometro Drive da 1 MΩ in parallelo a 51 pF e ai due diodi al silicio in antiparallelo. La tensione sulla controreazione si risolve con Newton a ogni campione (trapezi per i condensatori); l'uscita è l'ingresso più quella tensione, limitata dall'alimentazione a ±4,5 V. I diodi sono simmetrici: armoniche dispari.
-- Tone: un passa basso il cui angolo il Tone sposta da 850 Hz (0) a 2,5 kHz (10), con una curva al quadrato (quasi tutto il cambiamento nella seconda metà), poi un passa basso fisso a 18,5 kHz.
-- Level: quasi lineare, fino a +1,2 dB.
+- Input: 20 Hz high-pass (the pedal's input capacitor).
+- Clipping stage: the non-inverting op-amp with 4.7 kΩ and 56 nF to ground (high-pass at
+  about 600 Hz: that is why the TS cuts bass and pushes mids) and, in the feedback, 51 kΩ
+  plus the 1 MΩ Drive pot in parallel with 51 pF and the two anti-parallel silicon diodes.
+  The feedback voltage is solved with Newton every sample (trapezoidal capacitors); the
+  output is the input plus that voltage, limited by the supply to ±4.5 V. The diodes are
+  symmetric: odd harmonics.
+- Tone: a low-pass whose corner Tone moves from 850 Hz (0) to 2.5 kHz (10), on a squared
+  curve (almost all the change in the second half), then a fixed 18.5 kHz low-pass.
+- Level: nearly linear, up to +1.2 dB.
 
-Il Drive segue una curva audio, il Tone la curva al quadrato descritta sopra e il Level una lineare; scorrono senza scatti, e con il pedale spento il segnale è identico a prima (test `overdrive_off_leaves_the_amp_untouched`). Nel plugin: interruttore Overdrive e manopole Drive, Tone e Level.
+Drive follows an audio taper, Tone the squared curve above and Level a linear one; they
+move without steps, and with the pedal off the signal is identical to before (test
+`overdrive_off_leaves_the_amp_untouched`). In the plugin: Overdrive switch and Drive, Tone
+and Level knobs.
 
-Taratura: lo schema del TS808 dà la struttura; condensatore verso massa, potenziometro Drive, Tone e Level sono stati tarati su nove catture NAM di un TS9 vero a diverse posizioni delle manopole (TONE3000, fuori dal repo), con un segnale di prova a più livelli e frequenze. La distanza media (risposta, guadagno, armoniche) è scesa da 13,6 con i valori dello schema a 5,3. Il vecchio Tone (una quota di alti miscelata) non riusciva a scurire abbastanza: il pedale vero taglia molto sopra 1–2 kHz anche con il Tone a metà. Le prove a orecchio si fanno con `amp-cli render --od --od-drive --od-tone --od-level --od-type`.
+Calibration: the TS808 schematic gives the structure; ground capacitor, Drive pot, Tone and
+Level were fitted to nine NAM captures of a real TS9 at various knob positions (TONE3000,
+outside the repo), with a test signal at several levels and frequencies. The mean distance
+(response, gain, harmonics) fell from 13.6 with the schematic values to 5.3. The old Tone
+(a blended share of treble) could not darken enough: the real pedal cuts a lot above
+1–2 kHz even with Tone at half. Listening tests use
+`amp-cli render --od --od-drive --od-tone --od-level --od-type`.
 
-### Altri tipi
+### Other types
 
-Gli altri tre tipi usano lo stesso circuito (`OverdriveValues` in `amp-core/src/overdrive.rs`) con altri valori e i pezzi che hanno intorno: uno stadio pulito prima dell'operazionale, un potenziometro nel ramo verso massa, diodi in controreazione in numero diverso nei due versi, diodi verso massa dopo l'operazionale, il pulito sommato dopo il clipping, e un Tone che può essere un passa basso mobile o uno shelf attivo sugli acuti. Le manopole restano le stesse tre (Drive, Tone, Level), come i controlli condivisi degli ampli.
+The other three types use the same circuit (`OverdriveValues` in `amp-core/src/overdrive.rs`)
+with other values and the parts around them: a clean stage before the op-amp, a pot in the
+ground leg, a different number of feedback diodes in each direction, diodes to ground after
+the op-amp, the clean signal summed after clipping, and a Tone that can be a moving low-pass
+or an active treble shelf. The knobs stay the same three (Drive, Tone, Level), like the
+amps' shared controls.
 
-| Tipo | Riferimento | Cosa cambia rispetto allo Scream 808 |
+| Type | Reference | What changes from the Scream 808 |
 | --- | --- | --- |
-| Super Drive | Boss SD-1 | Drive da 1M con 33k fisso, 100 pF in parallelo, 47 nF verso massa (720 Hz); tre diodi, due in un verso e uno nell'altro: clipping asimmetrico, con armoniche pari. Tone più aperto (1–3,5 kHz) |
-| Gold Horse | Klon Centaur | Guadagno 1 + 422k / (17k + pot da 100k), da 4,6 a 26 nei medi, con 82 nF verso massa e 390 pF in controreazione (gobba verso 1 kHz); niente diodi in controreazione: satura sulle alimentazioni a ±4,5 V, poi diodi al germanio verso massa attraverso 1k. Il pulito si somma dopo, sempre meno salendo col Gain (seconda sezione del potenziometro), più un percorso fisso che tiene i bassi sotto i 106 Hz. Treble: shelf attivo da 408 Hz, da −8 a +18 dB. Il Drive qui è lineare |
-| Blue Pre | Xotic BB Preamp | Uno stadio a transistor (circa ×3) prima dell'operazionale, 100 nF verso massa (bassi più pieni), due diodi in serie per verso (più headroom, simmetrico), Tone come Treble attivo di ±15 dB intorno a 2 kHz; il Bass del pedale resta piatto |
+| Super Drive | Boss SD-1 | 1M Drive with a fixed 33k, 100 pF in parallel, 47 nF to ground (720 Hz); three diodes, two one way and one the other: asymmetric clipping, with even harmonics. A more open Tone (1–3.5 kHz) |
+| Gold Horse | Klon Centaur | Gain 1 + 422k / (17k + 100k pot), from 4.6 to 26 in the mids, with 82 nF to ground and 390 pF in the feedback (a hump towards 1 kHz); no feedback diodes: it saturates on the ±4.5 V rails, then germanium diodes to ground through 1k. The clean signal is added after, less and less as Gain rises (second pot gang), plus a fixed path that keeps the bass below 106 Hz. Treble: active shelf from 408 Hz, −8 to +18 dB. Drive here is linear |
+| Blue Pre | Xotic BB Preamp | A transistor stage (about ×3) before the op-amp, 100 nF to ground (fuller bass), two diodes in series each way (more headroom, symmetric), Tone as an active Treble of ±15 dB around 2 kHz; the pedal's Bass stays flat |
 
-I valori vengono da schemi e analisi pubbliche e sono tipici, non misurati: non sono ancora tarati su catture NAM come lo Scream 808. Il Level di ogni tipo è tarato perché con tutte le manopole a ore 12 il pedale da solo abbia lo stesso volume RMS dello Scream 808 sulla DI di prova (entro 0,1 dB). Cambiare tipo con il pedale acceso lo sfuma via (circa 140 ms), scambia il circuito e lo sfuma di nuovo dentro. Nel plugin il tipo è il parametro `od_type` (id `green`, `yellow`, `gold`, `blue`, nell'ordine del menu; le copie hanno `od2_od_type` e così via), di default `green`: i progetti salvati prima suonano come prima.
+The values come from public schematics and analyses and are typical, not measured: they are
+not yet fitted to NAM captures like the Scream 808. Each type's Level is set so that with
+every knob at noon the pedal alone has the same RMS loudness as the Scream 808 on the test DI
+(within 0.1 dB). Changing type with the pedal on fades it out (about 140 ms), swaps the
+circuit and fades it back in. In the plugin the type is the `od_type` parameter (ids `green`,
+`yellow`, `gold`, `blue`, in menu order; the copies have `od2_od_type` and so on), `green`
+by default: projects saved before sound as before.
 
 ## Delay
 
-Il blocco delay (`amp-core/src/delay.rs`) sta dopo la cassa e prima dei filtri dell'Out, al
-tasso dell'host: le ripetute portano tutto il suono dell'ampli e restano fuori dalla sua
-saturazione, come con un delay in studio o nel loop effetti. Ordine del segnale nel plugin e
-nell'app: gate, poi i blocchi nell'ordine della riga (di default pedale, ampli, cassa, delay),
-poi i filtri dell'Out. Spento di default; nella griglia è un pedale largo 1, fino a 4 copie,
-dove si vuole.
+The delay block (`amp-core/src/delay.rs`) sits after the cabinet and before the Out filters,
+at the host rate: the repeats carry the amp's whole sound and stay out of its saturation, as
+with a studio delay or one in the effects loop. Signal order in the plugin and the app: gate,
+then the blocks in row order (by default pedal, amp, cabinet, delay), then the Out filters.
+Off by default; in the grid it is a pedal 1 wide, up to 4 copies, anywhere.
 
-Tre tipi, con gli stessi controlli (Time, Feedback, Tone, Mix) e lo stesso anello di feedback:
+Three types, with the same controls (Time, Feedback, Tone, Mix) and the same feedback loop:
 
-| Tipo | Riferimento | Modello | Time |
+| Type | Reference | Model | Time |
 | --- | --- | --- | --- |
-| Analog | pedali a BBD (DM-2, Memory Man) | filtro anti-aliasing, chip bucket brigade al suo clock (due da 4096 stadi), filtro di ricostruzione | 20–600 ms |
-| Tape | eco a nastro (Space Echo, Echoplex) | testina di registrazione che satura, nastro con wow e flutter, banda della testina di lettura, motore con inerzia | 50–1000 ms |
-| Digital | | linea pulita letta tra i campioni | 20–2000 ms |
+| Analog | BBD pedals (DM-2, Memory Man) | anti-aliasing filter, bucket brigade chip at its clock (two of 4096 stages), reconstruction filter | 20–600 ms |
+| Tape | tape echo (Space Echo, Echoplex) | saturating record head, tape with wow and flutter, playback head band, motor with inertia | 50–1000 ms |
+| Digital | | clean line read between samples | 20–2000 ms |
 
-- **Analog**: Time regola il clock come il potenziometro del pedale (`clock = stadi / (2 · tempo)`):
-  a 600 ms il chip gira a 6,8 kHz e le ripetute si scuriscono e fanno aliasing; girando Time il
-  pitch scivola. I due filtri sono Butterworth del quarto ordine a 3,4 kHz (valori tipici di
-  questi pedali, non copiati da uno schema), scritti come somma di sezioni complesse del primo
-  ordine: con l'ingresso tenuto costante nel campione hanno una soluzione esatta in ogni istante,
-  quindi si calcolano proprio sui fronti del clock, che cadono tra i campioni audio. È il metodo
-  di Holters e Parker (DAFx 2018): niente ricampionamento né interpolazione. I secchi saturano
-  dolcemente verso +1,6 dBFS.
-- **Tape**: saturazione morbida alla registrazione; lettura con un passa-alto a 70 Hz e un
-  passa-basso del quarto ordine a 5 kHz con un piccolo picco; la velocità oscilla con un wow
-  casuale lento (rumore filtrato a 1 Hz, ±0,25%) e un flutter a 6,5 Hz (±0,06%). Un cambio di
-  Time arriva in circa 0,6 s, come un motore che accelera. I valori sono tipici, non misurati.
-  Prima idea per una versione più fedele: l'isteresi del nastro (Jiles-Atherton, come ChowTape).
-- **Comune**: Feedback rimanda la ripetuta in ingresso attraverso Tone (passa-basso da 1,2 a
-  16 kHz; sugli originali analogici non c'è, a 10 resta solo il loro circuito) e un passa-alto a
-  90 Hz, quindi le ripetute si scuriscono e si assottigliano; la saturazione del tipo le tiene
-  limitate anche con Feedback al massimo. Mix è il livello delle ripetute sopra il segnale
-  diretto, che passa sempre intero (a 10 la prima ripetuta è forte quanto la nota).
-- **Spento**: il blocco smette di mandare segnale nella linea e le ripetute già partite si
-  spengono da sole (trails). Se non è mai stato acceso l'uscita è uguale all'ingresso, campione
-  per campione. Cambiare tipo mentre suona sfuma il blocco in 10 ms e riparte con le linee vuote.
-- **Parametri dell'host**: `dly_on`, `dly_type` (analog, tape, digital), `dly_time` (ms),
-  `dly_fb`, `dly_tone`, `dly_mix`. Il Time è uno solo per i tre tipi: ognuno lo limita al suo
-  intervallo.
-- **Ascolto**: `amp-cli render in.wav out.wav --cab --delay analog --delay-time 380`.
+- **Analog**: Time sets the clock like the pedal's pot (`clock = stages / (2 · time)`): at
+  600 ms the chip runs at 6.8 kHz and the repeats darken and alias; turning Time makes the
+  pitch slide. The two filters are fourth-order Butterworths at 3.4 kHz (typical values for
+  these pedals, not copied from a schematic), written as a sum of first-order complex
+  sections: with the input held constant within the sample they have an exact solution at
+  any instant, so they are evaluated right at the clock edges, which fall between audio
+  samples. It is Holters and Parker's method (DAFx 2018): no resampling or interpolation.
+  The buckets saturate gently towards +1.6 dBFS.
+- **Tape**: soft saturation on record; playback with a 70 Hz high-pass and a fourth-order
+  5 kHz low-pass with a small peak; the speed wobbles with a slow random wow (noise filtered
+  at 1 Hz, ±0.25%) and a 6.5 Hz flutter (±0.06%). A Time change arrives in about 0.6 s, like
+  a motor speeding up. The values are typical, not measured. First idea for a more faithful
+  version: tape hysteresis (Jiles-Atherton, like ChowTape).
+- **Common**: Feedback sends the repeat back to the input through Tone (a low-pass from 1.2
+  to 16 kHz; the analog originals have none, at 10 only their circuit remains) and a 90 Hz
+  high-pass, so the repeats darken and thin out; the type's saturation keeps them bounded
+  even with Feedback at maximum. Mix is the level of the repeats over the dry signal, which
+  always passes whole (at 10 the first repeat is as loud as the note).
+- **Off**: the block stops sending signal into the line and the repeats already on their
+  way die away by themselves (trails). If it has never been on, the output equals the input,
+  sample for sample. Changing type while it plays fades the block in 10 ms and restarts with
+  empty lines.
+- **Host parameters**: `dly_on`, `dly_type` (analog, tape, digital), `dly_time` (ms),
+  `dly_fb`, `dly_tone`, `dly_mix`. There is one Time for the three types: each limits it to
+  its range.
+- **Listening**: `amp-cli render in.wav out.wav --cab --delay analog --delay-time 380`.
 
-## Riverbero
+## Reverb
 
-Il blocco riverbero (`amp-core/src/reverb.rs`) sta dove lo si mette nella griglia, prima dei filtri dell'Out.
-Entra mono ed esce stereo quando l'uscita ha due canali: ogni lato legge il riverbero da prese
-sue, scorrelate. Il segnale diretto passa sempre intero; Mix aggiunge il riverbero (curva al
-quadrato: a ore 12 il riverbero è a −12 dB). Spento di default; nella griglia è un pedale largo
-1, fino a 4 copie, in qualsiasi riga e colonna. Esce stereo solo quello in fondo alla riga
-principale, quando tutti i rami si sono già uniti (`Grid::stereo_reverb`): dopo di lui non c'è
-altro blocco mono. Gli altri lavorano in mono, come un pedale riverbero davanti all'ampli o in
-un ramo.
+The reverb block (`amp-core/src/reverb.rs`) sits wherever it is placed in the grid, before
+the Out filters. It goes in mono and comes out stereo when the output has two channels: each
+side reads the reverb from its own decorrelated taps. The dry signal always passes whole; Mix
+adds the reverb (squared curve: at noon the reverb is at −12 dB). Off by default; in the grid
+it is a pedal 1 wide, up to 4 copies, in any row and column. Only the one at the end of the
+main row comes out stereo, once all branches have merged (`Grid::stereo_reverb`): no mono
+block follows it. The others work in mono, like a reverb pedal in front of the amp or in a
+branch.
 
-Nel riverbero il suono non viene da un circuito ma da molle, lastre o sale, quindi l'approccio è
-ibrido (deciso con Daniele il 17/12/2026): lo schema dove c'è, un modello o un algoritmo nostro
-dove non c'è. Niente IR, per lo stesso problema di licenza della cassa.
+In a reverb the sound comes not from a circuit but from springs, plates or rooms, so the
+approach is hybrid (decided with Daniele on 17/12/2026): the schematic where there is one, a
+model or an algorithm of our own where there is not. No IRs, because of the same licence
+problem as the cabinet.
 
-| Tipo | Modello | Decay (RT60, da 0 a 10) |
+| Type | Model | Decay (RT60, from 0 to 10) |
 | --- | --- | --- |
-| Spring | circuito della vasca Fender AB763 / 6G15 attorno a due molle dispersive | 0,8–5 s |
-| Room | FDN a 8 linee, piccolo, poca modulazione, pre-delay 4 ms | 0,3–2,5 s |
-| Plate | FDN più denso e chiaro, pre-delay 1 ms | 0,7–6 s |
-| Hall | FDN grande e modulato, pre-delay 22 ms | 1,2–10 s |
+| Spring | the Fender AB763 / 6G15 tank circuit around two dispersive springs | 0.8–5 s |
+| Room | 8-line FDN, small, little modulation, 4 ms pre-delay | 0.3–2.5 s |
+| Plate | denser and brighter FDN, 1 ms pre-delay | 0.7–6 s |
+| Hall | large, modulated FDN, 22 ms pre-delay | 1.2–10 s |
 
-- **Spring**: il driver è una 12AT7 con le due metà in parallelo sul trasformatore della vasca,
-  e prima c'è il condensatore da 500 pF verso 1M, quindi alla vasca arrivano solo medi e alti.
-  Sulle pennate forti il driver satura (lo "splash"). Si risolve con lo stesso stadio a triodo
-  dei preamplificatori: carico di 45,6k e catodo di 4,4k per una metà, B+ alzato perché il
-  trasformatore non fa caduta in continua. La recovery è uno stadio 12AX7 sulla bobina d'uscita
-  (2,25k). La vasca sono due molle, ognuna un anello con 48 allpass "stirati" (Välimäki, Parker
-  e Abel, JAES 2010) che ritardano i bassi più degli alti: ogni eco è un chirp che scende, il
-  "drip". L'anello è filtrato sotto i 4,3 kHz. I guadagni dei due stadi a piccolo segnale si
-  dividono via, così il circuito aggiunge colore e saturazione ma non cambia il livello.
-- **Room, Plate, Hall**: quattro allpass in serie per diffondere, poi una rete di 8 linee con
-  matrice di Householder, guadagni calcolati per l'RT60 e un passa-basso in ogni linea (Tone).
-  La lunghezza delle linee è modulata di poco, perché la coda non suoni metallica.
-- **Comune**: Tone va da scuro a chiaro (smorzamento degli alti nella coda); i tipi sono tarati
-  per suonare forti uguale con lo stesso Mix (entro 6 dB, test `kinds_sound_about_as_loud`).
-  Cambiare tipo sfuma il riverbero in 10 ms e riparte vuoto. Spento, la coda sfuma in 10 ms e
-  il blocco non calcola più niente (niente trails, al contrario del delay).
-- **Parametri dell'host**: `rev_on`, `rev_type` (spring, room, plate, hall), `rev_decay`,
+- **Spring**: the driver is a 12AT7 with both halves in parallel on the tank's transformer,
+  and before it the 500 pF capacitor into 1M, so only mids and treble reach the tank. On
+  hard picks the driver saturates (the "splash"). It is solved with the same triode stage as
+  the preamps: a 45.6k load and a 4.4k cathode for one half, B+ raised because the
+  transformer has no DC drop. The recovery is a 12AX7 stage on the output coil (2.25k). The
+  tank is two springs, each a loop with 48 "stretched" allpasses (Välimäki, Parker and Abel,
+  JAES 2010) that delay the bass more than the treble: every echo is a falling chirp, the
+  "drip". The loop is filtered below 4.3 kHz. The two stages' small-signal gains are divided
+  out, so the circuit adds colour and saturation but does not change the level.
+- **Room, Plate, Hall**: four allpasses in series to diffuse, then an 8-line network with a
+  Householder matrix, gains computed for the RT60 and a low-pass in each line (Tone). The
+  line lengths are modulated slightly, so the tail does not sound metallic.
+- **Common**: Tone goes from dark to bright (treble damping in the tail); the types are set
+  to sound equally loud at the same Mix (within 6 dB, test `kinds_sound_about_as_loud`).
+  Changing type fades the reverb in 10 ms and restarts empty. Off, the tail fades in 10 ms
+  and the block computes nothing more (no trails, unlike the delay).
+- **Host parameters**: `rev_on`, `rev_type` (spring, room, plate, hall), `rev_decay`,
   `rev_tone`, `rev_mix`.
-- **Ascolto**: `amp-cli render in.wav out.wav --cab --reverb spring --rev-mix 5` (WAV stereo,
-  con la coda).
+- **Listening**: `amp-cli render in.wav out.wav --cab --reverb spring --rev-mix 5` (stereo
+  WAV, with the tail).
 
-## Impostazioni per stile
+## Settings per style
 
-Ogni stile ha le sue manopole (Gain, Bass, Mid, Treble, Presence, Master) e il suo Output:
-cambiando stile tornano le sue. Input, canale d'ingresso, Speaker load e cassa restano
-comuni, perché dipendono dalla chitarra, dalla scheda audio e dalla cassa, non dall'ampli.
-Nel plugin c'è un gruppo di parametri per stile: American Clean tiene gli id di prima
-(`gain`, `output`…), British Crunch, British Chime, British Lead, Boutique Crunch e Modern High Gain li hanno
-con il prefisso `crunch_`, `chime_`, `lead_`, `boutique_` e `modern_`.
-Un progetto salvato prima ritrova le sue manopole sull'American Clean.
+Each style has its own knobs (Gain, Bass, Mid, Treble, Presence, Master) and its own Output:
+changing style brings back its own. Input, input channel, Speaker load and cabinet stay
+shared, because they depend on the guitar, the audio interface and the cabinet, not on the
+amp. The plugin has one group of parameters per style: American Clean keeps the old ids
+(`gain`, `output`…), British Crunch, British Chime, British Lead, Boutique Crunch and Modern
+High Gain have them with the prefix `crunch_`, `chime_`, `lead_`, `boutique_` and `modern_`.
+A project saved before finds its knobs on the American Clean.
 
-Output parte da 0 dB per tutti gli stili: il livello proprio di ogni archetipo
-(`Chain::level_db`) li porta già allo stesso volume a ore 12. Regola (Daniele, dicembre
-2026): con tutte le manopole a 5 ogni ampli deve suonare allo stesso volume sulla sua DI.
-La misura è `amp-cli level <DI.wav>` (vedi CALIBRATION.md): Input come lo mette Input Auto
-(picco a 1 V), manopole a ore 12, cassa approssimata da filtri, loudness BS.1770; il
-bersaglio è −27 LUFS lì, cioè −18 LUFS (`OUTPUT_TARGET_LUFS`) con una IR a energia
-unitaria come nel plugin. Ogni stile entro ±0,5 dB, altrimenti il comando fallisce e
-stampa la correzione di `level_db`. Va rifatto dopo ogni modifica che cambia il livello di
-un ampli, e per ogni ampli nuovo. Con le chitarre sintetiche di
-`archetypes_come_out_at_the_same_loudness_at_noon` (amp-cli) gli stili restano intorno al
-bersaglio ma si allargano su circa 5 dB: il test controlla solo la media.
-−18 LUFS lascia al Clean, che ha i picchi più alti, una pennata forte sotto 0 dBFS.
+Output starts at 0 dB for every style: each archetype's own level (`Chain::level_db`)
+already brings them to the same loudness at noon. Rule (Daniele, December 2026): with every
+knob at 5 each amp must sound at the same loudness on its DI. The measurement is
+`amp-cli level <DI.wav>` (see CALIBRATION.md): Input as Input Auto sets it (peak at 1 V),
+knobs at noon, cabinet approximated by filters, BS.1770 loudness; the target is −27 LUFS
+there, that is −18 LUFS (`OUTPUT_TARGET_LUFS`) with a unit-energy IR as in the plugin. Every
+style within ±0.5 dB, otherwise the command fails and prints the `level_db` correction. Redo
+it after every change that moves an amp's level, and for every new amp. With the synthetic
+guitars of `archetypes_come_out_at_the_same_loudness_at_noon` (amp-cli) the styles stay
+around the target but spread over about 5 dB: the test checks only the mean. −18 LUFS leaves
+the Clean, which has the highest peaks, a hard pick below 0 dBFS.
 
-Un progetto salvato prima tiene l'Output che aveva (−12 dB su Crunch, Lead, Boutique e
-Modern): lì il volume cambia, e Output Auto lo rimette a posto.
+A project saved before keeps the Output it had (−12 dB on Crunch, Lead, Boutique and
+Modern): there the loudness changes, and Output Auto puts it right.
 
-## Livelli automatici
+## Automatic levels
 
-`amp-core/src/levels.rs`, con lo stato condiviso tra finestra e audio in
-`amp-ir/src/levels.rs` (solo atomici). Plugin e app fanno lo stesso.
+`amp-core/src/levels.rs`, with the state shared between window and audio in
+`amp-ir/src/levels.rs` (atomics only). Plugin and app do the same.
 
-- **Input Auto**: la finestra chiede una calibrazione; l'audio ascolta il segnale grezzo
-  (prima di Input) per 6 s e prende il picco più alto. Input diventa il guadagno che
-  porta quel picco a 1 V (`CALIBRATION_TARGET_VOLTS`), nei limiti del parametro
-  (−12…+30 dB). Sotto −60 dBFS risponde "nessun segnale". Il risultato è scritto nel
-  parametro dalla finestra, come un gesto dell'utente: l'host lo registra e lo salva.
-  Una calibrazione e non un adattamento continuo, perché il livello d'ingresso è parte
-  del suono: una regolazione continua farebbe da compressore davanti all'ampli.
-- **Output Auto**: come Input Auto, una calibrazione su richiesta e non un adattamento
-  continuo. L'audio ascolta l'uscita (dopo Output e cassa) per 6 s e ne misura la loudness
-  (BS.1770: pesatura K, blocchi di 400 ms, gate assoluto a −70 LUFS e relativo a −10 LU,
-  così le pause non contano). Output cambia di quanto serve per arrivare a −18 LUFS, nei
-  limiti del parametro (−24…+12 dB). Serve dopo aver cambiato Gain, Master o cassa.
-  Prima c'era un Output automatico continuo (un guadagno che inseguiva l'RMS della
-  chitarra grezza) ed è stato tolto: cambiava il livello mentre si suonava e annullava la
-  differenza di volume tra Master e Gain. Questo invece agisce solo quando lo si preme. Il
-  parametro `autoout` non esiste più: un progetto che lo aveva lo ignora.
+- **Input Auto**: the window asks for a calibration; the audio listens to the raw signal
+  (before Input) for 6 s and takes the highest peak. Input becomes the gain that brings that
+  peak to 1 V (`CALIBRATION_TARGET_VOLTS`), within the parameter's limits (−12…+30 dB).
+  Below −60 dBFS it answers "no signal". The window writes the result into the parameter,
+  like a user gesture: the host records and saves it. A calibration and not continuous
+  adaptation, because the input level is part of the sound: a continuous adjustment would
+  act as a compressor in front of the amp.
+- **Output Auto**: like Input Auto, a calibration on request and not continuous adaptation.
+  The audio listens to the output (after Output and cabinet) for 6 s and measures its
+  loudness (BS.1770: K weighting, 400 ms blocks, absolute gate at −70 LUFS and relative at
+  −10 LU, so pauses do not count). Output changes by as much as it takes to reach −18 LUFS,
+  within the parameter's limits (−24…+12 dB). Use it after changing Gain, Master or cabinet.
+  There used to be a continuous automatic Output (a gain chasing the raw guitar's RMS) and it
+  was removed: it changed the level while playing and cancelled the loudness difference
+  between Master and Gain. This one acts only when pressed. The `autoout` parameter no longer
+  exists: a project that had it ignores it.
 
-Origine: il musicista suonava con Input a +9 dB e la sua DI ha i picchi a −3,4 dBFS,
-cioè circa 2 V all'ampli, il doppio del riferimento.
+Origin: the musician played with Input at +9 dB and his DI peaks at −3.4 dBFS, that is about
+2 V at the amp, twice the reference.
 
 ## Real time
 
-- **Solutore dell'uscita**: il residuo cresce in modo stretto con l'uscita
-  (pendenza ≥ 1), quindi la radice è unica e sta tra i limiti dati dalla corrente
-  massima di ciascun lato. Newton protetto: un passo che esce dall'intervallo
-  diventa una bisezione. Converge sempre. A Newton step that stays put (under the
-  tolerance) has found the root even on an end of the interval: it used to count
-  as leaving it, and the whole interval was bisected down to the tolerance, up to
-  30 extra steps on the worst samples. Ogni Newton parte dal tentativo del
-  secante della controreazione, non dall'uscita del campione prima. Sotto 0 V la
-  corrente di placca è piatta e lo è anche la sua derivata: prima non lo era, e
-  il Newton rallentava nei momenti di flyback.
-- **Protezione**: se lo stato del finale diventasse non finito, si azzera invece
-  di lasciare il plugin muto.
-- **Sovracampionamento secondo il sample rate**: 4× fino a 48 kHz, 2× a
-  88,2–96 kHz, nessuno da 176,4 kHz (`Factor::for_rate`). Gli stadi non lineari
-  costano uguale a ogni sample rate dell'host.
-- **Costo** (`cargo run --release -p amp-core --example realtime`): blocchi da
-  64 campioni, accordi forti ogni mezzo secondo, ogni blocco misurato tre volte
-  tenendo il tempo più basso. Su un core di questa macchina Linux, in percentuale
-  della durata del blocco: media 21–34%, 99,9° percentile entro il 51%, massimo
-  entro il 64%, per i tre stili, a ore 12 e con tutto a 10, a 44,1, 48 e 96 kHz.
-- **Worst block on the DI** (`amp-cli bench DI.wav`): Daniele's DI at 96 kHz in
-  64-sample blocks, every style at noon and with Gain and Master at 10; each block
-  the fastest of three passes. The worst block, not the mean, is what clicks:
-  measure it for every new style.
-- **Allocazioni**: la build debug del plugin ha `assert_process_allocs`, che
-  interrompe il processo alla prima allocazione sul thread audio. Passa i test di
-  elaborazione di `clap-validator` (30 su 30 tra quelli eseguiti).
-- **Denormali**: nih-plug attiva flush-to-zero durante `process`.
-- **Test di stress** (`survives_hard_attacks_flat_out`): accordi forti, tutto a
-  10, con l'altoparlante, nei tre stili: uscita finita, limitata e mai muta. Ha
-  trovato due divergenze, ora corrette. `Speaker load` off
-torna al carico resistivo.
+- **Output solver**: the residual grows strictly with the output (slope ≥ 1), so the root is
+  unique and lies between the limits given by each side's maximum current. Safeguarded
+  Newton: a step that leaves the interval becomes a bisection. It always converges. A step
+  that stays put (under the tolerance) has found the root even on an end of the interval: it
+  used to count as leaving it, and the whole interval was bisected down to the tolerance, up
+  to 30 extra steps on the worst samples. Each
+  Newton starts from the feedback secant's guess, not from the previous sample's output.
+  Below 0 V the plate current is flat and so is its derivative: it used not to be, and
+  Newton slowed down at flyback moments.
+- **Protection**: if the power amp's state ever became non-finite, it is reset instead of
+  leaving the plugin silent.
+- **Oversampling by sample rate**: 4× up to 48 kHz, 2× at 88.2–96 kHz, none from 176.4 kHz
+  (`Factor::for_rate`). The non-linear stages cost the same at every host sample rate.
+- **Cost** (`cargo run --release -p amp-core --example realtime`): 64-sample blocks, loud
+  chords every half second, each block measured three times keeping the lowest time. On one
+  core of this Linux machine, as a percentage of the block's duration: mean 21–34%, 99.9th
+  percentile within 51%, maximum within 64%, for the three styles, at noon and with
+  everything at 10, at 44.1, 48 and 96 kHz.
+- **Worst block on the DI** (`amp-cli bench DI.wav`): Daniele's DI at 96 kHz in 64-sample
+  blocks, every style at noon and with Gain and Master at 10; each block the fastest of three
+  passes. The worst block, not the mean, is what clicks: measure it for every new style.
+- **Allocations**: the plugin's debug build has `assert_process_allocs`, which aborts the
+  process at the first allocation on the audio thread. It passes `clap-validator`'s
+  processing tests (30 of 30 among those run).
+- **Denormals**: nih-plug enables flush-to-zero during `process`.
+- **Stress test** (`survives_hard_attacks_flat_out`): loud chords, everything at 10, with the
+  speaker, in the three styles: output finite, bounded and never silent. It found two
+  divergences, now fixed. `Speaker load` off returns to the resistive load.
 
 ## Tone stack
 
-`amp-core/src/tonestack.rs`: i tre archetipi usano la topologia FMV (treble,
-middle, bass), ciascuno con i suoi valori. Il circuito è risolto per nodi:
-condensatori trapezoidali, cioè la trasformata bilineare del circuito analogico.
-La matrice dipende solo dalle manopole: la sua inversa si ricalcola quando una
-manopola si muove (al massimo ogni 16 campioni interni) e ogni campione costa un
-prodotto matrice-vettore 6×6. Lo stato dei condensatori resta, quindi girare una
-manopola non fa click. Gira alla frequenza sovracampionata: niente
-deformazione della bilineare in banda audio.
+`amp-core/src/tonestack.rs`: the three archetypes use the FMV topology (treble, middle,
+bass), each with its own values. The circuit is solved by nodes: trapezoidal capacitors,
+that is the bilinear transform of the analog circuit. The matrix depends only on the knobs:
+its inverse is recomputed when a knob moves (at most every 16 internal samples) and each
+sample costs a 6×6 matrix-vector product. The capacitors' state stays, so turning a knob
+does not click. It runs at the oversampled rate: no bilinear warping in the audio band.
 
 | | American Clean | British Crunch | British Chime |
 | --- | --- | --- | --- |
-| Riferimento | Twin Reverb AB763 | 1959 Super Lead | AC30 Top Boost |
+| Reference | Twin Reverb AB763 | 1959 Super Lead | AC30 Top Boost |
 | Slope | 100k | 33k | 100k |
 | Treble | 250 pF, 250k log | 470 pF, 220k lin | 50 pF, 1M lin |
 | Bass | 100 nF, 250k log | 22 nF, 1M log | 22 nF, 1M log |
 | Mid | 47 nF, 10k log | 22 nF, 25k log | 22 nF, 20k lin |
-| Pilotato da | placca del primo triodo (38k) | cathode follower (1k, ideale per ora) | cathode follower (1k, ideale per ora) |
-| Posizione | tra i due stadi | dopo i due stadi | dopo i due stadi |
+| Driven by | first triode's plate (38k) | cathode follower (1k, ideal for now) | cathode follower (1k, ideal for now) |
+| Position | between the two stages | after the two stages | after the two stages |
 
-Curva log: 10% della resistenza a ore 12. Carico: 1M per tutti.
+Log taper: 10% of the resistance at noon. Load: 1M for all.
 
-La posizione conta quanto i valori. Sull'American Clean la perdita del tone
-stack (da −20 a −32 dB a ore 12, secondo la frequenza) sta prima del secondo stadio, quindi resta pulito
-anche a Gain alto, come il Twin. Sui due British l'equalizzazione arriva dopo la
-saturazione. Finché non c'è il finale, uno stack che chiude la catena è
-normalizzato a 0 dB a 500 Hz con le manopole a ore 12, così i livelli restano
-confrontabili.
+The position matters as much as the values. On the American Clean the tone stack's loss
+(−20 to −32 dB at noon, depending on frequency) comes before the second stage, so it stays
+clean even at high Gain, like the Twin. On the two British ones the EQ comes after
+saturation. Until there was a power amp, a stack closing the chain was normalized to 0 dB
+at 500 Hz with the knobs at noon, so levels stayed comparable.
 
-Il Top Boost originale degli anni '60 ha una topologia un po' diversa. Usiamo la
-forma FMV degli AC30 successivi con i valori Top Boost: è lo stile che conta, non
-la copia.
+The original 1960s Top Boost has a slightly different topology. We use the FMV form of later
+AC30s with Top Boost values: the style is what counts, not the copy.
 
-Validazione: `spice/tone_stacks.cir` calcola con ngspice la risposta dei tre stack
-in due posizioni delle manopole a 100 Hz, 300 Hz, 1 kHz, 3 kHz e 8 kHz. Il test
-`matches_ngspice` confronta la risposta analogica entro 0,01 dB. Un secondo test
-verifica che lo stack digitale segua quello analogico entro 0,05 dB. Il costo di
-CPU non cambia in modo misurabile: 23 s di audio in 2,8 s.
+Validation: `spice/tone_stacks.cir` computes the three stacks' response with ngspice at two
+knob positions at 100 Hz, 300 Hz, 1 kHz, 3 kHz and 8 kHz. The `matches_ngspice` test
+compares the analog response within 0.01 dB. A second test checks that the digital stack
+follows the analog one within 0.05 dB. The CPU cost does not change measurably: 23 s of
+audio in 2.8 s.
 
-## Ingressi di prova
+## Test inputs
 
-- `di/fetch.sh` scarica due DI di chitarra vera dal dataset di Alec Wright
-  (GPL-3.0, modello di chitarra sconosciuto). Restano fuori da git: dettagli in
-  `di/README.md`.
-- `amp-cli synth` genera una frase di circa 21 s (note singole a forza
-  crescente, accordi, power chord, arpeggio) con un modello di corda
-  Karplus-Strong, il filtro a pettine della posizione del pickup e la risonanza
-  RLC del pickup: single coil al manico (stile Strat) o humbucker al ponte
-  (stile Les Paul).
-- Le DI personali vanno in `di/` e restano fuori da git.
+- `di/fetch.sh` downloads two real guitar DIs from Alec Wright's dataset (GPL-3.0, guitar
+  model unknown). They stay out of git: details in `di/README.md`.
+- `amp-cli synth` generates a phrase of about 21 s (single notes of growing strength,
+  chords, power chords, an arpeggio) with a Karplus-Strong string model, the pickup
+  position's comb filter and the pickup's RLC resonance: single coil at the neck (Strat
+  style) or humbucker at the bridge (Les Paul style).
+- Personal DIs go in `di/` and stay out of git.
 
-## Architettura
+## Architecture
 
 ```
-amp-core/    il modello: nessuna dipendenza da plugin o scheda audio
-amp-cli/     elabora WAV offline: test d'ascolto, misure, confronto con ngspice
-amp-ir/      file degli IR della cassa: cartella, lettura WAV, passaggio al thread audio
-amp-ui/      l'interfaccia come dati: griglia, blocchi, facce; nessuna libreria grafica
-amp-ui-egui/ disegna amp-ui con egui
-amp-plugin/  nih-plug: parametri dell'host → Controls, finestra con la griglia; si consegna il VST3
-amp-app/     l'app standalone (bin amp-sim-app): audio con cpal, finestra con eframe
-packaging/   Info.plist dell'app per Mac
-xtask/       bundle del plugin: cargo xtask bundle amp-plugin --release
+amp-core/    the model: no dependency on plugin or audio interface
+amp-cli/     processes WAVs offline: listening tests, measurements, comparison with ngspice
+amp-ir/      cabinet IR files: folder, WAV reading, hand-off to the audio thread
+amp-ui/      the interface as data: grid, blocks, faces; no graphics library
+amp-ui-egui/ draws amp-ui with egui
+amp-plugin/  nih-plug: host parameters → Controls, window with the grid; ships the VST3
+amp-app/     the standalone app (bin amp-sim-app): audio with cpal, window with eframe
+packaging/   the Mac app's Info.plist
+xtask/       plugin bundle: cargo xtask bundle amp-plugin --release
 ```
 
-Regole del percorso audio (`Amp::process` e tutto ciò che chiama):
+Rules of the audio path (`Amp::process` and everything it calls):
 
-- niente allocazioni, lock, I/O o chiamate bloccanti. Nel plugin in debug
-  `assert_process_allocs` interrompe chi alloca;
-- i buffer si dimensionano in `Amp::new` / `Amp::set_sample_rate`;
-- ogni controllo è smussato (`Smoothed`), così girare una manopola non fa click;
-- elaborazione mono: su una traccia stereo (o nell'app con una scheda a due
-  ingressi) il plugin elabora il canale scelto con **Input channel** (Input 1 o
-  Input 2, id `inch`) e lo copia su tutte le uscite. Layout: 1→1, 2→2 e 1→2.
+- no allocations, locks, I/O or blocking calls. In the debug plugin
+  `assert_process_allocs` aborts whoever allocates;
+- buffers are sized in `Amp::new` / `Amp::set_sample_rate`;
+- every control is smoothed (`Smoothed`), so turning a knob does not click;
+- mono processing: on a stereo track (or in the app with a two-input interface) the plugin
+  processes the channel chosen with **Input channel** (Input 1 or Input 2, id `inch`) and
+  copies it to every output. Layouts: 1→1, 2→2 and 1→2.
 
-## Interfaccia
+## Interface
 
-La finestra del plugin è una **griglia di blocchi** (vedi «Griglia» qui sotto), con il segnale
-che va da sinistra (In) a destra (Out). Ogni cella è vuota oppure contiene un blocco:
-**pedale** (l'overdrive), **ampli**, **cassa** (il convolutore per l'IR), **delay** o **riverbero**.
+The plugin window is a **grid of blocks** (see "Grid" below), with the signal going from
+left (In) to right (Out). Each cell is empty or holds a block: **pedal** (the overdrive),
+**amp**, **cabinet** (the IR convolver), **delay** or **reverb**.
 
-| Regola | Perché |
+| Rule | Why |
 | --- | --- |
-| fino a 4 pedali, 2 ampli, 2 casse, 4 delay e 4 riverberi | ogni copia ha i suoi parametri nell'host, che devono essere fissi |
-| rami paralleli dove si vuole, blocchi in qualsiasi ordine, anche i riverberi | ogni blocco è indipendente e il DSP li fa girare come sono disegnati; è stereo solo il riverbero in fondo alla riga principale dopo che tutti i rami si sono uniti, gli altri blocchi sono mono |
-| ogni blocco si toglie, anche l'ampli | un blocco fuori dalla griglia è in bypass; i suoi parametri restano |
+| up to 4 pedals, 2 amps, 2 cabinets, 4 delays and 4 reverbs | each copy has its own host parameters, which must be fixed |
+| parallel branches anywhere, blocks in any order, reverbs too | each block is independent and the DSP runs them as drawn; only the reverb at the end of the main row after all branches have merged is stereo, the other blocks are mono |
+| any block can be removed, the amp too | a block outside the grid is bypassed; its parameters remain |
 
-**Due viste.** Nella vista **catena** ogni blocco è una piastrella semplice, alta un'unità e
-larga quanto il suo formato: nome (per l'ampli il modello), un disegnino del blocco, una riga su
-com'è regolato (Drive, IR, gate, filtri) e la spia di accensione, che con un clic lo mette in
-bypass (in grigio). Qui si sistema la catena: si trascina una piastrella su un'altra cella per
-spostarla, × la toglie, il + di una cella vuota offre i blocchi; In e Out si tolgono e tornano
-con «+ IN» / «+ OUT». Sotto la griglia: «−» sotto una colonna vuota la toglie, «+ COLUMN» ne aggiunge
-una prima dell'Out, «+ BRANCH» aggiunge un ramo su tutte le colonne prima del riverbero
-stereo (tutte, se non c'è). Sopra ogni ramo, «‹ ›» spostano dove si stacca e dove si riunisce; «×» toglie un ramo
-vuoto. Sotto ancora, per ogni percorso, livello (−30…+6 dB) e pan, trascinando di lato (doppio
-clic: valore di default). Se la
-catena non sta nella finestra scorre sull'asse x (rotella o trascinamento). Un clic su un
-blocco lo fa crescere fino alla vista **modulo**: la sua faccia, grande e opaca, con i
-controlli attivi; intorno resta la catena, sfocata e in trasparenza (egui non ha il blur: la
-catena è disegnata nove volte, spostata di pochi pixel e molto trasparente, sotto un velo nero).
-Un clic su quello sfondo, come Chain o Esc, torna alla catena; ‹ › (o le frecce) passano al
-blocco vicino.
-La mini-mappa nella barra in alto dice dove si è e porta agli altri blocchi.
+**Two views.** In the **chain** view each block is a simple tile, one unit high and as wide
+as its format: name (for the amp, the model), a small drawing of the block, a line on how it
+is set (Drive, IR, gate, filters) and the power light, which bypasses it with a click (in
+grey). This is where the chain is arranged: drag a tile onto another cell to move it, ×
+removes it, the + of an empty cell offers the blocks; In and Out can be removed and come
+back with "+ IN" / "+ OUT". Under the grid: "−" under an empty column removes it, "+ COLUMN"
+adds one before the Out, "+ BRANCH" adds a branch over every column before the stereo reverb
+(all of them, if there is none). Above each branch, "‹ ›" move where it splits off and where
+it merges back; "×" removes an empty branch. Further down, for each path, level
+(−30…+6 dB) and pan, by dragging sideways (double click: default value). If the chain does
+not fit in the window it scrolls along the x axis (wheel or drag). A click on a block grows
+it into the **module** view: its face, large and opaque, with live controls; around it the
+chain remains, blurred and translucent (egui has no blur: the chain is drawn nine times,
+shifted by a few pixels and very transparent, under a black veil). A click on that
+background, like Chain or Esc, returns to the chain; ‹ › (or the arrow keys) go to the next
+block. The mini-map in the top bar shows where you are and leads to the other blocks.
 
-**Facce.** Ogni modulo è disegnato in modo schematico, linee bianche su nero, con
-un solo colore d'accento (ambra) per le spie e per il valore che si sta
-cambiando. Ogni faccia ha la sua misura e tutte usano la stessa scala, così i
-moduli restano in proporzione: il pedale è alto e stretto, l'ampli è una
-**testata** larga e bassa (maniglia, tela con la targhetta che sceglie il modello,
-pannello con ingresso, manopole in fila e spia), la cassa una 4×12
-quadrata con la griglia quadrata (i coni distano fra loro quanto dal bordo, in
-orizzontale e in verticale) e sotto la scelta dell'IR, cartella, rescan e interruttore. In ha il jack della chitarra e il noise gate, Out i due filtri
-con le loro spie e il jack d'uscita. Nei controlli si segue l'originale: nomi e ordine del
-pannello. I controlli che l'originale non ha restano, in grigio e nel posto che
-avrebbero su un pannello della stessa famiglia (il Mid del Chime nel tone stack, il
-Master del Crunch prima del volume come sul 2203), perché agiscono sul suono come sempre: toglierli (fermandoli a ore 12)
-cambiava il suono dei progetti già salvati.
+**Faces.** Each module is drawn schematically, white lines on black, with a single accent
+colour (amber) for the lights and for the value being changed. Each face has its own size
+and all use the same scale, so the modules stay in proportion: the pedal is tall and
+narrow, the amp is a wide, low **head** (handle, grille cloth with the nameplate that picks
+the model, panel with input, a row of knobs and a light), the cabinet a square 4×12 with a
+square grid (the cones are as far from each other as from the edge, horizontally and
+vertically) and below it the IR choice, folder, rescan and switch. In has the guitar jack
+and the noise gate, Out the two filters with their lights and the output jack. Controls
+follow the original: the panel's names and order. Controls the original lacks remain, in
+grey and where they would sit on a panel of the same family (the Chime's Mid in the tone
+stack, the Crunch's Master before the volume as on the 2203), because they act on the sound
+as always: removing them (fixing them at noon) changed the sound of projects already saved.
 
-| Ampli | Pannello originale | Solo nel modello (in grigio) |
+| Amp | Original panel | Model only (in grey) |
 | --- | --- | --- |
-| British Chime | Volume, Treble, Bass, Cut, Master (il Cut è Presence al contrario) | Mid, tra Treble e Bass |
-| American Clean | Volume, Treble, Middle, Bass | Presence e Master, dopo il Bass |
-| British Crunch | Presence, Bass, Middle, Treble, Volume I, Jumper | Master, prima del Volume I |
+| British Chime | Volume, Treble, Bass, Cut, Master (Cut is Presence in reverse) | Mid, between Treble and Bass |
+| American Clean | Volume, Treble, Middle, Bass | Presence and Master, after Bass |
+| British Crunch | Presence, Bass, Middle, Treble, Volume I, Jumper | Master, before Volume I |
 | British Lead | Presence, Bass, Middle, Treble, Master, Pre-amp | |
 | Boutique Crunch | Volume, Treble, Middle, Bass, Presence, Master | |
 | Modern High Gain | Pre Gain, Low, Mid, High, Post Gain, Presence | |
 | American Lead | Preamp, Bass, Middle, Treble, Master, Presence | |
 | Boutique Lead | Presence, Bass, Middle, Treble, Volume, Gain | |
 
-Non ci sono ancora: il Volume II del 1959 (due volumi al posto di Gain più
-Jumper: tocca la rete del volume nel DSP), il Resonance del 5150, il Depth dell'SLO, il Thump e il Bright dello Small Box, il vibrato del Twin
-(fuori dal progetto); il riverbero è un blocco a sé.
+Not there yet: the 1959's Volume II (two volumes instead of Gain plus Jumper: it touches the
+volume network in the DSP), the 5150's Resonance, the SLO's Depth, the Small Box's Thump and
+Bright, the Twin's vibrato (out of scope); the reverb is a block of its own.
 
-**Griglia.** Il rack di 5 slot è diventato una griglia di blocchi tra un
-blocco **In** e un blocco **Out**, tutti e due removibili (il gate sta nell'In, i filtri
-nell'Out). La riga in alto è la catena principale e attraversa tutte le colonne; ogni riga sotto
-è un **ramo parallelo** che copre un tratto di colonne: il segnale si divide subito prima del
-tratto, passa per i blocchi del ramo insieme alla catena principale e si riunisce subito dopo.
-Così ci si può dividere dopo qualunque blocco e riunirsi prima dell'Out.
+**Grid.** The 5-slot rack became a grid of blocks between an **In** block and an **Out**
+block, both removable (the gate lives in In, the filters in Out). The top row is the main
+chain and crosses every column; each row below is a **parallel branch** covering a span of
+columns: the signal splits right before the span, goes through the branch's blocks alongside
+the main chain and merges right after. So you can split after any block and merge before
+the Out.
 
-| Regola | Valore |
+| Rule | Value |
 | --- | --- |
-| righe | fino a 4: la principale e 3 rami |
-| colonne | fino a 8, In e Out esclusi |
-| larghezza dei blocchi (altezza sempre 1) | In e Out ½, pedale 1, cassa 1, ampli 2; 3 è per blocchi futuri |
-| copie per tipo | pedale 4, ampli 2, cassa 2, delay 4, riverbero 4, ognuna con i suoi parametri (i parametri dell'host devono essere fissi) |
-| blocco spento | sempre bypass, anche l'ampli: il segnale passa pulito |
-| unione dei rami | livello e pan per ramo |
+| rows | up to 4: the main one and 3 branches |
+| columns | up to 8, In and Out excluded |
+| block width (height always 1) | In and Out ½, pedal 1, cabinet 1, amp 2; 3 is for future blocks |
+| copies per type | pedal 4, amp 2, cabinet 2, delay 4, reverb 4, each with its own parameters (host parameters must be fixed) |
+| block off | always bypass, the amp too: the signal passes clean |
+| branch merge | level and pan per branch |
 
-La griglia contiene solo dove stanno i blocchi (`amp_ui::grid`); acceso/spento e il mix dei rami
-sono parametri dell'host, così si automatizzano. Si salva nel progetto come testo
-(`persist = "grid"`, `Grid::encode`, che inizia con la versione `g1`); un progetto salvato con il
-rack (`persist = "rack"`, che resta solo per aprirli) si apre con `Grid::from_rack_bits`: gli
-stessi slot nella riga principale, con In e Out. Il thread audio non legge il testo: sa quali
-blocchi ci sono da un `AtomicU64` e prende la griglia stessa (è `Copy`) con `try_lock`,
-tenendo quella di prima se il lock è occupato.
+The grid holds only where the blocks are (`amp_ui::grid`); on/off and the branch mix are
+host parameters, so they can be automated. It is saved in the project as text
+(`persist = "grid"`, `Grid::encode`, which starts with the version `g1`); a project saved
+with the rack (`persist = "rack"`, kept only to open them) opens with
+`Grid::from_rack_bits`: the same slots in the main row, with In and Out. The audio thread
+does not read the text: it knows which blocks are there from an `AtomicU64` and takes the
+grid itself (it is `Copy`) with `try_lock`, keeping the previous one if the lock is busy.
 
-**Percorsi** (`amp_ir::rig`, `amp_core::mix`). Il plugin e l'app fanno girare la griglia con lo
-stesso `Rig`: il gate, poi colonna per colonna (`Grid::for_each_step`) i rami che partono lì
-prendono una copia del segnale della riga principale, girano i blocchi della riga e dei rami,
-e i rami che finiscono lì si sommano alla riga principale al loro livello, in mono. Un ramo che
-arriva all'ultima colonna va all'Out accanto alla riga principale: lì ogni percorso ha anche il
-suo pan (a potenza costante, il centro a guadagno unitario su ogni lato), e l'uscita è stereo.
-Con il riverbero il pan della riga principale bilancia i due lati del suo segnale stereo. Su
-un'uscita mono tutto si somma. Parametri nuovi dell'host: `row0_lvl`…`row3_lvl`,
-`row0_pan`…`row3_pan` (riga 0 la principale).
+**Paths** (`amp_ir::rig`, `amp_core::mix`). The plugin and the app run the grid with the
+same `Rig`: the gate, then column by column (`Grid::for_each_step`) the branches starting
+there take a copy of the main row's signal, the row's and branches' blocks run, and the
+branches ending there are added to the main row at their level, in mono. A branch that
+reaches the last column goes to the Out next to the main row: there each path also has its
+pan (constant power, the centre at unity gain on each side), and the output is stereo. With
+the reverb, the main row's pan balances the two sides of its stereo signal. On a mono output
+everything is summed. New host parameters: `row0_lvl`…`row3_lvl`, `row0_pan`…`row3_pan`
+(row 0 the main one).
 
-**Copie** (`Host::select`). Ogni copia di un blocco è un blocco a sé, con i suoi parametri: la
-prima tiene gli id di prima (`style`, `gain`…, `od_on`…, `cab`, `amp_on`, `jumped`, IR in
-`cab-ir`), le altre li hanno nuovi con un prefisso: `amp2_…` per il secondo ampli (stile,
-manopole di ogni stile, `amp2_jumped`, `amp2_amp_on`), `od2_…`, `od3_…`, `od4_…` per i pedali,
-`cab2` e l'IR in `cab2-ir` per la seconda cassa, `dly2_…`…`dly4_…` per i delay e
-`rev2_…`…`rev4_…` per i riverberi (il primo tiene `dly_on`…, `rev_on`…). Le facce non sanno quale copia mostrano: prima
-di disegnare una piastrella o una faccia il renderer chiama `Host::select` con il blocco, e i
-binding, il modello d'ampli e l'IR si riferiscono a quella copia. Tra un frame e l'altro resta
-la prima copia di ogni tipo, o il blocco aperto nella vista modulo: l'Output della barra in basso
-è di quell'ampli. Input, gate, carico del cono e filtri restano uno solo per tutti. Il «+» di
-una cella vuota aggiunge la prima copia libera; le piastrelle delle copie dopo la prima hanno il
-numero nel nome («OVERDRIVE 2», «BRITISH LEAD 2»).
+**Copies** (`Host::select`). Each copy of a block is a block of its own, with its own
+parameters: the first keeps the old ids (`style`, `gain`…, `od_on`…, `cab`, `amp_on`,
+`jumped`, IR in `cab-ir`), the others have new ones with a prefix: `amp2_…` for the second
+amp (style, each style's knobs, `amp2_jumped`, `amp2_amp_on`), `od2_…`, `od3_…`, `od4_…` for
+the pedals, `cab2` and the IR in `cab2-ir` for the second cabinet, `dly2_…`…`dly4_…` for
+the delays and `rev2_…`…`rev4_…` for the reverbs (the first keeps `dly_on`…, `rev_on`…).
+The faces do not know which copy they show: before drawing a tile or a face the renderer
+calls `Host::select` with the block, and the bindings, the amp model and the IR refer to that
+copy. Between frames the first copy of each type stays selected, or the block open in the
+module view: the bottom bar's Output belongs to that amp. Input, gate, cone load and filters
+remain one for all. The "+" of an empty cell adds the first free copy; the tiles of copies
+after the first have the number in their name ("OVERDRIVE 2", "BRITISH LEAD 2").
 
-**In, Out e bypass** (`amp_core::gate`, `amp_core::filters`). Il blocco In ha un **noise
-gate**, spento di default: un inseguitore di picco sulla chitarra, prima di ogni blocco,
-lo apre sopra la soglia (−90…−20 dBFS, default −60) e lo chiude 6 dB sotto, dopo 40 ms;
-l'apertura dura mezzo millisecondo, la chiusura il Release (5–500 ms, default 80). Il blocco
-Out ha un **passa-alto** (20–400 Hz, default 80) e un **passa-basso** (2–20 kHz, default 8k),
-12 dB/ottava (Butterworth), spenti di default e dopo la cassa: filtri a variabili di stato in
-forma TPT, che restano stabili mentre si gira la frequenza. Ogni blocco spento è un
-**bypass**, con una dissolvenza breve: l'ampli spento lascia passare quello che riceve al livello d'ingresso, qualunque sia il trim, e non viene calcolato. Parametri nuovi
-dell'host: `amp_on`, `gate_on`, `gate_thr`, `gate_rel`, `hpf_on`, `hpf_hz`, `lpf_on`, `lpf_hz`.
+**In, Out and bypass** (`amp_core::gate`, `amp_core::filters`). The In block has a **noise
+gate**, off by default: a peak follower on the guitar, before every block, opens it above
+the threshold (−90…−20 dBFS, default −60) and closes it 6 dB below, after 40 ms; opening
+takes half a millisecond, closing the Release (5–500 ms, default 80). The Out block has a
+**high-pass** (20–400 Hz, default 80) and a **low-pass** (2–20 kHz, default 8k),
+12 dB/octave (Butterworth), off by default and after the cabinet: state-variable filters in
+TPT form, which stay stable while the frequency turns. Every block that is off is a
+**bypass**, with a short fade: the amp when off passes what it receives at input level,
+whatever the trim, and is not computed. New host parameters: `amp_on`, `gate_on`,
+`gate_thr`, `gate_rel`, `hpf_on`, `hpf_hz`, `lpf_on`, `lpf_hz`.
 
-**Design system.** I valori del look stanno in un posto solo, `amp_ui::theme`, senza
-librerie grafiche; `amp_ui_egui::theme` li traduce in colori egui. Niente si disegna con un
-colore che non è lì.
+**Design system.** The look's values live in one place, `amp_ui::theme`, with no graphics
+libraries; `amp_ui_egui::theme` turns them into egui colours. Nothing is drawn in a colour
+that is not there.
 
-| Token | Dove |
+| Token | Where |
 | --- | --- |
-| `BLACK` | fondo di tutto |
-| `WHITE` | linee e testo principali |
-| `GREY` | linee e testo secondari (circa 7:1 sul nero) |
-| `MUTED` | etichette che restano leggibili ma fanno un passo indietro (mini-mappa) |
-| `OFF` | controlli spenti e quelli che il pannello originale non ha |
-| `BORDER` | bordo di pulsanti e campi a riposo |
-| `DIM` | bordi delle celle e separatori dentro una faccia, bordo dei meter |
-| `RULE` | righe tra le barre della finestra |
-| `FAINT` | trame (tela della griglia) e la parte vuota dei meter |
-| `ACCENT` (ambra) | spie, valore che si sta cambiando, selezione, livello dei meter |
-| `ALERT` (rosso) | qualcosa non va: meter a fondo scala, errore audio |
-| `OK` (verde) | qualcosa funziona, nella barra di stato: audio attivo |
+| `BLACK` | background of everything |
+| `WHITE` | main lines and text |
+| `GREY` | secondary lines and text (about 7:1 on black) |
+| `MUTED` | labels that stay readable but step back (mini-map) |
+| `OFF` | controls that are off and those the original panel lacks |
+| `BORDER` | border of buttons and fields at rest |
+| `DIM` | cell borders and separators inside a face, meter border |
+| `RULE` | lines between the window's bars |
+| `FAINT` | textures (grille cloth) and the empty part of the meters |
+| `ACCENT` (amber) | lights, value being changed, selection, meter level |
+| `ALERT` (red) | something is wrong: meter at full scale, audio error |
+| `OK` (green) | something works, in the status bar: audio running |
 
-Linee: 1,5 punti per i contorni (`line::NORMAL`), 1 per i dettagli (`line::FINE`), scalate
-con la faccia. I **meter** sono rettangoli piatti: vuoti in `FAINT`, pieni in `ACCENT` da
-−60 dBFS a 0, in `ALERT` a fondo scala, con il livello in dB scritto sopra
-(`amp_ui_egui::meter`); il picco scende di 1 dB per fotogramma. Nell'app, accanto a IN e OUT,
-il meter **CPU** (`amp_ui_egui::load_meter`) dice quanto del tempo di ogni buffer passa il
-callback audio a calcolare (il massimo tra un fotogramma e l'altro, che poi scende dell'1% per
-fotogramma); dall'80% è in `ALERT`, perché a 100% il suono si interrompe.
+Lines: 1.5 points for outlines (`line::NORMAL`), 1 for details (`line::FINE`), scaled with
+the face. The **meters** are flat rectangles: empty in `FAINT`, filled in `ACCENT` from
+−60 dBFS to 0, in `ALERT` at full scale, with the level in dB written above
+(`amp_ui_egui::meter`); the peak falls by 1 dB per frame. In the app, next to IN and OUT,
+the **CPU** meter (`amp_ui_egui::load_meter`) shows how much of each buffer's time the audio
+callback spends computing (the maximum between one frame and the next, which then falls by
+1% per frame); from 80% it is in `ALERT`, because at 100% the sound drops out.
 
-**Icona.** Una testata a linee bianche su nero, con quattro manopole e la spia ambra, su un
-quadrato arrotondato. È disegnata in codice (`amp_ui::icon::rgba`), così non ci sono immagini
-in git: l'app la usa per la finestra (barra del titolo e barra delle applicazioni su Windows),
-e per il pacchetto Mac `packaging/macos/icon.sh` la scrive a tutte le misure
-(`cargo run -p amp-ui --example icon -- DIR`) e la impacchetta con `iconutil` in
-`AppIcon.icns`. Su Windows `amp-app/build.rs` scrive un `.ico` (`amp_ui::icon::ico`, PNG da 16
-a 256 pixel) e lo incorpora nell'eseguibile con `winresource`, così Esplora file, il menu Start e
-i collegamenti mostrano l'icona; le due dipendenze di build servono solo compilando su Windows.
-I plugin (VST3, CLAP) non hanno un'icona: le DAW non ne mostrano.
+**Icon.** A head in white lines on black, with four knobs and the amber light, on a rounded
+square. It is drawn in code (`amp_ui::icon::rgba`), so there are no images in git: the app
+uses it for the window (title bar and the taskbar on Windows), and for the Mac package
+`packaging/macos/icon.sh` writes it at every size (`cargo run -p amp-ui --example icon -- DIR`)
+and packs it with `iconutil` into `AppIcon.icns`. On Windows `amp-app/build.rs` writes an
+`.ico` (`amp_ui::icon::ico`, PNGs from 16 to 256 pixels) and embeds it in the executable
+with `winresource`, so File Explorer, the Start menu and shortcuts show the icon; the two
+build dependencies are only needed when compiling on Windows. The plugins (VST3, CLAP) have
+no icon: DAWs do not show one.
 
-**Stack.** egui, lo stesso dell'app standalone, per ora. Le primitive sono
-separate dal disegno, così cambiare toolkit vuol dire scrivere un renderer e
-basta:
+**Stack.** egui, the same as the standalone app, for now. The primitives are separate from
+the drawing, so changing toolkit means writing a renderer and nothing more:
 
-- `amp-ui`: la griglia, i tipi di blocco e le facce come dati (forme, controlli
-  con nome originale, posizione e parametro collegato, in unità della faccia;
-  la testata è 600 × 260, il pedale 176 × 360). Nessuna libreria grafica. Il trait `Host` è ciò che un renderer
-  legge e cambia.
-- `amp-ui-egui`: disegna la griglia con egui (`chain.rs`: le piastrelle e lo zoom sulla
-  faccia; `lib.rs`: le facce e i controlli).
-  `cargo run -p amp-ui-egui --example preview` lo apre in una finestra sua, con
-  valori in memoria, per lavorare sull'aspetto senza un host.
-- `amp-plugin`: implementa `Host` sui parametri dell'host e aggiunge le due
-  barre (Input con Auto e canale; Speaker load e Output).
-  `cargo run -p amp-plugin --features standalone --example window -- --backend dummy`
-  apre la finestra vera del plugin senza host, per guardarla (per suonare c'è
-  l'app).
-- `amp-app`: implementa `Host` sulle impostazioni salvate in `settings.json`
-  e usa la stessa griglia e le stesse barre del plugin, con in più i misuratori
-  d'ingresso e d'uscita, la barra di stato dell'audio e il pannello apribile
-  **Audio settings**.
+- `amp-ui`: the grid, the block types and the faces as data (shapes, controls with their
+  original name, position and bound parameter, in face units; the head is 600 × 260, the
+  pedal 176 × 360). No graphics library. The `Host` trait is what a renderer reads and
+  changes.
+- `amp-ui-egui`: draws the grid with egui (`chain.rs`: the tiles and the zoom onto the face;
+  `lib.rs`: the faces and the controls). `cargo run -p amp-ui-egui --example preview` opens
+  it in its own window, with values in memory, to work on the look without a host.
+- `amp-plugin`: implements `Host` on the host parameters and adds the two bars (Input with
+  Auto and channel; Speaker load and Output).
+  `cargo run -p amp-plugin --features standalone --example window -- --backend dummy` opens
+  the plugin's real window without a host, to look at it (to play there is the app).
+- `amp-app`: implements `Host` on the settings saved in `settings.json` and uses the same
+  grid and bars as the plugin, plus the input and output meters, the audio status bar and
+  the collapsible **Audio settings** panel.
 
-I plugin commerciali di simulazione sono in gran parte C++ con JUCE e grafica a
-bitmap (fotografie o render 3D, manopole a filmstrip). Se servisse quell'aspetto
-basterebbe un renderer che disegna immagini al posto delle linee; le facce
-restano.
+Commercial simulation plugins are mostly C++ with JUCE and bitmap graphics (photographs or
+3D renders, filmstrip knobs). Should that look be needed, a renderer drawing images instead
+of lines would do; the faces stay.
 
-## Cassa
+## Cabinet
 
-Dopo il finale, se è caricato un IR, `amp_core::Cabinet` lo convolve senza
-latenza: i primi 128 campioni dell'IR come FIR diretto, il resto in partizioni
-da 128 campioni convolte in frequenza (overlap-save uniforme, FFT da 256), ognuna
-un blocco più tardi, cioè proprio quando serve la sua uscita. Il costo è un paio
-di FFT e una moltiplicazione complessa per partizione ogni 128 campioni. L'IR
-viene ricampionato al sample rate del progetto, tagliato a 0,5 s e scalato a
-energia unitaria (`amp_core::prepare_ir`, lo stesso di `amp-cli`).
+After the power amp, if an IR is loaded, `amp_core::Cabinet` convolves it with no latency:
+the IR's first 128 samples as a direct FIR, the rest in 128-sample partitions convolved in
+frequency (uniform overlap-save, 256-point FFT), each one block later, that is exactly when
+its output is needed. The cost is a couple of FFTs and one complex multiplication per
+partition every 128 samples. The IR is resampled to the project's sample rate, cut to 0.5 s
+and scaled to unit energy (`amp_core::prepare_ir`, the same as `amp-cli`).
 
-- Gli IR sono i `.wav` della cartella `~/Music/Oxidize Amps/IR` (`AMP_SIM_IR_DIR` la
-  sostituisce, per i test). Finché esiste solo la vecchia `~/Music/Amp Sim/IR` si usa
-  quella, così il cambio di nome non perde gli IR; `install.sh` la sposta nella nuova. La finestra li elenca in un menu; il nome del file
-  scelto si salva col progetto (`cab-ir`). La prima volta, senza una scelta
-  salvata, il plugin prende il primo file della cartella.
-- **Cab** (id `cab`) inserisce o esclude la cassa con una dissolvenza di 10 ms;
-  esclusa, la convoluzione non gira.
-- Il file si legge e si prepara fuori dal thread audio: nella finestra, o in
-  `initialize` (apertura del progetto, cambio di sample rate). Il thread audio
-  prende la cassa nuova con `try_lock` e lascia la vecchia nello slot, che la
-  finestra libera: non si blocca e non libera memoria.
+- The IRs are the `.wav` files in the `~/Music/Oxidize Amps/IR` folder (`AMP_SIM_IR_DIR`
+  replaces it, for tests). As long as only the old `~/Music/Amp Sim/IR` exists that one is
+  used, so the rename does not lose the IRs; `install.sh` moves it to the new one. The window
+  lists them in a menu; the chosen file's name is saved with the project (`cab-ir`). The
+  first time, without a saved choice, the plugin takes the folder's first file.
+- **Cab** (id `cab`) switches the cabinet in or out with a 10 ms fade; when out, the
+  convolution does not run.
+- The file is read and prepared off the audio thread: in the window, or in `initialize`
+  (opening the project, sample rate change). The audio thread takes the new cabinet with
+  `try_lock` and leaves the old one in the slot, which the window frees: it does not block
+  and does not free memory.
 
-## IR per i test d'ascolto
+## IRs for listening tests
 
-L'uscita "nuda" di un amplificatore saturo suona aspra. Per ascoltare i render,
-`amp-cli --cab` passa il risultato per l'IR dell'archetipo (convoluzione FFT
-offline). L'IR viene ricampionato se serve e scalato a energia unitaria, così le
-casse si confrontano a volume simile. `irs/fetch.sh` scarica quattro IR (Vox AC30,
-Fender Twin Reverb, Marshall 1960AHW, 4x12 con Vintage 30) e ne verifica l'hash.
-Restano fuori da git perché la licenza non ne permette la ridistribuzione: dettagli
-in `irs/README.md`.
+The "naked" output of a saturated amplifier sounds harsh. To listen to renders,
+`amp-cli --cab` passes the result through the archetype's IR (offline FFT convolution). The
+IR is resampled if needed and scaled to unit energy, so the cabinets compare at similar
+loudness. `irs/fetch.sh` downloads four IRs (Vox AC30, Fender Twin Reverb, Marshall
+1960AHW, 4x12 with Vintage 30) and checks their hashes. They stay out of git because their
+licence does not allow redistribution: details in `irs/README.md`.
 
-Gli IR si scelgono anche per quanto in fretta si spengono. Un IR con riflessioni
-spalma l'attacco delle note quanto un compressore: sui palm mute della DI di prova
-(Crunch, Gain 6, Master 6), con l'IR Allure usato prima il picco dei primi 3 ms
-superava i 7 ms seguenti di 0,3 dB, con il 1960AHW di 1,0 dB (la DI: 3 dB). Nei medi
-gli IR nuovi danno il 90% dell'energia entro 2–4 ms; l'Allure del Crunch 7,6 ms,
-quello del Chime 17 ms (un'eco di stanza).
+IRs are also chosen for how fast they die away. An IR with reflections smears the notes'
+attack as much as a compressor: on the test DI's palm mutes (Crunch, Gain 6, Master 6), with
+the Allure IR used before the peak of the first 3 ms exceeded the following 7 ms by 0.3 dB,
+with the 1960AHW by 1.0 dB (the DI: 3 dB). In the mids the new IRs deliver 90% of the energy
+within 2–4 ms; the Crunch's Allure 7.6 ms, the Chime's 17 ms (a room echo).
 
-## Plugin per Mac
+## Plugin for Mac
 
-`packaging/macos/install.sh` compila plugin e app sul Mac stesso dal codice di `main` (o di
-un branch con `--branch`, per provare una PR prima del merge) e scarica gli IR. La prima
-volta installa Rust con rustup; il codice resta in `~/Library/Caches/amp-sim/src`, così le
-volte dopo si ricompila solo quello che è cambiato. Per scaricare da GitHub git passa dalla
-GitHub CLI (`gh`) autenticata (era nato per un repository privato), senza toccare la
-configurazione globale di git;
-gli IR arrivano dalla copia pubblica e se ne verifica l'hash. Con `--ci` scarica invece
-l'ultima build verde del workflow macOS; con `--release` scarica e installa l'ultima versione
-pubblicata, con `--bundles DIR` installa plugin e app già compilati che trova in `DIR` (è
-quello che fa il pacchetto della release, vedi «Rilasci e sito»). La CI lo controlla con
-`shellcheck`.
+`packaging/macos/install.sh` builds plugin and app on the Mac itself from the code of
+`main` (or of a branch with `--branch`, to try a PR before merging) and downloads the IRs.
+The first time it installs Rust with rustup; the code stays in
+`~/Library/Caches/amp-sim/src`, so later runs only rebuild what changed. To download from
+GitHub, git goes through the authenticated GitHub CLI (`gh`) (it was born for a private
+repository), without touching git's global configuration; the IRs come from the public copy
+and their hashes are checked. With `--ci` it instead downloads the latest green build of the
+macOS workflow; with `--release` it downloads and installs the latest published version,
+with `--bundles DIR` it installs the already built plugin and app it finds in `DIR` (what
+the release package does, see "Releases and website"). CI checks it with `shellcheck`.
 
-Compila sul Mac perché a dicembre 2026 le build macOS su GitHub Actions avevano esaurito i
-minuti gratuiti del mese: su un repository privato i minuti macOS contano dieci volte, e
-pagare non è un'opzione. Il VST3 compilato così è solo per l'architettura del Mac che lo
-compila (non universale) e non passa dal validatore Steinberg.
+It builds on the Mac because in December 2026 the macOS builds on GitHub Actions had used
+up the month's free minutes: on a private repository macOS minutes count ten times, and
+paying is not an option. The VST3 built this way is only for the architecture of the Mac
+that builds it (not universal) and does not go through the Steinberg validator.
 
-`.github/workflows/macos.yml` quindi non gira a ogni PR né a ogni merge: si lancia a mano
-(**Run workflow**) e lo chiama il workflow **Release**. Le PR hanno la CI Linux, che compila
-anche il VST3. Un solo job:
+So `.github/workflows/macos.yml` does not run on every PR or merge: it is started by hand
+(**Run workflow**) and called by the **Release** workflow. PRs have the Linux CI, which
+builds the VST3 too. One job:
 
-1. compila il VST3 universale (Intel e Apple Silicon) con
+1. builds the universal VST3 (Intel and Apple Silicon) with
    `cargo xtask bundle-universal amp-plugin --release --features vst3`;
-2. lo firma ad hoc (`codesign --sign -`), perché Apple Silicon rifiuta il codice
-   non firmato;
-3. lo controlla con il validatore ufficiale di Steinberg (VST3 SDK, tag fissato
-   nel workflow, tenuto in cache): 47 test, tutti passati anche su Linux;
-4. lo carica come artifact `Oxidize-Amps-VST3-macOS`, zippato con `ditto` per non
-   perdere permessi e firma.
+2. signs it ad hoc (`codesign --sign -`), because Apple Silicon refuses unsigned code;
+3. checks it with Steinberg's official validator (VST3 SDK, tag pinned in the workflow,
+   cached): 47 tests, all passing on Linux too;
+4. uploads it as the `Oxidize-Amps-VST3-macOS` artifact, zipped with `ditto` so as not to
+   lose permissions and signature.
 
-Poi, nello stesso job, l'app:
+Then, in the same job, the app:
 
-1. compila `amp-sim-app` per i due processori e li unisce con `lipo`;
-2. lo mette in `Oxidize Amps.app` con `packaging/macos/Info.plist`. Serve
-   `NSMicrophoneUsageDescription`: senza, macOS dà all'app silenzio al posto
-   dell'ingresso della scheda audio. Firma ad hoc;
-3. avvia l'app per 10 secondi (il runner non ha una scheda audio: la finestra lo
-   dice) e fallisce se esce o va in panic. Carica lo screenshot
-   (`Oxidize-Amps-App-window`) e l'app zippata (`Oxidize-Amps-App-macOS`).
+1. builds `amp-sim-app` for both processors and joins them with `lipo`;
+2. puts it in `Oxidize Amps.app` with `packaging/macos/Info.plist`. It needs
+   `NSMicrophoneUsageDescription`: without it, macOS gives the app silence instead of the
+   audio interface's input. Ad hoc signature;
+3. starts the app for 10 seconds (the runner has no audio interface: the window says so)
+   and fails if it exits or panics. Uploads the screenshot (`Oxidize-Amps-App-window`) and
+   the zipped app (`Oxidize-Amps-App-macOS`).
 
-Infine `packaging/macos/package-release.sh` mette insieme il pacchetto della release,
-`Oxidize-Amps-macOS` (vedi «Rilasci e sito»).
+Finally `packaging/macos/package-release.sh` assembles the release package,
+`Oxidize-Amps-macOS` (see "Releases and website").
 
-## App standalone
+## Standalone app
 
-`amp-app` non usa il wrapper standalone di nih-plug: quello apre un dispositivo
-solo con esattamente i canali del layout del plugin, non lascia cambiare scheda
-mentre gira e, se non riesce, passa in silenzio a un backend fittizio. Le prime
-prove su un Mac sono rimaste mute per questo. L'app ha invece un pannello
-**Audio settings**, come le app dei simulatori d'ampli:
+`amp-app` does not use nih-plug's standalone wrapper: that one opens a device only with
+exactly the plugin layout's channels, does not let you change interface while running and,
+if it fails, silently falls back to a dummy backend. The first tries on a Mac stayed silent
+because of that. The app instead has an **Audio settings** panel, like amp simulator apps:
 
-- dispositivo d'ingresso e d'uscita (o quelli di sistema), l'ingresso della
-  chitarra tra tutti quelli del dispositivo, la coppia d'uscite, sample rate e
-  buffer (32–1024); ogni cambio (e il pulsante **Restart audio**) chiude subito gli
-  stream e li riapre dopo due secondi, perché CoreAudio e i driver USB si assestino:
-  cambi di fila spostano in avanti l'unico riavvio. Tutto si salva in
-  `~/Library/Application Support/Amp Sim/settings.json` con i controlli;
-- ogni dispositivo si apre con tutti i suoi canali (cpal, CoreAudio). La
-  callback d'ingresso prende il canale della chitarra e lo spinge in un ring
-  buffer lock-free (`rtrb`); quella d'uscita ne legge un blocco, lo passa per
-  `Amp` e `CabStage` e lo scrive sulla coppia scelta, silenzio sulle altre.
-  L'uscita parte quando il ring ha un buffer di campioni; se resta a secco conta
-  un dropout e riparte, se cresce (due dispositivi con clock diversi) salta
-  avanti. Latenza: circa tre buffer;
-- misuratori di picco d'ingresso e d'uscita e lo stato dell'audio (o l'errore)
-  in cima alla finestra, così si vede subito se arriva segnale.
+- input and output device (or the system ones), the guitar input among all of the device's,
+  the output pair, sample rate and buffer (32–1024); every change (and the **Restart
+  audio** button) closes the streams at once and reopens them two seconds later, so
+  CoreAudio and USB drivers can settle: changes in a row push the single restart forward.
+  Everything is saved in `~/Library/Application Support/Amp Sim/settings.json` with the
+  controls;
+- each device opens with all its channels (cpal, CoreAudio). The input callback takes the
+  guitar's channel and pushes it into a lock-free ring buffer (`rtrb`); the output callback
+  reads a block, passes it through `Amp` and `CabStage` and writes it to the chosen pair,
+  silence on the others. Output starts when the ring holds one buffer of samples; if it runs
+  dry it counts a dropout and restarts, if it grows (two devices with different clocks) it
+  skips ahead. Latency: about three buffers;
+- input and output peak meters and the audio status (or the error) at the top of the window,
+  so you see at once whether signal arrives.
 
-I controlli, tutti e sei gli stili e la griglia sono quelli del plugin (con i blocchi
-fuori dalla griglia spenti e gli stessi valori di partenza); la cassa e la cartella
-degli IR sono le stesse (`amp-ir`), e tutto si salva in `settings.json`.
+The controls, all six styles and the grid are the plugin's (with the blocks outside the
+grid off and the same starting values); the cabinet and the IR folder are the same
+(`amp-ir`), and everything is saved in `settings.json`.
 
-**Finestra del plugin**: egui tramite `nih_plug_egui`, su OpenGL. Ogni widget è
-un parametro dell'host, quindi automazione e vista generica restano allineate. Su
-Linux non si apre in un server X senza GPU: baseview vuole una configurazione
-sRGB che il rendering software di Mesa non offre. La finestra dell'app (eframe)
-si apre anche lì.
+**Plugin window**: egui through `nih_plug_egui`, on OpenGL. Each widget is a host
+parameter, so automation and the generic view stay aligned. On Linux it does not open on an
+X server without a GPU: baseview wants an sRGB configuration that Mesa's software rendering
+does not offer. The app's window (eframe) opens there too.
 
-Non è firmato con un certificato Apple né notarizzato: chi lo installa toglie la
-quarantena con `xattr`. Passi per l'utente: `docs/MAC.md`.
+It is not signed with an Apple certificate nor notarized: whoever installs it removes the
+quarantine with `xattr`. Steps for the user: `docs/MAC.md`.
 
-## Licenze
+## Licences
 
-- **Progetto**: GPLv3 o successiva (`LICENSE`, `license` in `Cargo.toml`), con il
-  codice pubblico. Scelta di dicembre 2026 per distribuire plugin e app a chiunque: i
-  binding VST3 usati da nih-plug sono GPLv3, quindi chi riceve il VST3 deve poter avere
-  il codice con la stessa licenza. Le release di GitHub allegano anche il sorgente.
-- **VST3**: è l'unico formato che si consegna, per Mac e Windows (scelta dell'utente:
-  Reaper).
-- **CLAP**: resta nel codice e nella CI, ma non si consegna. Il plugin passa
-  `clap-validator` 0.4.1 tranne due test sullo stato (`state-invalid-random` e
-  `state-reproducibility-*`). Sono limiti di nih-plug alla revisione fissata:
-  dopo il caricamento non chiede all'host di rileggere i parametri, e uno stato
-  corrotto lo fa allocare troppa memoria. Un progetto Reaper salvato dal plugin
-  non li incontra.
-- **AU** (Logic, GarageBand): non supportato direttamente; si può aggiungere con
-  `clap-wrapper` in un secondo momento.
+- **Project**: GPLv3 or later (`LICENSE`, `license` in `Cargo.toml`), with public code.
+  Chosen in December 2026 to distribute plugin and app to anyone: the VST3 bindings used by
+  nih-plug are GPLv3, so whoever receives the VST3 must be able to get the code under the
+  same licence. GitHub releases attach the source too.
+- **VST3**: the only format shipped, for Mac and Windows (the user's choice: Reaper).
+- **CLAP**: stays in the code and the CI, but is not shipped. The plugin passes
+  `clap-validator` 0.4.1 except two state tests (`state-invalid-random` and
+  `state-reproducibility-*`). They are nih-plug limits at the pinned revision: after loading
+  it does not ask the host to re-read the parameters, and a corrupt state makes it allocate
+  too much memory. A Reaper project saved by the plugin does not run into them.
+- **AU** (Logic, GarageBand): not supported directly; it can be added with `clap-wrapper`
+  later.
 
-## Rilasci e sito
+## Releases and website
 
-Si pubblicano solo versioni numerate, mai ogni merge su `main`: per provare `main` (o una PR)
-sul Mac si compila con `packaging/macos/install.sh`, come prima.
+Only numbered versions are published, never every merge to `main`: to try `main` (or a PR)
+on the Mac, build it with `packaging/macos/install.sh`, as before.
 
-**Versione e novità.** La versione è quella del workspace in `Cargo.toml` (la legge
-`packaging/version.sh`); il plugin la dichiara all'host. `CHANGELOG.md` ha una sezione
-`## X.Y.Z` per versione, per chi suona, in inglese e poi in italiano (`### English`,
-`### Italiano`); `packaging/release-notes.sh` la estrae. La CI fallisce se manca la sezione
-della versione corrente, così non si alza la versione senza scrivere le novità.
+**Version and notes.** The version is the workspace's in `Cargo.toml` (read by
+`packaging/version.sh`); the plugin reports it to the host. `CHANGELOG.md` has a `## X.Y.Z`
+section per version, for players, in English; `packaging/release-notes.sh` extracts it. CI
+fails if the current version's section is missing, so the version cannot go up without
+writing the notes. GitHub releases up to 0.3.0-beta.4 also have an Italian part (`### English`,
+`### Italiano`); the website shows only the English one.
 
-**Pubblicare.** Una PR alza `version` e aggiunge la sezione al changelog; dopo il merge,
-**Actions › Release › Run workflow** su `main` (`.github/workflows/release.yml`):
+**Publishing.** A PR raises `version` and adds the changelog section; after the merge,
+**Actions › Release › Run workflow** on `main` (`.github/workflows/release.yml`):
 
-1. controlla di essere su `main`, che il tag `vX.Y.Z` non esista e che ci siano le note;
-2. chiama `macos.yml` e `windows.yml`, che compilano, validano con il validatore Steinberg
-   e provano ad avviare l'app;
-3. crea la release `vX.Y.Z` con il tag, le note del changelog e due file dal nome fisso:
-   `Oxidize-Amps-macOS.zip` e `Oxidize-Amps-Windows.zip`.
+1. checks it is on `main`, that the `vX.Y.Z` tag does not exist and that there are notes;
+2. calls `macos.yml` and `windows.yml`, which build, validate with the Steinberg validator
+   and try to start the app;
+3. creates the `vX.Y.Z` release with the tag, the changelog notes and two files with fixed
+   names: `Oxidize-Amps-macOS.zip` and `Oxidize-Amps-Windows.zip`.
 
-Nomi fissi perché il sito scarica sempre da `releases/latest/download/<nome>`.
+Fixed names because the website always downloads from `releases/latest/download/<name>`.
 
-**Pre-release.** Per una versione di prova si mette in `Cargo.toml` una versione con un
-suffisso (`0.3.0-beta.1`, `0.3.0-rc.1`), con la sua sezione `## 0.3.0-beta.1` nel changelog, e
-si lancia Release con la casella **Pre-release**. Il workflow rifiuta un suffisso senza la
-casella e la casella senza suffisso. GitHub la segna come pre-release: `releases/latest`, e
-quindi il sito e `install.sh --release`, restano sull'ultima versione stabile; la pre-release si
-scarica dalla pagina Releases. Se i runner macOS di GitHub non partono (il job resta in coda e
-viene annullato), una pre-release si può pubblicare con la casella **Windows only**: niente
-build Mac, solo lo zip Windows e una riga nelle note che rimanda a `install.sh` su main. Una
-versione stabile esce sempre per tutti e due i sistemi. Per una build senza release basta lanciare a mano i workflow
-macOS o Windows su un branch e scaricare gli artifact.
+**Pre-releases.** For a test version, put a version with a suffix in `Cargo.toml`
+(`0.3.0-beta.1`, `0.3.0-rc.1`), with its `## 0.3.0-beta.1` section in the changelog, and run
+Release with the **Pre-release** box. The workflow refuses a suffix without the box and the
+box without a suffix. GitHub marks it as a pre-release: `releases/latest`, and so the
+website and `install.sh --release`, stay on the latest stable version; the pre-release is
+downloaded from the Releases page. If GitHub's macOS runners do not start (the job stays
+queued and gets cancelled), a pre-release can be published with the **Windows only** box: no
+Mac build, only the Windows zip and a line in the notes pointing to `install.sh` on main. A
+stable version always ships for both systems. For a build without a release, just run the
+macOS or Windows workflows by hand on a branch and download the artifacts.
 
-**Pacchetti.** Mac: la cartella `Oxidize Amps` con `Oxidize Amps.vst3`, `Oxidize Amps.app` (universali, firma
-ad hoc), `install.sh` e `Install Oxidize Amps.command`, che lancia `install.sh --bundles` sulla
-cartella: installa, toglie la quarantena, rifirma se serve e scarica gli IR. Windows: la
-cartella `Oxidize Amps` con `Oxidize Amps.vst3` (x86_64), `Oxidize Amps.exe` (senza console) e le
-istruzioni. Tutti e due hanno `README.txt` (inglese), `LEGGIMI.txt` (italiano),
-`LICENSE.txt` e `VERSIONE`. Gli IR non entrano mai nei pacchetti (licenza).
+**Packages.** Mac: the `Oxidize Amps` folder with `Oxidize Amps.vst3`, `Oxidize Amps.app`
+(universal, ad hoc signature), `install.sh` and `Install Oxidize Amps.command`, which runs
+`install.sh --bundles` on the folder: it installs, removes the quarantine, re-signs if needed
+and downloads the IRs. Windows: the `Oxidize Amps` folder with `Oxidize Amps.vst3` (x86_64),
+`Oxidize Amps.exe` (no console) and the instructions. Both have `README.txt`, `LICENSE.txt`
+and `VERSION`. IRs never go into the packages (licence).
 
-Non firmati con certificati (Apple Developer ID, Authenticode): macOS e SmartScreen
-avvisano, e le istruzioni dicono come passare. Si potranno aggiungere con un account
-sviluppatore Apple e un certificato Windows.
+Not signed with certificates (Apple Developer ID, Authenticode): macOS and SmartScreen warn,
+and the instructions say how to get past them. They can be added with an Apple developer
+account and a Windows certificate.
 
-**Windows.** L'app usa WASAPI tramite cpal (niente ASIO); impostazioni in
-`%APPDATA%\Amp Sim\settings.json`, IR in `%USERPROFILE%\Music\Oxidize Amps\IR`. La CI Linux
-controlla che l'app compili per Windows (`x86_64-pc-windows-gnu`); il plugin si compila
-solo nel workflow Windows, perché il controllo delle allocazioni di nih-plug rifiuta quel
-target.
+**Windows.** The app uses WASAPI through cpal (no ASIO); settings in
+`%APPDATA%\Amp Sim\settings.json`, IRs in `%USERPROFILE%\Music\Oxidize Amps\IR`. The Linux
+CI checks that the app builds for Windows (`x86_64-pc-windows-gnu`); the plugin builds only
+in the Windows workflow, because nih-plug's allocation check refuses that target.
 
-**Sito.** `site/index.html` è una pagina statica in inglese e italiano (sceglie la lingua del
-browser, con un selettore EN/IT), pubblicata su GitHub Pages da `.github/workflows/pages.yml`
-quando `site/` cambia su `main`: https://dbrambilla13.github.io/amp-sim/. Legge versione, data
-e note dell'ultima release dall'API di GitHub, quindi una release non richiede di toccarla.
-Lo screenshot `site/rack.png` viene dall'esempio `amp-ui-egui --example preview`, con
-`AMP_UI_GRID='g1;5;io;o0,a0,c0,d0,r0'` e `WINIT_X11_SCALE_FACTOR=1.45` (sotto Xvfb basta
-`import -window root`), ritagliato sulla catena.
-`site/guide.html` è la guida per chi suona (come funziona la catena, i livelli, cosa emula ogni
-stile, in termini generici senza marchi): si aggiorna nella stessa PR di ogni cambiamento che
-si vede o si sente. Le due pagine condividono `style.css` e `lang.js`.
+**Website.** `site/index.html` is a static page in English, published on Vercel (project
+`oxidize-amps`, linked to the repo, folder `site/`, no build) on every push to `main`:
+https://oxidize-amps.vercel.app/. The old GitHub Pages address stays as a redirect:
+`.github/workflows/pages.yml` publishes there only pages that lead to the new one. It reads
+the latest release's version, date and notes from the GitHub API, so a release does not
+require touching it. The screenshot `site/rack.png` comes from the
+`amp-ui-egui --example preview` example, with `AMP_UI_GRID='g1;5;io;o0,a0,c0,d0,r0'` and
+`WINIT_X11_SCALE_FACTOR=1.45` (under Xvfb `import -window root` is enough), cropped to the
+chain. `site/guide.html` is the guide for players (how the chain works, the levels, what each
+style emulates, in generic terms without brands): it is updated in the same PR as every
+change you can see or hear. The two pages share `style.css`.
 
-## Piano
+## Plan
 
-1. ✅ Workspace, interfaccia `Amp`/`Controls`, CLI, plugin, CI; VST3 per Mac.
-2. ✅ Sovracampionamento (4×, filtri a latenza minima) e convoluzione IR nella CLI.
-3. ✅ Stadio a triodo con corrente di griglia e bias shift, validato con ngspice;
-   DI vere e chitarra sintetica per l'ascolto.
-4. ✅ Tone stack FMV (valori Fender e Marshall) e Top Boost, con la mappatura dei
-   controlli comuni.
-5. ✅ Cathode follower e catena del preamplificatore per i tre archetipi.
-6. ✅ Inverter di fase, finale push-pull, controreazione e presence.
-7. ✅ Alimentazione con sag e carico di altoparlante; solutore robusto e
-   limitato per il real time; livelli tarati a ore 12 e parametro Input.
-8. Calibrazione dei tre archetipi all'ascolto (tutto a ore 12 = tipico) e
-   misura del costo di CPU.
-9. ✅ Interfaccia grafica del plugin (egui): stili e un cursore per controllo.
-10. ✅ App standalone per Mac (`amp-sim-app`, `Oxidize Amps.app` dalla CI), con il suo
-    pannello di configurazione audio.
-11. ✅ Cassa nel plugin e nell'app: IR scelto da una cartella, convoluzione senza
-    latenza; scelta dell'ingresso della scheda (Input 1 o 2).
-12. ✅ Rack del plugin: 5 slot (pedale, ampli come testata, cassa), vista catena e
-    zoom sul modulo, facce schematiche con i controlli dei pannelli originali;
-    interfaccia come dati in `amp-ui`, disegno in `amp-ui-egui`.
-13. ✅ La stessa finestra a rack nell'app standalone (con tutti e sei gli stili e il
-    rack salvato in `settings.json`).
-14. Volume I e II del British Crunch.
+1. ✅ Workspace, `Amp`/`Controls` interface, CLI, plugin, CI; VST3 for Mac.
+2. ✅ Oversampling (4×, minimum-latency filters) and IR convolution in the CLI.
+3. ✅ Triode stage with grid current and bias shift, validated with ngspice; real DIs and a
+   synthetic guitar for listening.
+4. ✅ FMV tone stack (Fender and Marshall values) and Top Boost, with the shared controls'
+   mapping.
+5. ✅ Cathode follower and preamp chain for the three archetypes.
+6. ✅ Phase inverter, push-pull power amp, feedback and presence.
+7. ✅ Power supply with sag and speaker load; robust, bounded solver for real time; levels
+   set at noon and the Input parameter.
+8. Calibration of the three archetypes by ear (everything at noon = typical) and
+   measurement of the CPU cost.
+9. ✅ Plugin GUI (egui): styles and one slider per control.
+10. ✅ Standalone app for Mac (`amp-sim-app`, `Oxidize Amps.app` from the CI), with its own
+    audio settings panel.
+11. ✅ Cabinet in the plugin and the app: IR chosen from a folder, zero-latency convolution;
+    choice of the interface's input (Input 1 or 2).
+12. ✅ Plugin rack: 5 slots (pedal, amp as a head, cabinet), chain view and zoom onto the
+    module, schematic faces with the original panels' controls; interface as data in
+    `amp-ui`, drawing in `amp-ui-egui`.
+13. ✅ The same rack window in the standalone app (with all six styles and the rack saved in
+    `settings.json`).
+14. Volume I and II of the British Crunch.

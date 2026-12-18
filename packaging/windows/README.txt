@@ -1,4 +1,4 @@
-Oxidize Amps for Windows (64-bit)                       Italiano: LEGGIMI.txt
+Oxidize Amps for Windows (64-bit)
 ============================
 
 VST3 plugin and standalone app. Free software under the GPLv3 (LICENSE.txt);
