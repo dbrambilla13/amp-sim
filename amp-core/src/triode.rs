@@ -425,7 +425,11 @@ impl TriodeStage {
         let dp = limit(dp, 50.0);
         let dk = limit(dk, 2.0);
         self.g += dg;
-        self.p = (self.p + dp).clamp(0.0, v.b_plus);
+        // Measure the step actually taken: at cutoff the plate sits on B+ and a clamped step
+        // that keeps pushing must count as converged, or every such sample runs MAX_ITER.
+        let p = (self.p + dp).clamp(0.0, v.b_plus);
+        let dp = p - self.p;
+        self.p = p;
         self.k += dk;
         dg.abs().max(dp.abs() * 0.01).max(dk.abs())
     }

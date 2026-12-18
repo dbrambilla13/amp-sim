@@ -95,32 +95,7 @@ impl Pentode {
     pub fn currents(&self, vgk: f64, vpk: f64, vg2k: f64) -> (D, D) {
         match self {
             Pentode::Ayumi(t) => t.currents(D::grid(vgk), D::plate(vpk), D::screen(vg2k)),
-            Pentode::Koren(t) => {
-                // Finite differences: Koren's tubes have no screen resistor in any archetype.
-                let h = 1e-4;
-                let f = |g: f64, p: f64, s: f64| (t.plate(g, p, s).0, t.screen(g, p, s));
-                let at = f(vgk, vpk, vg2k);
-                let d = |a: (f64, f64), b: (f64, f64)| {
-                    ((a.0 - b.0) / (2.0 * h), (a.1 - b.1) / (2.0 * h))
-                };
-                let dg = d(f(vgk + h, vpk, vg2k), f(vgk - h, vpk, vg2k));
-                let dp = d(f(vgk, vpk + h, vg2k), f(vgk, vpk - h, vg2k));
-                let ds = d(f(vgk, vpk, vg2k + h), f(vgk, vpk, vg2k - h));
-                (
-                    D {
-                        v: at.0,
-                        g: dg.0,
-                        p: dp.0,
-                        s: ds.0,
-                    },
-                    D {
-                        v: at.1,
-                        g: dg.1,
-                        p: dp.1,
-                        s: ds.1,
-                    },
-                )
-            }
+            Pentode::Koren(t) => t.currents(vgk, vpk, vg2k),
         }
     }
 
@@ -139,6 +114,54 @@ impl Pentode {
 }
 
 impl Koren {
+    /// Plate and screen currents with their derivatives, in closed form: an American Lead's
+    /// 6L6s sit behind screen resistors, and finite differences there cost seven evaluations.
+    #[inline]
+    fn currents(&self, vgk: f64, vpk: f64, vg2k: f64) -> (D, D) {
+        let zero = D {
+            v: 0.0,
+            g: 0.0,
+            p: 0.0,
+            s: 0.0,
+        };
+        let (vp, vs) = (vpk.max(0.0), vg2k.max(1.0));
+        let z = self.kp * (1.0 / self.mu + vgk / vs);
+        let e1 = vs / self.kp * softplus(z);
+        if e1 <= 0.0 {
+            return (zero, zero);
+        }
+        let sg = sigmoid(z);
+        // dE1/dVg1 and dE1/dVg2 (none below the 1 V floor).
+        let e1_s = if vg2k > 1.0 {
+            softplus(z) / self.kp - sg * vgk / vs
+        } else {
+            0.0
+        };
+        let base = e1.powf(self.ex) / self.kg1;
+        let db = self.ex * base / e1;
+        let knee = 2.0 * (vp / self.kvb).atan();
+        let dknee = if vpk > 0.0 {
+            2.0 / self.kvb / (1.0 + (vp / self.kvb).powi(2))
+        } else {
+            0.0
+        };
+        let rest = std::f64::consts::PI - knee;
+        (
+            D {
+                v: base * knee,
+                g: db * sg * knee,
+                p: base * dknee,
+                s: db * e1_s * knee,
+            },
+            D {
+                v: base * rest,
+                g: db * sg * rest,
+                p: -base * dknee,
+                s: db * e1_s * rest,
+            },
+        )
+    }
+
     #[inline]
     fn plate(&self, vgk: f64, vpk: f64, vg2k: f64) -> (f64, f64, f64) {
         // Below 0 V the plate draws nothing and the current is flat in Vpk.
@@ -406,6 +429,37 @@ pub(crate) fn sigmoid(x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn koren_derivatives_match_finite_differences() {
+        let Pentode::Koren(t) = Pentode::L6GC else {
+            unreachable!()
+        };
+        let h = 1e-4;
+        let num = |f: &dyn Fn(f64) -> f64, x: f64| (f(x + h) - f(x - h)) / (2.0 * h);
+        for (g, p, s) in [
+            (-30.0, 400.0, 450.0),
+            (-10.0, 60.0, 300.0),
+            (2.0, 20.0, 470.0),
+        ] {
+            let (ip, is) = t.currents(g, p, s);
+            let both = |g: f64, p: f64, s: f64| (t.plate(g, p, s).0, t.screen(g, p, s));
+            for (d, i) in [(ip, 0), (is, 1)] {
+                let pick = |v: (f64, f64)| if i == 0 { v.0 } else { v.1 };
+                let fd = [
+                    num(&|x| pick(both(x, p, s)), g),
+                    num(&|x| pick(both(g, x, s)), p),
+                    num(&|x| pick(both(g, p, x)), s),
+                ];
+                for (a, b) in [d.g, d.p, d.s].into_iter().zip(fd) {
+                    assert!(
+                        (a - b).abs() <= 1e-6 + 1e-4 * b.abs(),
+                        "{g} {p} {s}: {a} vs {b}"
+                    );
+                }
+            }
+        }
+    }
 
     /// Plate and screen currents of Ayumi's EL34 from ngspice (the published subcircuit, v3.10),
     /// screen at 460 V: (Vg1, Va, Ia, Ig2) in volts and amperes.
