@@ -59,6 +59,9 @@ pub struct VolumeValues {
     pub c_couple: f64,
     pub pot: (f64, Taper),
     pub c_bright: f64,
+    /// Fixed resistor between the coupling capacitor and the top of the pot, inside the
+    /// bright capacitor's span (the JVM's 470k); 0 for none. Not used with `mixer_first`.
+    pub r_top: f64,
     pub r_mix: f64,
     pub c_mix: f64,
     /// The other channel's mixer resistor and capacitor, to ground through its volume at zero.
@@ -81,6 +84,7 @@ impl VolumeValues {
         c_couple: 4.7e-9,
         pot: (1e6, Taper::Log),
         c_bright: 5e-9,
+        r_top: 0.0,
         r_mix: 470e3,
         c_mix: 470e-12,
         r_other: 470e3,
@@ -104,6 +108,7 @@ impl VolumeValues {
         c_couple: 22e-9,
         pot: (1e6, Taper::Log),
         c_bright: 470e-12,
+        r_top: 0.0,
         r_mix: 470e3,
         c_mix: 470e-12,
         r_other: 1e6,
@@ -147,7 +152,7 @@ impl VolumeValues {
         }
         [
             (S, None, self.source),
-            (P, Some(W), self.pot.0 - bottom + POT_END_OHMS),
+            (P, Some(W), self.r_top + self.pot.0 - bottom + POT_END_OHMS),
             (W, None, bottom + POT_END_OHMS),
             (W, Some(G), self.r_mix),
             (G, other, self.r_other),
