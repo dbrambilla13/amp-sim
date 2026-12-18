@@ -903,8 +903,8 @@ impl Default for AmpPlugin {
 }
 
 impl Plugin for AmpPlugin {
-    const NAME: &'static str = "Amp Sim";
-    const VENDOR: &'static str = "amp-sim";
+    const NAME: &'static str = "Oxidize Amps";
+    const VENDOR: &'static str = "Oxidize Amps";
     const URL: &'static str = "";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
@@ -1049,6 +1049,7 @@ impl AmpPlugin {
 }
 
 impl ClapPlugin for AmpPlugin {
+    // Ids keep the project's old name (Amp Sim): hosts find saved projects by them.
     const CLAP_ID: &'static str = "dev.amp-sim.amp";
     const CLAP_DESCRIPTION: Option<&'static str> =
         Some("Circuit-modeled guitar amplifier in three styles");
@@ -1066,6 +1067,7 @@ nih_export_clap!(AmpPlugin);
 
 #[cfg(feature = "vst3")]
 impl Vst3Plugin for AmpPlugin {
+    // Keeps the old name (Amp Sim): hosts find saved projects by it.
     const VST3_CLASS_ID: [u8; 16] = *b"AmpSimTriArchtyp";
     const VST3_SUBCATEGORIES: &'static [Vst3SubCategory] =
         &[Vst3SubCategory::Fx, Vst3SubCategory::Distortion];

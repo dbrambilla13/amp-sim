@@ -88,7 +88,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Amp Sim chain",
+        "Oxidize Amps chain",
         options,
         Box::new(move |cc| {
             amp_ui_egui::theme::apply(&cc.egui_ctx);

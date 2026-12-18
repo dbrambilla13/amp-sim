@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts the app's icon in a Mac bundle: draws it at every size with amp-ui's icon example and
 # packs it with iconutil into Contents/Resources/AppIcon.icns (Info.plist names it).
-#   bash packaging/macos/icon.sh SOURCE_DIR "Amp Sim.app"
+#   bash packaging/macos/icon.sh SOURCE_DIR "Oxidize Amps.app"
 set -euo pipefail
 src=$1
 app=$2

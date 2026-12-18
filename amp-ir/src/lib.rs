@@ -27,13 +27,25 @@ pub fn home_dir() -> PathBuf {
         .unwrap_or_default()
 }
 
-/// The folder the IR list is read from: `~/Music/Amp Sim/IR` (on Windows
-/// `%USERPROFILE%\Music\Amp Sim\IR`), or `AMP_SIM_IR_DIR` if set.
+/// The folder the IR list is read from: `~/Music/Oxidize Amps/IR` (on Windows
+/// `%USERPROFILE%\Music\Oxidize Amps\IR`), or `AMP_SIM_IR_DIR` if set.
 pub fn ir_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("AMP_SIM_IR_DIR") {
         return PathBuf::from(dir);
     }
-    home_dir().join("Music").join("Amp Sim").join("IR")
+    ir_dir_in(&home_dir().join("Music"))
+}
+
+/// `music/Oxidize Amps/IR`, or the folder of the project's old name while only that one exists,
+/// so the rename keeps the user's IRs.
+fn ir_dir_in(music: &Path) -> PathBuf {
+    let new = music.join("Oxidize Amps").join("IR");
+    let old = music.join("Amp Sim").join("IR");
+    if !new.exists() && old.exists() {
+        old
+    } else {
+        new
+    }
 }
 
 /// Open `dir` in the Finder, the Explorer or the desktop's file manager. Errors are ignored:
@@ -292,6 +304,20 @@ mod tests {
             w.write_sample((s * 8_388_607.0) as i32).unwrap();
         }
         w.finalize().unwrap();
+    }
+
+    #[test]
+    fn ir_dir_falls_back_to_the_old_name() {
+        let music = std::env::temp_dir().join(format!("amp-sim-music-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&music);
+        let new = music.join("Oxidize Amps").join("IR");
+        let old = music.join("Amp Sim").join("IR");
+        assert_eq!(ir_dir_in(&music), new);
+        std::fs::create_dir_all(&old).unwrap();
+        assert_eq!(ir_dir_in(&music), old);
+        std::fs::create_dir_all(&new).unwrap();
+        assert_eq!(ir_dir_in(&music), new);
+        std::fs::remove_dir_all(&music).unwrap();
     }
 
     #[test]

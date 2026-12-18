@@ -2,7 +2,7 @@ name: macOS VST3
 
 # Builds the VST3 and the standalone app for Intel and Apple Silicon Macs, checks the VST3 with
 # Steinberg's validator, starts the app to check its window opens, and uploads both as
-# downloadable artifacts, and the two together as the release package (Amp-Sim-macOS). Install
+# downloadable artifacts, and the two together as the release package (Oxidize-Amps-macOS). Install
 # steps: docs/MAC.md.
 #
 # It runs by hand (Actions › macOS VST3 › Run workflow) and from release.yml, never on every
@@ -35,7 +35,7 @@ jobs:
       - name: Build the universal VST3
         run: cargo xtask bundle-universal amp-plugin --release --features vst3
       - name: Ad-hoc signature (Apple Silicon refuses unsigned code)
-        run: codesign --force --deep --sign - "target/bundled/Amp Sim.vst3"
+        run: codesign --force --deep --sign - "target/bundled/Oxidize Amps.vst3"
       - uses: actions/cache@v4
         id: validator
         with:
@@ -54,13 +54,13 @@ jobs:
           cp "$(find "$RUNNER_TEMP/vst3sdk/build" -name validator -type f -perm -u+x | head -1)" \
             "$RUNNER_TEMP/validator/validator"
       - name: Validate the VST3
-        run: '"$RUNNER_TEMP/validator/validator" "target/bundled/Amp Sim.vst3"'
+        run: '"$RUNNER_TEMP/validator/validator" "target/bundled/Oxidize Amps.vst3"'
       - name: Zip, keeping the bundle's permissions and signature
-        run: ditto -c -k --keepParent "target/bundled/Amp Sim.vst3" "Amp-Sim-VST3-macOS.zip"
+        run: ditto -c -k --keepParent "target/bundled/Oxidize Amps.vst3" "Oxidize-Amps-VST3-macOS.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: Amp-Sim-VST3-macOS
-          path: Amp-Sim-VST3-macOS.zip
+          name: Oxidize-Amps-VST3-macOS
+          path: Oxidize-Amps-VST3-macOS.zip
           retention-days: 30
 
       - name: Build the universal app binary
@@ -70,19 +70,19 @@ jobs:
           done
           lipo -create -output amp-sim-app \
             target/aarch64-apple-darwin/release/amp-sim-app target/x86_64-apple-darwin/release/amp-sim-app
-      - name: Make Amp Sim.app
+      - name: Make Oxidize Amps.app
         run: |
-          mkdir -p "Amp Sim.app/Contents/MacOS"
-          cp packaging/macos/Info.plist "Amp Sim.app/Contents/Info.plist"
-          cp amp-sim-app "Amp Sim.app/Contents/MacOS/amp-sim-app"
-          bash packaging/macos/icon.sh . "Amp Sim.app"
-          codesign --force --deep --sign - "Amp Sim.app"
+          mkdir -p "Oxidize Amps.app/Contents/MacOS"
+          cp packaging/macos/Info.plist "Oxidize Amps.app/Contents/Info.plist"
+          cp amp-sim-app "Oxidize Amps.app/Contents/MacOS/amp-sim-app"
+          bash packaging/macos/icon.sh . "Oxidize Amps.app"
+          codesign --force --deep --sign - "Oxidize Amps.app"
       - name: Start the app and check it keeps running
         # The runner has no audio interface: the app must show that in its window and keep
         # running. It fails here if it exits or panics.
         run: |
           export AMP_SIM_SETTINGS="$RUNNER_TEMP/settings.json"
-          "Amp Sim.app/Contents/MacOS/amp-sim-app" > app.log 2>&1 &
+          "Oxidize Amps.app/Contents/MacOS/amp-sim-app" > app.log 2>&1 &
           pid=$!
           sleep 10
           screencapture -x window.png || true
@@ -93,21 +93,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Amp-Sim-App-window
+          name: Oxidize-Amps-App-window
           path: window.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Zip, keeping the bundle's permissions and signature
-        run: ditto -c -k --keepParent "Amp Sim.app" "Amp-Sim-App-macOS.zip"
+        run: ditto -c -k --keepParent "Oxidize Amps.app" "Oxidize-Amps-App-macOS.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: Amp-Sim-App-macOS
-          path: Amp-Sim-App-macOS.zip
+          name: Oxidize-Amps-App-macOS
+          path: Oxidize-Amps-App-macOS.zip
           retention-days: 30
       - name: Release package (plugin, app, installer, readme, licence)
-        run: bash packaging/macos/package-release.sh "target/bundled/Amp Sim.vst3" "Amp Sim.app" Amp-Sim-macOS.zip
+        run: bash packaging/macos/package-release.sh "target/bundled/Oxidize Amps.vst3" "Oxidize Amps.app" Oxidize-Amps-macOS.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: Amp-Sim-macOS
-          path: Amp-Sim-macOS.zip
+          name: Oxidize-Amps-macOS
+          path: Oxidize-Amps-macOS.zip
           retention-days: 30

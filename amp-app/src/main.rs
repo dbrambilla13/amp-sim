@@ -1,4 +1,4 @@
-//! Amp Sim as a standalone app: the amp and its cabinet between an audio interface's input and
+//! Oxidize Amps as a standalone app: the amp and its cabinet between an audio interface's input and
 //! output, with its own audio settings (devices, the guitar's input, the output pair, sample
 //! rate, buffer), as amp simulator apps have. Settings are saved and reopened at start.
 //!
@@ -43,7 +43,7 @@ fn main() -> eframe::Result {
     let rack = amp_ui_egui::natural_size();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Amp Sim")
+            .with_title("Oxidize Amps")
             .with_inner_size([
                 rack.x + 2.0 * MARGIN,
                 rack.y + 2.0 * BAR_H + STATUS_H + 2.0 * MARGIN,
@@ -57,7 +57,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Amp Sim",
+        "Oxidize Amps",
         options,
         Box::new(|cc| {
             amp_ui_egui::theme::apply(&cc.egui_ctx);
@@ -716,7 +716,12 @@ impl eframe::App for App {
             .frame(bar_frame)
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.label(RichText::new("AMP SIM").strong().size(17.0).color(WHITE));
+                    ui.label(
+                        RichText::new("OXIDIZE AMPS")
+                            .strong()
+                            .size(17.0)
+                            .color(WHITE),
+                    );
                     ui.add_space(24.0);
                     caption(ui, "INPUT");
                     db_slider(

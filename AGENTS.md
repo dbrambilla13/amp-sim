@@ -1,4 +1,4 @@
-# Amp Sim
+# Oxidize Amps
 
 Circuit-modeled guitar amplifier in Rust. Read `docs/DESIGN.md` before changing the model: it
 holds the decisions (three archetypes, shared controls, touch feel first, simulated speaker load,

@@ -15,7 +15,7 @@ fn windows_icon() {
         .expect("write the icon");
     let mut res = winresource::WindowsResource::new();
     res.set_icon(ico.to_str().expect("UTF-8 path"))
-        .set("ProductName", "Amp Sim")
-        .set("FileDescription", "Amp Sim");
+        .set("ProductName", "Oxidize Amps")
+        .set("FileDescription", "Oxidize Amps");
     res.compile().expect("embed the icon");
 }

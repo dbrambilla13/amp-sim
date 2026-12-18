@@ -3,7 +3,7 @@ name: Windows
 
 # Builds the VST3 and the standalone app for 64-bit Windows, checks the VST3 with Steinberg's
 # validator, and uploads the release package
-# (Amp-Sim-Windows: plugin, app, readme in English and Italian, licence). Install steps:
+# (Oxidize-Amps-Windows: plugin, app, readme in English and Italian, licence). Install steps:
 # packaging/windows/README.txt.
 #
 # It runs by hand (Actions › Windows › Run workflow) and from release.yml, never on every merge.
@@ -52,21 +52,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/validator"
           cp "$(find "$sdk/build" -name validator.exe -type f | head -1)" "$RUNNER_TEMP/validator/validator.exe"
       - name: Validate the VST3
-        run: '"$RUNNER_TEMP/validator/validator.exe" "target/bundled/Amp Sim.vst3"'
+        run: '"$RUNNER_TEMP/validator/validator.exe" "target/bundled/Oxidize Amps.vst3"'
       - name: Build the app
         run: cargo build --release -p amp-app
       - name: Release package
         run: |
-          dir="dist/Amp Sim"
+          dir="dist/Oxidize Amps"
           mkdir -p "$dir"
-          cp -r "target/bundled/Amp Sim.vst3" "$dir/"
-          cp target/release/amp-sim-app.exe "$dir/Amp Sim.exe"
+          cp -r "target/bundled/Oxidize Amps.vst3" "$dir/"
+          cp target/release/amp-sim-app.exe "$dir/Oxidize Amps.exe"
           cp packaging/windows/README.txt packaging/windows/LEGGIMI.txt "$dir/"
           cp LICENSE "$dir/LICENSE.txt"
           bash packaging/version.sh > "$dir/VERSIONE"
-          (cd dist && 7z a -tzip -bso0 ../Amp-Sim-Windows.zip "Amp Sim")
+          (cd dist && 7z a -tzip -bso0 ../Oxidize-Amps-Windows.zip "Oxidize Amps")
       - uses: actions/upload-artifact@v4
         with:
-          name: Amp-Sim-Windows
-          path: Amp-Sim-Windows.zip
+          name: Oxidize-Amps-Windows
+          path: Oxidize-Amps-Windows.zip
           retention-days: 30
