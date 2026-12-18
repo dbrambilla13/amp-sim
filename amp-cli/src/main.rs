@@ -220,6 +220,10 @@ struct Args {
     /// irs/README.md).
     #[arg(long)]
     cab: bool,
+    /// Render a reference circuit (not a style) in place of the archetype's, with the
+    /// archetype's knobs: see `Chain::JVM_OD1`.
+    #[arg(long, value_enum)]
+    circuit: Option<Circuit>,
     /// Use the input from this many seconds.
     #[arg(long)]
     start: Option<f64>,
@@ -294,6 +298,12 @@ impl From<DelayType> for DelayKind {
             DelayType::Digital => DelayKind::Digital,
         }
     }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Circuit {
+    /// Marshall JVM410H OD1, red mode.
+    JvmOd1,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -626,6 +636,9 @@ fn render(args: Args) -> Result<()> {
             chain.power.speaker.le = mh * 1e-3;
         }
         amp.set_tuning(archetype, Some(chain));
+    }
+    if let Some(Circuit::JvmOd1) = args.circuit {
+        amp.set_tuning(args.archetype.into(), Some(Chain::JVM_OD1));
     }
     let controls = Controls {
         archetype: args.archetype.into(),

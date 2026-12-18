@@ -399,6 +399,91 @@ impl Chain {
         self.v4.or(self.v3).unwrap_or(self.v2)
     }
 
+    /// Not a style: the OD1 channel of a Marshall JVM410H (drawing JVM410-60-02 and -61-02),
+    /// red mode, built from our modules to compare with the public Aalto recordings of a real
+    /// one (docs/CALIBRATION.md, section 6). Render it with `amp-cli render --circuit jvm-od1`.
+    pub const JVM_OD1: Self = Self {
+        // V6b: 150k plate, 1.5k bypassed by 1 µF, 220 pF from plate to cathode.
+        v1: StageValues {
+            ra: 150e3,
+            rk: 1.5e3,
+            ck: 1e-6,
+            cin: INPUT_CIN,
+            c_plate: 220e-12,
+            ..StageValues::ECC83_PREAMP
+        },
+        jumped: None,
+        // V6a behind the 220k grid stopper, grid hanging off the gain network.
+        v2: StageValues {
+            ra: 220e3,
+            rk: 2.7e3,
+            ck: 0.68e-6,
+            cin: 0.0,
+            r_stopper: 220e3,
+            ..StageValues::ECC83_PREAMP
+        },
+        // V7b: 22 nF, then 220k into a 470k leak; 10k cathode, 82k + 22k plate with 1 nF across.
+        v3: Some(StageValues {
+            ra: 104e3,
+            rk: 10e3,
+            ck: 0.0,
+            cin: 22e-9,
+            r_leak: 690e3,
+            r_stopper: 150e3,
+            divider: 470.0 / 690.0,
+            c_plate: 1e-9,
+            ..StageValues::ECC83_PREAMP
+        }),
+        // V7a: 22 nF, then 100k into a 470k leak; 820 Ω cathode, 220k plate.
+        v4: Some(StageValues {
+            ra: 220e3,
+            rk: 820.0,
+            ck: 0.0,
+            cin: 22e-9,
+            r_leak: 570e3,
+            r_stopper: 82.5e3,
+            divider: 470.0 / 570.0,
+            ..StageValues::ECC83_PREAMP
+        }),
+        // V8b, DC-coupled to V7a's 220k plate, 47k cathode.
+        follower: Some(FollowerValues {
+            r_series: 50e3,
+            rk: 47e3,
+            ..FollowerValues::ECC83_FOLLOWER
+        }),
+        // OD1 Gain: 3.3 nF into 470k and the 1M log pot, 1 nF from the 470k's top to the wiper;
+        // the wiper goes straight to V6a's 220k stopper, with 4.7M to ground.
+        volume: Some(VolumeValues {
+            source: 44e3,
+            c_couple: 3.3e-9,
+            pot: (1e6, Taper::Log),
+            c_bright: 1e-9,
+            r_top: 470e3,
+            r_mix: 1.0,
+            c_mix: 0.0,
+            r_other: 4.7e6,
+            c_other: 20e-12,
+            mixer_first: false,
+            normal: None,
+        }),
+        // Marshall stack (33k, 470 pF, 22 nF, 22 nF) with a 200k linear treble and 20k linear
+        // mid, into 39k and the 1M OD1 Volume.
+        stack: ToneStackValues {
+            treble: (200e3, Taper::Linear),
+            mid: (20e3, Taper::Linear),
+            load: 1.04e6,
+            ..ToneStackValues::BRITISH_CRUNCH
+        },
+        stack_first: false,
+        power: PowerValues {
+            inverter: InverterValues::LEAD,
+            ..PowerValues::BRITISH_CRUNCH
+        },
+        gain_taper: 100.0,
+        drive_db: -4.0,
+        level_db: -8.0,
+    };
+
     pub fn for_archetype(archetype: Archetype) -> Self {
         match archetype {
             Archetype::AmericanClean => Self::AMERICAN_CLEAN,

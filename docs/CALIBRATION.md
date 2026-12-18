@@ -154,6 +154,21 @@ gli archetipi, quindi ogni modifica passa anche dal punto 5 (`score`) e da `amp-
 4. Per l'ascolto: un file che alterna ogni 5 s originale e nostro sullo stesso passaggio, con
    la stessa IR sopra (di solito la 4x12 del Crunch) e il volume pareggiato.
 
+Primo caso, il JVM410H OD1 (dicembre 2026). `Chain::JVM_OD1` è il canale con i valori dello
+schema (modo red), solo per i confronti: `amp-cli render --archetype lead --circuit jvm-od1`.
+Il dataset ha la stessa DI per ogni impostazione e i livelli assoluti, quindi misura anche
+la risposta delle manopole. Risultati con Input −12 dB, Master 5 e `--no-speaker-load`:
+
+- l'uscita del dataset è su un carico resistivo: con il nostro altoparlante simulato gli acuti
+  venivano 3–6 dB in più;
+- su 26 impostazioni il timbro sta in media entro 0,7–1,2 dB e il volume entro ±1 dB al variare
+  di Gain, Bass, Mid e Treble, senza nessuna taratura del circuito;
+- restano: 2 dB di bassi in meno a 100–200 Hz (il vero ha il Resonance nel finale: +3 dB a
+  80 Hz tra uscita del preamp e altoparlante), acuti in più a gain alto e in meno a gain 1,
+  tone stack tutto a 0 quasi muto (i pot veri hanno circa l'1% di resistenza residua: data a
+  tutti peggiorava lo score NAM dell'1,8, scartata);
+- un cutoff più morbido del 12AX7 (`kp` 450 o 300 invece di 600) non migliora.
+
 I dataset, le fonti e le licenze sono in RIFERIMENTI.md. I file restano nei file del
 progetto (`datasets/`), fuori dal repository.
 
