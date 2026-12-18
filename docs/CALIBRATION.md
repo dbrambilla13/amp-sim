@@ -155,7 +155,7 @@ gli archetipi, quindi ogni modifica passa anche dal punto 5 (`score`) e da `amp-
    la stessa IR sopra (di solito la 4x12 del Crunch) e il volume pareggiato.
 
 Primo caso, il JVM410H OD1 (dicembre 2026). `Chain::JVM_OD1` è il canale con i valori dello
-schema (modo red), solo per i confronti: `amp-cli render --archetype lead --circuit jvm-od1`.
+schema (modo orange), solo per i confronti: `amp-cli render --archetype lead --circuit jvm-od1`.
 Il dataset ha la stessa DI per ogni impostazione e i livelli assoluti, quindi misura anche
 la risposta delle manopole. Risultati con Input −12 dB, Master 5 e `--no-speaker-load`:
 
@@ -168,6 +168,20 @@ la risposta delle manopole. Risultati con Input −12 dB, Master 5 e `--no-speak
   tone stack tutto a 0 quasi muto (i pot veri hanno circa l'1% di resistenza residua: data a
   tutti peggiorava lo score NAM dell'1,8, scartata);
 - un cutoff più morbido del 12AX7 (`kp` 450 o 300 invece di 600) non migliora.
+
+Secondo giro, con Input −3 dB:
+
+- il dataset è registrato in modo orange, non red: il condensatore da 1 µF manda a massa metà
+  del carico di placca di V7b (22k invece di 104k). Con lui l'errore d'inviluppo, cioè la
+  dinamica dell'attacco, si dimezza (da 1,3 a 0,65);
+- `PowerValues::resonance` toglie una parte della controreazione sotto una frequenza, come il
+  Resonance del finale vero; 0,5 a 150 Hz va meglio (il valore sul pannello non è noto). Per
+  gli stili esistenti vale 0: lo score NAM non cambia (+0,00);
+- su 25 impostazioni il timbro sta in media entro 0,75 dB (prima 0,96) e il volume entro
+  ±0,6 dB;
+- restano: 1,5–2,5 dB in meno a 125–200 Hz; da 8 a 12,8 kHz 2–4 dB in più a gain da 5 in su
+  (non è aliasing: a 8x è uguale; più probabile la forma del cutoff del 12AX7, passo DBR-177);
+  il nostro è meno dinamico sui picchi (crest 1–2 dB in meno).
 
 I dataset, le fonti e le licenze sono in RIFERIMENTI.md. I file restano nei file del
 progetto (`datasets/`), fuori dal repository.

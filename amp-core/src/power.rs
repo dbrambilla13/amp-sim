@@ -294,6 +294,9 @@ pub struct PowerValues {
     /// Global negative feedback at idle, in dB of gain reduction.
     pub feedback_db: f64,
     pub presence: Presence,
+    /// A Resonance control at a fixed setting (JVM, DSL): the fraction of the feedback taken
+    /// away below the frequency, in Hz, so the low end comes up by as much. (0, _) for none.
+    pub resonance: (f64, f64),
     pub supply: Supply,
     pub transformer: Transformer,
     /// The loudspeaker and cabinet the output transformer drives, when the load is on.
@@ -320,6 +323,7 @@ impl PowerValues {
         source_r: 35e3,
         feedback_db: 8.0,
         presence: Presence::Feedback,
+        resonance: (0.0, 100.0),
         // Solid-state rectifier, then a choke into the screens' 50 µF, then 10k-ish dropping
         // resistors and 32–50 µF caps down to the phase inverter and the preamp.
         supply: Supply {
@@ -362,6 +366,7 @@ impl PowerValues {
         source_r: 35e3,
         feedback_db: 12.0,
         presence: Presence::Feedback,
+        resonance: (0.0, 100.0),
         // Solid-state rectifier and a big reservoir: the stiffest supply.
         supply: Supply {
             source_r: 40.0,
@@ -443,6 +448,7 @@ impl PowerValues {
         source_r: 35e3,
         feedback_db: 0.0,
         presence: Presence::Cut,
+        resonance: (0.0, 100.0),
         // GZ34 valve rectifier: the most sag.
         supply: Supply {
             source_r: 250.0,
@@ -595,6 +601,9 @@ pub struct PowerAmp {
     slope: f64,
     cathode: f64,
     fb_low: f64,
+    /// The output low-passed at the Resonance frequency.
+    fb_bass: f64,
+    bass_coeff: f64,
     cut_low: f64,
     /// Each side's screen–cathode voltage, from the last sample: where the screen solve starts.
     screen_v: [f64; 2],
@@ -644,6 +653,8 @@ impl PowerAmp {
             slope: -1.0,
             cathode: 0.0,
             fb_low: 0.0,
+            fb_bass: 0.0,
+            bass_coeff: 0.0,
             cut_low: 0.0,
             b_plus: values.b_plus,
             screen: values.screen,
@@ -660,6 +671,7 @@ impl PowerAmp {
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.dt = 1.0 / sample_rate;
         self.band_coeff = 1.0 - (-TAU * PRESENCE_HZ / sample_rate).exp();
+        self.bass_coeff = 1.0 - (-TAU * self.v.resonance.1 / sample_rate).exp();
         self.speaker =
             SpeakerLoad::new(self.v.speaker, self.v.raa / 4.0 / SPEAKER_NOMINAL, self.dt);
         self.reset();
@@ -743,6 +755,7 @@ impl PowerAmp {
         self.slope = -1.0;
         self.cathode = self.cathode_idle;
         self.fb_low = 0.0;
+        self.fb_bass = 0.0;
         self.cut_low = 0.0;
         self.b_plus = self.v.b_plus;
         self.screen = self.v.screen;
@@ -909,8 +922,10 @@ impl PowerAmp {
             Presence::Feedback => 1.0 - 0.9 * presence,
             Presence::Cut => 1.0,
         };
-        let alpha = c + w * (1.0 - c);
-        let gamma = self.fb_low * (1.0 - c) * (1.0 - w);
+        // Resonance: the low band (one pole at its frequency) leaves the feedback by `depth`.
+        let (depth, cb) = (self.v.resonance.0, self.bass_coeff);
+        let alpha = c + w * (1.0 - c) - depth * cb;
+        let gamma = self.fb_low * (1.0 - c) * (1.0 - w) - depth * (1.0 - cb) * self.fb_bass;
         let input = |h: f64| drive - self.beta * (alpha * h + gamma);
 
         // Solve h = H(input(h)) with the secant method: no delay in the feedback loop.
@@ -1026,6 +1041,7 @@ impl PowerAmp {
             self.speaker.update(half);
         }
         self.fb_low += c * (half - self.fb_low);
+        self.fb_bass += self.bass_coeff * (half - self.fb_bass);
         if !(half.is_finite()
             && self.b_plus.is_finite()
             && self.cathode.is_finite()
@@ -1238,6 +1254,24 @@ mod tests {
             let db = 20.0 * (level(1.0) / level(0.0)).log10();
             assert!(db > 3.0, "{values:?}: {db} dB");
         }
+    }
+
+    #[test]
+    fn resonance_lifts_the_lows_only() {
+        let level = |depth: f64, hz: f64| {
+            let values = PowerValues {
+                resonance: (depth, 150.0),
+                ..PowerValues::BRITISH_CRUNCH
+            };
+            let mut amp = PowerAmp::new(values, SR);
+            peak(&sine(&mut amp, 0.01, hz, 0.2, 0.5)[9_600..])
+        };
+        let gain = |hz: f64| 20.0 * (level(0.5, hz) / level(0.0, hz)).log10();
+        let (low, high) = (gain(60.0), gain(3_000.0));
+        assert!(
+            low > 2.0 && high.abs() < 0.5,
+            "{low} dB at 60 Hz, {high} dB at 3 kHz"
+        );
     }
 
     #[test]

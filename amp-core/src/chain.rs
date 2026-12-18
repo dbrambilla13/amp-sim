@@ -400,7 +400,7 @@ impl Chain {
     }
 
     /// Not a style: the OD1 channel of a Marshall JVM410H (drawing JVM410-60-02 and -61-02),
-    /// red mode, built from our modules to compare with the public Aalto recordings of a real
+    /// orange mode, built from our modules to compare with the public Aalto recordings of a real
     /// one (docs/CALIBRATION.md, section 6). Render it with `amp-cli render --circuit jvm-od1`.
     pub const JVM_OD1: Self = Self {
         // V6b: 150k plate, 1.5k bypassed by 1 µF, 220 pF from plate to cathode.
@@ -423,8 +423,11 @@ impl Chain {
             ..StageValues::ECC83_PREAMP
         },
         // V7b: 22 nF, then 220k into a 470k leak; 10k cathode, 82k + 22k plate with 1 nF across.
+        // Orange mode, the one the recordings fit: C45's 1 µF grounds the 82k/22k junction, so
+        // the stage works into 22k from a supply about HT minus its current through the 82k.
         v3: Some(StageValues {
-            ra: 104e3,
+            ra: 22e3,
+            b_plus: 239.0,
             rk: 10e3,
             ck: 0.0,
             cin: 22e-9,
@@ -475,8 +478,10 @@ impl Chain {
             ..ToneStackValues::BRITISH_CRUNCH
         },
         stack_first: false,
+        // Resonance at the setting that fits the recordings (unknown on the panel).
         power: PowerValues {
             inverter: InverterValues::LEAD,
+            resonance: (0.5, 150.0),
             ..PowerValues::BRITISH_CRUNCH
         },
         gain_taper: 100.0,
