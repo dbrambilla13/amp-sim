@@ -762,7 +762,10 @@ Origin: the musician played with Input at +9 dB and his DI peaks at −3.4 dBFS,
 
 - **Output solver**: the residual grows strictly with the output (slope ≥ 1), so the root is
   unique and lies between the limits given by each side's maximum current. Safeguarded
-  Newton: a step that leaves the interval becomes a bisection. It always converges. Each
+  Newton: a step that leaves the interval becomes a bisection. It always converges. A step
+  that stays put (under the tolerance) has found the root even on an end of the interval: it
+  used to count as leaving it, and the whole interval was bisected down to the tolerance, up
+  to 30 extra steps on the worst samples. Each
   Newton starts from the feedback secant's guess, not from the previous sample's output.
   Below 0 V the plate current is flat and so is its derivative: it used not to be, and
   Newton slowed down at flyback moments.
@@ -775,6 +778,9 @@ Origin: the musician played with Input at +9 dB and his DI peaks at −3.4 dBFS,
   core of this Linux machine, as a percentage of the block's duration: mean 21–34%, 99.9th
   percentile within 51%, maximum within 64%, for the three styles, at noon and with
   everything at 10, at 44.1, 48 and 96 kHz.
+- **Worst block on the DI** (`amp-cli bench DI.wav`): Daniele's DI at 96 kHz in 64-sample
+  blocks, every style at noon and with Gain and Master at 10; each block the fastest of three
+  passes. The worst block, not the mean, is what clicks: measure it for every new style.
 - **Allocations**: the plugin's debug build has `assert_process_allocs`, which aborts the
   process at the first allocation on the audio thread. It passes `clap-validator`'s
   processing tests (30 of 30 among those run).

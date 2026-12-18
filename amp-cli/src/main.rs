@@ -10,6 +10,7 @@
 //! `probe`, `compare`, `fit`: calibration against a reference amp or NAM capture (see
 //! docs/CALIBRATION.md).
 
+mod bench;
 mod cab;
 mod fit;
 mod fit_set;
@@ -71,6 +72,24 @@ enum Command {
     Level {
         /// The guitar DI (Daniele's DI.wav is the reference one).
         di: PathBuf,
+    },
+    /// Time every block of a DI through every archetype (knobs at noon, then Gain and Master
+    /// at 10): mean, percentiles and the worst block against the buffer's budget.
+    Bench {
+        /// The guitar DI (Daniele's DI.wav is the reference one).
+        di: PathBuf,
+        #[arg(long, default_value_t = 96_000)]
+        rate: u32,
+        #[arg(long, default_value_t = 64)]
+        block: usize,
+        #[arg(long, default_value_t = 20.0)]
+        seconds: f64,
+        /// Input trim over the DI normalised to a 1 V peak.
+        #[arg(long, default_value_t = 0.0)]
+        input_db: f32,
+        /// Runs of the whole DI; each block keeps its fastest, to leave out the OS's hiccups.
+        #[arg(long, default_value_t = 3)]
+        passes: usize,
     },
     /// Score the amp against every capture of the given fit-set manifests (one per amp), with
     /// no fitting: the validation loop of docs/CALIBRATION.md.
@@ -436,6 +455,26 @@ fn main() -> Result<()> {
             rounds,
         } => run_fit_set(&manifest, oversampling, rounds),
         Command::Level { di } => run_level(&di),
+        Command::Bench {
+            di,
+            rate,
+            block,
+            seconds,
+            input_db,
+            passes,
+        } => {
+            let (x, from) = read_mono(&di)?;
+            bench::run(
+                &x,
+                from,
+                rate,
+                block.max(1),
+                seconds,
+                input_db,
+                passes.max(1),
+            );
+            Ok(())
+        }
         Command::Score {
             manifests,
             save,

@@ -22,6 +22,7 @@
 //!
 //! Capacitors use trapezoidal companion models; the three node voltages (G, P, K) come from
 //! Newton–Raphson on the node equations, starting from the previous sample.
+use crate::pentode::softplus_sigmoid;
 
 /// Koren's 12AX7 plate-current parameters and Dempwolf's grid-current parameters.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -82,12 +83,11 @@ impl Tube {
         let vpk = vpk.max(0.0);
         let s = (self.kvb + vpk * vpk).sqrt();
         let z = self.kp * (1.0 / self.mu + vgk / s);
-        let sp = softplus(z);
+        let (sp, sig) = softplus_sigmoid(z);
         let e1 = vpk / self.kp * sp;
         if e1 <= 0.0 {
             return (0.0, 0.0, 0.0);
         }
-        let sig = sigmoid(z);
         let de1_dvgk = vpk * sig / s;
         let de1_dvpk = sp / self.kp - vpk * vpk * vgk * sig / (s * s * s);
         let ip = 2.0 / self.kg1 * e1.powf(self.ex);
@@ -99,27 +99,18 @@ impl Tube {
     #[inline]
     pub(crate) fn grid(&self, vgk: f64) -> (f64, f64) {
         let x = self.cg * vgk;
-        let base = softplus(x) / self.cg;
+        // Below this the current is under 1e-15 A, a femtovolt on the grid leak: skip the
+        // exponential, the logarithm and the power that nearly every sample would spend on it.
+        if x < -20.0 {
+            return (0.0, 0.0);
+        }
+        let (sp, sig) = softplus_sigmoid(x);
+        let base = sp / self.cg;
         if base <= 0.0 {
             return (0.0, 0.0);
         }
         let ig = self.gg * base.powf(self.xi);
-        (ig, self.xi * ig / base * sigmoid(x))
-    }
-}
-
-#[inline]
-fn softplus(x: f64) -> f64 {
-    if x > 30.0 { x } else { x.exp().ln_1p() }
-}
-
-#[inline]
-fn sigmoid(x: f64) -> f64 {
-    if x >= 0.0 {
-        1.0 / (1.0 + (-x).exp())
-    } else {
-        let e = x.exp();
-        e / (1.0 + e)
+        (ig, self.xi * ig / base * sig)
     }
 }
 
