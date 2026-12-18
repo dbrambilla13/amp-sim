@@ -1,8 +1,19 @@
 # Oxidize Amps
 
-Circuit-modeled guitar amplifier in Rust. Read `docs/DESIGN.md` before changing the model: it
+Circuit-modeled guitar amplifier in Rust. Read the `docs/DESIGN.md` sections for what you touch (map below), not the whole file: it
 holds the decisions (three archetypes, shared controls, touch feel first, simulated speaker load,
 cabinet as a user-chosen IR) and the build order. Update it in the same change when a decision moves.
+
+Crates: `amp-core` (all the sound), `amp-ir` (cabinet IR loading), `amp-ui` (block grid as data),
+`amp-ui-egui` (egui drawing), `amp-plugin` (VST3/CLAP, nice-plug), `amp-app` (standalone),
+`amp-cli` (offline render and validation tools), `xtask` (plugin bundling).
+
+Where things are (`amp-core/src/` file → `docs/DESIGN.md` section):
+`triode`, `pentode`, `inverter`, `follower` → Triode stage, Cathode follower; `tonestack` → Tone stack;
+`power`, `levels` → Power amp, Power supply and speaker, Automatic levels; `amp`, `archetype`,
+`chain`, `controls` → Preamp chain, Settings per style, Calibration at noon; `overdrive`, `pedal` →
+Overdrive pedal; `delay`, `reverb` → Delay, Reverb; `cab` → Cabinet; `oversample` → Oversampling.
+Interface (`amp-ui`, `amp-ui-egui`) → Interface; packaging and CI → Releases and website.
 
 - `amp-core` holds all the sound. It must not depend on plugin or audio-device crates.
 - Nothing reached from `Amp::process` allocates, locks or blocks. Size buffers in `new` /
@@ -25,3 +36,13 @@ and deletes the branch under the rules in `docs/AUTOMATION.md`.
 
 Checks before every push: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace`. CI runs the same on every PR.
+
+Tools (run with `cargo run --release -p amp-cli --`; all need a DI wav, see `di/README.md`):
+- `render in.wav out.wav …`: listen to a change; send the person audio after every sound change.
+- `level <di>`: the loudness rule (every amp equal at knobs 5). Fails above 0.5 dB off.
+- `score <manifests>`: validation loop against NAM captures, no fitting (`docs/CALIBRATION.md`).
+  Compare with a saved baseline (`--save`, `--baseline`); a change that helps every amp counts most.
+- `bench <di>`: worst-block CPU time against the buffer budget (`docs/DESIGN.md`, "Real time").
+- Plugin bundle: `cargo xtask bundle amp-plugin --release --features vst3`.
+
+Never commit audio captures, NAM files or DIs (`nam/`, `di/`, `irs/`, `renders/`): licences differ.
