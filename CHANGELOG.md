@@ -4,6 +4,15 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
+## 0.3.0-beta.5
+
+Pre-release, with everything in 0.3.0-beta.4: the website still offers 0.2.0.
+
+- **Lighter on the CPU at small buffers**: the power amp no longer does up to thirty needless
+  steps on loud transients. At 96 kHz with 64-sample buffers the heaviest moments cost about
+  half on Top Boost 30, Blackface Twin and Lead 6160, and less on Solo 100. The sound is
+  unchanged.
+
 ## 0.3.0-beta.4
 
 Pre-release, with everything in 0.3.0-beta.3: the website still offers 0.2.0.

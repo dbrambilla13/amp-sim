@@ -30,7 +30,7 @@
 
 use std::f64::consts::TAU;
 
-use crate::pentode::{sigmoid, softplus};
+use crate::pentode::softplus_sigmoid;
 use crate::{InverterValues, Pentode, PhaseInverter};
 
 const NEWTON_ITER: usize = 12;
@@ -51,11 +51,8 @@ const GRID_SOFTNESS: f64 = 10.0;
 /// Smooth grid current of a power tube and its derivative.
 #[inline]
 fn grid_current(vgk: f64) -> (f64, f64) {
-    let x = GRID_SOFTNESS * vgk;
-    (
-        GRID_SIEMENS * softplus(x) / GRID_SOFTNESS,
-        GRID_SIEMENS * sigmoid(x),
-    )
+    let (sp, sg) = softplus_sigmoid(GRID_SOFTNESS * vgk);
+    (GRID_SIEMENS * sp / GRID_SOFTNESS, GRID_SIEMENS * sg)
 }
 
 /// Power supply: rectifier and reservoir capacitor. The unloaded voltage is set so that B+ sits
@@ -598,6 +595,7 @@ pub struct PowerAmp {
     grid: [f64; 2],
     half: f64,
     half_prev: f64,
+    half_prev2: f64,
     /// Flux in half the output transformer's primary, in volt-seconds.
     flux: f64,
     /// Slope of the output against the feedback loop's guess, from the last sample.
@@ -652,6 +650,7 @@ impl PowerAmp {
             grid: [0.0; 2],
             half: 0.0,
             half_prev: 0.0,
+            half_prev2: 0.0,
             flux: 0.0,
             slope: -1.0,
             cathode: 0.0,
@@ -754,6 +753,7 @@ impl PowerAmp {
         self.grid = [self.grid_supply; 2];
         self.half = 0.0;
         self.half_prev = 0.0;
+        self.half_prev2 = 0.0;
         self.flux = self.flux_idle;
         self.slope = -1.0;
         self.cathode = self.cathode_idle;
@@ -820,8 +820,12 @@ impl PowerAmp {
             }
             let df = 1.0 + rh * (dia + dib);
             let mut next = x - f / df;
+            // At the root Newton stays put, on the end of the bracket that x just became: that
+            // is convergence, not a step out of the bracket to bisect (bisecting there walked
+            // the whole bracket down to TOL, the worst samples' cost).
             // A long step may leave the range the plates can reach at all.
-            if !(next > lo && next < hi) || (!bracketed && (next - x).abs() > 10.0) {
+            let stays = (next - x).abs() < TOL;
+            if !(stays || next > lo && next < hi) || (!bracketed && (next - x).abs() > 10.0) {
                 if !bracketed {
                     bracketed = true;
                     let max_a = v.tube.plate(g[0] - k, 1e6, screen).0;
@@ -829,7 +833,7 @@ impl PowerAmp {
                     lo = lo.max(offset - rh * max_b - 1e-9);
                     hi = hi.min(offset + rh * max_a + 1e-9);
                 }
-                if !(next > lo && next < hi) {
+                if !(stays || next > lo && next < hi) {
                     next = 0.5 * (lo + hi);
                 }
             }
@@ -936,9 +940,10 @@ impl PowerAmp {
             let (a, cut_low) = self.phase_inverter(input(h), presence);
             (self.forward(a, h), cut_low)
         };
-        // Start from the output extrapolated from the last two samples, and take the first step
-        // with the loop's slope from the last sample: two evaluations usually settle it.
-        let guess = 2.0 * self.half - self.half_prev;
+        // Start from the output extrapolated (quadratically) from the last three samples, and
+        // take the first step with the loop's slope from the last sample: two evaluations
+        // usually settle it.
+        let guess = 3.0 * (self.half - self.half_prev) + self.half_prev2;
         let mut best = eval(guess);
         let tol = LOOP_TOL_ABS + LOOP_TOL_REL * guess.abs();
         if self.beta != 0.0 {
@@ -993,6 +998,7 @@ impl PowerAmp {
             self.pi_cap += self.dt * i / pi.c_in;
         }
         self.flux += 0.5 * self.dt * (half + self.half);
+        self.half_prev2 = self.half_prev;
         self.half_prev = self.half;
         self.grid = grid;
         self.cap = cap;
