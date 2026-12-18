@@ -12,7 +12,7 @@ use nih_plug::prelude::*;
 use nih_plug_egui::egui::{self, RichText};
 use nih_plug_egui::{EguiState, create_egui_editor, widgets::ParamSlider};
 
-use crate::{AmpParams, DelayType, InputChannel, ReverbType, Style};
+use crate::{AmpParams, DelayType, InputChannel, PedalType, ReverbType, Style};
 use amp_core::{Archetype, Calibration};
 use amp_ir::{self as cab, CABS, CabShared, CalibrationState, LevelShared};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
@@ -98,6 +98,8 @@ enum Target<'a> {
     DelayType(&'a EnumParam<DelayType>),
     /// The reverb's kind: the binding's steps ([`amp_ui::Scale::Steps`]) are its variants.
     ReverbType(&'a EnumParam<ReverbType>),
+    /// The pedal's kind: the binding's steps are its variants.
+    PedalType(&'a EnumParam<PedalType>),
 }
 
 impl PluginHost<'_> {
@@ -120,6 +122,7 @@ impl PluginHost<'_> {
             }),
             Binding::Jumped => Target::Switch(&amp.jumped),
             Binding::PedalOn => Target::Switch(&pedal.on),
+            Binding::PedalType => Target::PedalType(&pedal.kind),
             Binding::PedalDrive => Target::Float(&pedal.drive),
             Binding::PedalTone => Target::Float(&pedal.tone),
             Binding::PedalLevel => Target::Float(&pedal.level),
@@ -168,6 +171,7 @@ impl Host for PluginHost<'_> {
                 .scale()
                 .travel(face::delay_kind_index(p.value().into()) as f32),
             Target::ReverbType(p) => binding.scale().travel(p.value().to_index() as f32),
+            Target::PedalType(p) => binding.scale().travel(p.value().to_index() as f32),
         }
     }
 
@@ -181,6 +185,9 @@ impl Host for PluginHost<'_> {
             Target::ReverbType(p) => binding
                 .scale()
                 .travel(p.default_plain_value().to_index() as f32),
+            Target::PedalType(p) => binding
+                .scale()
+                .travel(p.default_plain_value().to_index() as f32),
         }
     }
 
@@ -190,6 +197,7 @@ impl Host for PluginHost<'_> {
             Target::Switch(p) => self.setter.begin_set_parameter(p),
             Target::DelayType(p) => self.setter.begin_set_parameter(p),
             Target::ReverbType(p) => self.setter.begin_set_parameter(p),
+            Target::PedalType(p) => self.setter.begin_set_parameter(p),
         }
     }
 
@@ -200,6 +208,10 @@ impl Host for PluginHost<'_> {
             Target::ReverbType(p) => {
                 let i = binding.scale().plain(value) as usize;
                 self.setter.set_parameter(p, ReverbType::from_index(i));
+            }
+            Target::PedalType(p) => {
+                let i = binding.scale().plain(value) as usize;
+                self.setter.set_parameter(p, PedalType::from_index(i));
             }
             Target::DelayType(p) => {
                 let kind = face::delay_kind_at(binding.scale().plain(value));
@@ -214,6 +226,7 @@ impl Host for PluginHost<'_> {
             Target::Switch(p) => self.setter.end_set_parameter(p),
             Target::DelayType(p) => self.setter.end_set_parameter(p),
             Target::ReverbType(p) => self.setter.end_set_parameter(p),
+            Target::PedalType(p) => self.setter.end_set_parameter(p),
         }
     }
 

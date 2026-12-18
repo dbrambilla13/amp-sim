@@ -2,7 +2,7 @@
 //! oversampling and knob smoothing instead of sharing the amp's.
 
 use crate::amp::FULL_SCALE_VOLTS;
-use crate::overdrive::{Overdrive, OverdriveControls, OverdriveValues};
+use crate::overdrive::{Overdrive, OverdriveControls, OverdriveKind};
 use crate::oversample::{Factor, Oversampler};
 use crate::smooth::Smoothed;
 
@@ -23,6 +23,11 @@ pub struct Pedal {
     /// pedal hears the guitar at the level the amp would.
     volts: Smoothed,
     clock: u32,
+    /// The pedal sounding now, and the one asked for: a new kind fades the pedal out, swaps
+    /// the circuit and fades it back in.
+    active: OverdriveKind,
+    wanted: OverdriveKind,
+    on: bool,
 }
 
 impl Pedal {
@@ -31,12 +36,15 @@ impl Pedal {
         let mut pedal = Self {
             sample_rate,
             oversampler: Oversampler::new(Factor::default(), MAX_CHUNK),
-            overdrive: Overdrive::new(OverdriveValues::TS808, sample_rate as f64 * 4.0),
+            overdrive: Overdrive::new(controls.kind.values(), sample_rate as f64 * 4.0),
             knobs: [controls.drive, controls.tone, controls.level]
                 .map(|k| Smoothed::new(k, SMOOTHING_MS, sample_rate * 4.0)),
             mix: Smoothed::new(0.0, SMOOTHING_MS, sample_rate * 4.0),
             volts: Smoothed::new(1.0, SMOOTHING_MS, sample_rate * 4.0),
             clock: 0,
+            active: controls.kind,
+            wanted: controls.kind,
+            on: controls.on,
         };
         pedal.set_sample_rate(sample_rate);
         pedal
@@ -81,13 +89,39 @@ impl Pedal {
         {
             knob.set_target(target.clamp(0.0, 1.0));
         }
-        self.mix.set_target(if controls.on { 1.0 } else { 0.0 });
+        self.on = controls.on;
+        self.wanted = controls.kind;
+        self.mix.set_target(self.mix_target());
         self.volts
             .set_target(10f32.powf(input_db / 20.0) * FULL_SCALE_VOLTS as f32);
     }
 
+    fn mix_target(&self) -> f32 {
+        if self.on && self.active == self.wanted {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Swap to the wanted kind once the old one has faded out.
+    fn switch_kind_if_silent(&mut self) {
+        if self.active != self.wanted && self.mix.current() < 1e-3 {
+            self.active = self.wanted;
+            self.overdrive.set_values(self.active.values());
+            let [drive, tone, level] = self.knobs.each_ref().map(|k| k.current() as f64);
+            self.overdrive.set_knobs(drive, tone, level);
+            self.mix.set_target(self.mix_target());
+        }
+    }
+
     /// Clear all internal state. Real-time safe.
     pub fn reset(&mut self) {
+        if self.active != self.wanted {
+            self.active = self.wanted;
+            self.overdrive.set_values(self.active.values());
+            self.mix.set_target(self.mix_target());
+        }
         self.oversampler.reset();
         for knob in self
             .knobs
@@ -104,6 +138,7 @@ impl Pedal {
 
     /// Process a block in place. Real-time safe. Bypassed, the block is left untouched.
     pub fn process(&mut self, block: &mut [f32]) {
+        self.switch_kind_if_silent();
         if self.mix.target() == 0.0 && self.mix.current() < 1e-6 {
             self.mix.snap();
             return;
@@ -174,5 +209,33 @@ mod tests {
         assert!(y.iter().all(|s| s.is_finite()));
         let diff: f32 = x.iter().zip(&y).map(|(a, b)| (a - b).abs()).sum();
         assert!(diff > 1.0, "the pedal changed nothing: {diff}");
+    }
+
+    #[test]
+    fn a_new_kind_fades_in_without_a_jump() {
+        let mut pedal = Pedal::new(48_000.0);
+        let on = |kind| OverdriveControls {
+            on: true,
+            kind,
+            ..OverdriveControls::default()
+        };
+        pedal.set_controls(on(OverdriveKind::Green), 0.0);
+        pedal.reset();
+        let mut y = sine(48_000.0, 220.0, 1.0, 0.3);
+        let (a, b) = y.split_at_mut(4_800);
+        for block in a.chunks_mut(64) {
+            pedal.process(block);
+        }
+        pedal.set_controls(on(OverdriveKind::Gold), 0.0);
+        for block in b.chunks_mut(64) {
+            pedal.process(block);
+        }
+        assert_eq!(pedal.active, OverdriveKind::Gold);
+        assert_eq!(pedal.mix.target(), 1.0);
+        let jump = y
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(jump < 0.2, "largest step {jump}");
     }
 }

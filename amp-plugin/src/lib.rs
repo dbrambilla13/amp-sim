@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use amp_core::{
     Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls, OverdriveControls,
-    PathControls, ReverbControls, ReverbKind, delay, filters, gate, mix,
+    OverdriveKind, PathControls, ReverbControls, ReverbKind, delay, filters, gate, mix,
 };
 use amp_ui::{BlockId, BlockKind, Grid};
 use nih_plug::prelude::*;
@@ -104,6 +104,34 @@ enum InputChannel {
     #[id = "in2"]
     #[name = "Input 2"]
     Two,
+}
+
+/// The overdrive pedal's kinds, as the host shows them. Ids are saved in hosts' projects.
+#[derive(Enum, Debug, Clone, Copy, PartialEq)]
+pub(crate) enum PedalType {
+    #[id = "green"]
+    #[name = "Green"]
+    Green,
+    #[id = "yellow"]
+    #[name = "Yellow"]
+    Yellow,
+    #[id = "gold"]
+    #[name = "Gold"]
+    Gold,
+    #[id = "blue"]
+    #[name = "Blue"]
+    Blue,
+}
+
+impl From<PedalType> for OverdriveKind {
+    fn from(t: PedalType) -> Self {
+        match t {
+            PedalType::Green => OverdriveKind::Green,
+            PedalType::Yellow => OverdriveKind::Yellow,
+            PedalType::Gold => OverdriveKind::Gold,
+            PedalType::Blue => OverdriveKind::Blue,
+        }
+    }
 }
 
 /// The reverb's kinds, as the host shows them. Ids are saved in hosts' projects.
@@ -272,6 +300,8 @@ impl AmpBlock {
 struct PedalParams {
     #[id = "od_on"]
     on: BoolParam,
+    #[id = "od_type"]
+    kind: EnumParam<PedalType>,
     #[id = "od_drive"]
     drive: FloatParam,
     #[id = "od_tone"]
@@ -285,6 +315,7 @@ impl PedalParams {
     fn new(name: &str) -> Self {
         Self {
             on: BoolParam::new(name, false),
+            kind: EnumParam::new(format!("{name} type"), PedalType::Green),
             drive: knob(&format!("{name} drive")),
             tone: knob(&format!("{name} tone")),
             level: knob(&format!("{name} level")),
@@ -763,6 +794,7 @@ impl AmpParams {
         let p = self.pedal(copy);
         OverdriveControls {
             on: p.on.value() && self.has_block(BlockKind::Overdrive, copy),
+            kind: p.kind.value().into(),
             drive: p.drive.value() / 10.0,
             tone: p.tone.value() / 10.0,
             level: p.level.value() / 10.0,
@@ -1110,6 +1142,8 @@ mod tests {
             "od_drive",
             "od_tone",
             "od_level",
+            "od_type",
+            "od4_od_type",
             "cab",
             "amp2_style",
             "amp2_gain",

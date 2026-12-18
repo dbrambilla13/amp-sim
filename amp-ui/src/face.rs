@@ -127,6 +127,8 @@ pub enum Binding {
     /// The amp block on, or bypassed.
     AmpOn,
     PedalOn,
+    /// Which overdrive: one of [`PEDAL_KINDS`].
+    PedalType,
     PedalDrive,
     PedalTone,
     PedalLevel,
@@ -159,6 +161,10 @@ pub enum Binding {
     /// A path's pan, where it reaches Out.
     PathPan(u8),
 }
+
+/// The overdrive's kinds, in the order of [`Binding::PedalType`]'s steps.
+pub const PEDAL_KINDS: [amp_core::OverdriveKind; 4] = amp_core::OverdriveKind::ALL;
+const PEDAL_NAMES: [&str; 4] = ["Green", "Yellow", "Gold", "Blue"];
 
 /// The reverb's kinds, in the order of [`Binding::ReverbType`]'s steps.
 pub const REVERB_KINDS: [amp_core::ReverbKind; 4] = amp_core::ReverbKind::ALL;
@@ -256,6 +262,7 @@ impl Binding {
             Binding::Jumped
             | Binding::DelayOn
             | Binding::PedalOn
+            | Binding::PedalType
             | Binding::GateOn
             | Binding::HighPassOn
             | Binding::LowPassOn
@@ -288,6 +295,7 @@ impl Binding {
             | Binding::ReverbTone
             | Binding::ReverbMix => Scale::Knob,
             Binding::ReverbType => Scale::Steps(&REVERB_NAMES),
+            Binding::PedalType => Scale::Steps(&PEDAL_NAMES),
             Binding::DelayKind => Scale::Steps(&DELAY_KINDS),
             Binding::DelayTime => Scale::Log {
                 min: delay::TIME_MS_RANGE.0,
@@ -501,5 +509,13 @@ mod tests {
         }
         assert_eq!(kind.travel(1.0), 0.5);
         assert_eq!(delay_kind_at(kind.plain(0.4)), amp_core::DelayKind::Tape);
+    }
+
+    #[test]
+    fn pedal_type_steps_name_the_kinds() {
+        let kind = Binding::PedalType.scale();
+        for (i, k) in PEDAL_KINDS.into_iter().enumerate() {
+            assert_eq!(kind.format(kind.travel(i as f32)), k.display_name());
+        }
     }
 }

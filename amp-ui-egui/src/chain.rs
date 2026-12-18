@@ -240,7 +240,8 @@ fn detail(item: Item, host: &dyn Host) -> String {
         }
         Item::Block(id) => match id.kind {
             BlockKind::Amp => faces::amp_subtitle(host.archetype()).into(),
-            BlockKind::Overdrive => format!("Drive {}", fmt(B::PedalDrive)),
+            // "Green 5.0", "Yellow 7.5": short enough for a one-unit tile.
+            BlockKind::Overdrive => format!("{} {}", fmt(B::PedalType), fmt(B::PedalDrive)),
             // Short enough for a one-unit tile: "Analog 380", "Digital 2000".
             BlockKind::Delay => format!(
                 "{} {:.0}",

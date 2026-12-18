@@ -250,7 +250,8 @@ pub fn amp_subtitle(archetype: Archetype) -> &'static str {
     }
 }
 
-/// Reference: TS808 (Overdrive, Level, Tone, the check light and the switch).
+/// Reference: TS808 (Overdrive, Level, Tone, the check light and the switch), with the choice
+/// of pedal under the light.
 const PEDAL_W: f32 = 176.0;
 const PEDAL_H: f32 = 360.0;
 
@@ -267,19 +268,25 @@ static PEDAL_DRAWING: [Shape; 3] = [
         ink: Ink::Secondary,
     },
     Shape::Text {
-        at: pt(88.0, 214.0),
+        at: pt(88.0, 238.0),
         text: "OVERDRIVE",
         size: TextSize::Title,
         ink: Ink::Primary,
     },
 ];
 
-static PEDAL: [Control; 5] = [
+static PEDAL: [Control; 6] = [
     Control::widget(ControlKind::Led, "Check", Rect::new(65.0, 25.0, 75.0, 35.0))
         .bound(Binding::PedalOn),
-    Control::knob("Drive", 54.0, 84.0, 20.0, Binding::PedalDrive),
-    Control::knob("Level", 122.0, 84.0, 20.0, Binding::PedalLevel),
-    Control::knob("Tone", 88.0, 156.0, 15.0, Binding::PedalTone),
+    Control::widget(
+        ControlKind::Choice,
+        "Type",
+        Rect::new(14.0, 44.0, PEDAL_W - 14.0, 64.0),
+    )
+    .bound(Binding::PedalType),
+    Control::knob("Drive", 54.0, 108.0, 20.0, Binding::PedalDrive),
+    Control::knob("Level", 122.0, 108.0, 20.0, Binding::PedalLevel),
+    Control::knob("Tone", 88.0, 180.0, 15.0, Binding::PedalTone),
     Control::widget(
         ControlKind::Footswitch,
         "On",
