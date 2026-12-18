@@ -3,7 +3,7 @@ name: Windows
 
 # Builds the VST3 and the standalone app for 64-bit Windows, checks the VST3 with Steinberg's
 # validator, and uploads the release package
-# (Oxidize-Amps-Windows: plugin, app, readme in English and Italian, licence). Install steps:
+# (Oxidize-Amps-Windows: plugin, app, readme, licence). Install steps:
 # packaging/windows/README.txt.
 #
 # It runs by hand (Actions › Windows › Run workflow) and from release.yml, never on every merge.
@@ -61,9 +61,9 @@ jobs:
           mkdir -p "$dir"
           cp -r "target/bundled/Oxidize Amps.vst3" "$dir/"
           cp target/release/amp-sim-app.exe "$dir/Oxidize Amps.exe"
-          cp packaging/windows/README.txt packaging/windows/LEGGIMI.txt "$dir/"
+          cp packaging/windows/README.txt "$dir/"
           cp LICENSE "$dir/LICENSE.txt"
-          bash packaging/version.sh > "$dir/VERSIONE"
+          bash packaging/version.sh > "$dir/VERSION"
           (cd dist && 7z a -tzip -bso0 ../Oxidize-Amps-Windows.zip "Oxidize Amps")
       - uses: actions/upload-artifact@v4
         with:

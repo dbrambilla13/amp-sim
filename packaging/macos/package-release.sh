@@ -5,7 +5,7 @@
 #
 # The zip holds one folder, "Oxidize Amps": the two bundles, install.sh and "Install Oxidize Amps.command"
 # (which runs `install.sh --bundles` on that folder: it installs both and downloads the IRs),
-# README.txt (English), LEGGIMI.txt (Italian), LICENSE.txt and VERSIONE.
+# README.txt, LICENSE.txt and VERSION.
 set -euo pipefail
 vst3="${1:?usage: package-release.sh VST3 APP OUT.zip}"
 app="${2:?usage: package-release.sh VST3 APP OUT.zip}"
@@ -19,9 +19,9 @@ mkdir -p "$dir"
 ditto "$vst3" "$dir/Oxidize Amps.vst3"
 ditto "$app" "$dir/Oxidize Amps.app"
 cp "$root/packaging/macos/install.sh" "$dir/install.sh"
-cp "$root/packaging/macos/README.txt" "$root/packaging/macos/LEGGIMI.txt" "$dir/"
+cp "$root/packaging/macos/README.txt" "$dir/"
 cp "$root/LICENSE" "$dir/LICENSE.txt"
-bash "$root/packaging/version.sh" >"$dir/VERSIONE"
+bash "$root/packaging/version.sh" >"$dir/VERSION"
 
 cat >"$dir/Install Oxidize Amps.command" <<'CMD'
 #!/bin/bash
@@ -30,7 +30,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 bash "$here/install.sh" --bundles "$here" "$@"
 status=$?
 echo
-read -n 1 -s -r -p "Press any key to close / Premi un tasto per chiudere."
+read -n 1 -s -r -p "Press any key to close this window."
 exit $status
 CMD
 chmod +x "$dir/Install Oxidize Amps.command" "$dir/install.sh"

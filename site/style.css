@@ -15,19 +15,9 @@ a { color: var(--text); text-underline-offset: 3px; }
 a:hover { color: var(--amber); }
 .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
 
-/* One language at a time: <html data-lang> picks which [lang] elements show. */
-html[data-lang="en"] [lang="it"]:not(html),
-html[data-lang="it"] [lang="en"]:not(html) { display: none !important; }
-
 header.top { display: flex; justify-content: space-between; align-items: center; padding: 20px 0; }
 .brand { font-family: var(--mono); letter-spacing: .08em; font-size: 14px; color: var(--muted); }
 .brand b { color: var(--text); font-weight: 600; }
-.langs { display: flex; gap: 4px; }
-.langs button {
-  font: 13px var(--mono); color: var(--muted); background: none; cursor: pointer;
-  border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px;
-}
-.langs button[aria-pressed="true"] { color: var(--bg); background: var(--text); border-color: var(--text); }
 
 .hero { padding: 56px 0 32px; }
 .hero h1 { font-size: clamp(36px, 6vw, 64px); line-height: 1.05; margin: 0 0 18px; font-weight: 650; letter-spacing: -.02em; }
