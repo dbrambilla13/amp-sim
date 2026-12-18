@@ -6,7 +6,7 @@ serve a farlo accettare dal Mac. C'è anche un'app standalone: vedi in fondo.
 ## Installazione da una versione pubblicata
 
 Il modo più semplice: scarica **Oxidize-Amps-macOS.zip** dal sito
-(https://dbrambilla13.github.io/amp-sim/) o dalle release su GitHub, aprilo e fai doppio clic
+(https://oxidize-amps.vercel.app/) o dalle release su GitHub, aprilo e fai doppio clic
 su **Install Oxidize Amps.command**. Installa plugin e app già compilati, toglie la quarantena e
 scarica i quattro IR: niente Rust, niente account. Se il Mac non lo apre, nel Terminale
 scrivi `bash ` (con lo spazio), trascina dentro il file e premi Invio.

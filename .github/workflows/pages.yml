@@ -1,9 +1,9 @@
 name: Pages
 
-# Publishes the website in site/ (a static page in English and Italian) to GitHub Pages:
-# https://dbrambilla13.github.io/amp-sim/. Its download buttons point at the latest release and
-# it reads the version and notes from GitHub's API, so a release needs no new deploy: this runs
-# only when site/ changes on main, or by hand.
+# The website now lives on Vercel (https://oxidize-amps.vercel.app/, deployed by Vercel's GitHub
+# app from site/ on every push to main). The old GitHub Pages address,
+# https://dbrambilla13.github.io/amp-sim/, keeps working as a redirect: this publishes, for each
+# page in site/, a stub that sends the visitor to the same page on the new address.
 #
 # Needs Settings › Pages › Build and deployment › Source: "GitHub Actions".
 
@@ -31,8 +31,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Redirect stubs
+        run: |
+          mkdir out
+          for f in site/*.html; do
+            url="https://oxidize-amps.vercel.app/$(basename "$f" | sed 's/^index\.html$//')"
+            printf '<!DOCTYPE html><meta charset="utf-8"><title>Oxidize Amps</title><link rel="canonical" href="%s"><meta http-equiv="refresh" content="0; url=%s"><a href="%s">%s</a>\n' \
+              "$url" "$url" "$url" "$url" > "out/$(basename "$f")"
+          done
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: out
       - id: deployment
         uses: actions/deploy-pages@v4

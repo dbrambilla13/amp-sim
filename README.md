@@ -31,7 +31,7 @@ cargo run --release -p amp-core --example realtime   # costo per blocco in tempo
 
 `spice/` contiene le netlist ngspice usate per validare gli stadi.
 
-**Scarica** plugin e app per Mac e Windows dal sito, https://dbrambilla13.github.io/amp-sim/,
+**Scarica** plugin e app per Mac e Windows dal sito, https://oxidize-amps.vercel.app/,
 o dalle [release](https://github.com/dbrambilla13/amp-sim/releases). Novità: [`CHANGELOG.md`](CHANGELOG.md).
 Come si pubblica una versione: «Rilasci e sito» in [`docs/DESIGN.md`](docs/DESIGN.md).
 Licenza: [GPLv3](LICENSE).

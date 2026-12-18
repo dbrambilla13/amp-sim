@@ -1215,8 +1215,9 @@ solo nel workflow Windows, perché il controllo delle allocazioni di nih-plug ri
 target.
 
 **Sito.** `site/index.html` è una pagina statica in inglese e italiano (sceglie la lingua del
-browser, con un selettore EN/IT), pubblicata su GitHub Pages da `.github/workflows/pages.yml`
-quando `site/` cambia su `main`: https://dbrambilla13.github.io/amp-sim/. Legge versione, data
+browser, con un selettore EN/IT), pubblicata su Vercel (progetto `oxidize-amps`, collegato al repo, cartella `site/`, nessuna
+build) a ogni push su `main`: https://oxidize-amps.vercel.app/. Il vecchio indirizzo GitHub Pages
+resta come rimando: `.github/workflows/pages.yml` vi pubblica solo pagine che portano lì. Legge versione, data
 e note dell'ultima release dall'API di GitHub, quindi una release non richiede di toccarla.
 Lo screenshot `site/rack.png` viene dall'esempio `amp-ui-egui --example preview`, con
 `AMP_UI_GRID='g1;5;io;o0,a0,c0,d0,r0'` e `WINIT_X11_SCALE_FACTOR=1.45` (sotto Xvfb basta
