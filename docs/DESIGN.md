@@ -1210,7 +1210,9 @@ target.
 browser, con un selettore EN/IT), pubblicata su GitHub Pages da `.github/workflows/pages.yml`
 quando `site/` cambia su `main`: https://dbrambilla13.github.io/amp-sim/. Legge versione, data
 e note dell'ultima release dall'API di GitHub, quindi una release non richiede di toccarla.
-Lo screenshot `site/rack.png` viene dall'esempio `amp-ui-egui --example preview`.
+Lo screenshot `site/rack.png` viene dall'esempio `amp-ui-egui --example preview`, con
+`AMP_UI_GRID='g1;5;io;o0,a0,c0,d0,r0'` e `WINIT_X11_SCALE_FACTOR=1.45` (sotto Xvfb basta
+`import -window root`), ritagliato sulla catena.
 `site/guide.html` è la guida per chi suona (come funziona la catena, i livelli, cosa emula ogni
 stile, in termini generici senza marchi): si aggiorna nella stessa PR di ogni cambiamento che
 si vede o si sente. Le due pagine condividono `style.css` e `lang.js`.
