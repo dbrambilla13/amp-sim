@@ -11,10 +11,10 @@ cargo run -p amp-cli -- in.wav out.wav --archetype crunch --cab
 
 | File | Archetipo | IR | Fonte | Licenza |
 | --- | --- | --- | --- | --- |
-| `chime.wav` | British Chime | `DY VX AC30C C`: Vox AC30, 2x12 | campioni gratuiti DYNAX (dynax-japan.com) | download gratuito; ridistribuzione non concessa |
-| `clean.wav` | American Clean | `DY Fend Twin Rev A`: Fender Twin Reverb, 2x12 | come sopra | come sopra |
-| `crunch.wav` | British Crunch | `DY Mars 412 1960AHW A`: Marshall 1960AHW, 4x12 Greenback | come sopra | come sopra |
-| `lead.wav` | British Lead | `SMG_UK_V30 57_dc`: 4x12 britannico con Vintage 30, SM57 | SMG, download gratuito | come sopra |
+| `chime.wav` | Top Boost 30 | `DY VX AC30C C`: Vox AC30, 2x12 | campioni gratuiti DYNAX (dynax-japan.com) | download gratuito; ridistribuzione non concessa |
+| `clean.wav` | Blackface Twin | `DY Fend Twin Rev A`: Fender Twin Reverb, 2x12 | come sopra | come sopra |
+| `crunch.wav` | Plexi 59 | `DY Mars 412 1960AHW A`: Marshall 1960AHW, 4x12 Greenback | come sopra | come sopra |
+| `lead.wav` | Brit 800 | `SMG_UK_V30 57_dc`: 4x12 britannico con Vintage 30, SM57 | SMG, download gratuito | come sopra |
 
 Scelti perché si spengono in fretta: nei medi il 90% dell'energia arriva entro 2–4 ms. Gli
 IR dell'Allure Pack usati prima avevano riflessioni (7,6 ms nel Crunch, un'eco di 17 ms nel

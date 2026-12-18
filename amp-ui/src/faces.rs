@@ -236,17 +236,17 @@ pub fn amp(archetype: Archetype) -> Face {
     }
 }
 
-/// A line under each archetype's name on its face: what the circuit is, without trademarks.
+/// A line under each archetype's name on its face: the kind of sound, without trademarks.
 pub fn amp_subtitle(archetype: Archetype) -> &'static str {
     match archetype {
-        Archetype::BritishChime => "Top Boost · EL84",
-        Archetype::AmericanClean => "Vibrato channel · 6L6",
-        Archetype::BritishCrunch => "Super Lead · EL34",
-        Archetype::BritishLead => "Master Lead · EL34",
-        Archetype::BoutiqueCrunch => "Express · EL34",
-        Archetype::ModernHighGain => "Lead channel · 6L6",
-        Archetype::AmericanLead => "Overdrive channel · 6L6",
-        Archetype::BoutiqueLead => "Channel 2 · EL34",
+        Archetype::BritishChime => "British chime · EL84",
+        Archetype::AmericanClean => "American clean · 6L6",
+        Archetype::BritishCrunch => "British crunch · EL34",
+        Archetype::BritishLead => "British lead · EL34",
+        Archetype::BoutiqueCrunch => "Boutique crunch · EL34",
+        Archetype::ModernHighGain => "Modern high gain · 6L6",
+        Archetype::AmericanLead => "American lead · 6L6",
+        Archetype::BoutiqueLead => "Boutique lead · EL34",
     }
 }
 

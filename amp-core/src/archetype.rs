@@ -45,14 +45,14 @@ impl Archetype {
     /// Name shown to the musician.
     pub fn display_name(self) -> &'static str {
         match self {
-            Archetype::BritishChime => "British Chime",
-            Archetype::AmericanClean => "American Clean",
-            Archetype::BritishCrunch => "British Crunch",
-            Archetype::BritishLead => "British Lead",
-            Archetype::BoutiqueCrunch => "Boutique Crunch",
-            Archetype::ModernHighGain => "Modern High Gain",
-            Archetype::AmericanLead => "American Lead",
-            Archetype::BoutiqueLead => "Boutique Lead",
+            Archetype::BritishChime => "Top Boost 30",
+            Archetype::AmericanClean => "Blackface Twin",
+            Archetype::BritishCrunch => "Plexi 59",
+            Archetype::BritishLead => "Brit 800",
+            Archetype::BoutiqueCrunch => "Wreck Express",
+            Archetype::ModernHighGain => "Lead 6160",
+            Archetype::AmericanLead => "Solo 100",
+            Archetype::BoutiqueLead => "Little Box",
         }
     }
 }

@@ -180,7 +180,7 @@ struct Args {
     /// ...and the load's voice-coil inductance, in mH.
     #[arg(long)]
     speaker_coil: Option<f64>,
-    /// Jump the inputs: the guitar feeds both channels (British Crunch).
+    /// Jump the inputs: the guitar feeds both channels (Plexi 59).
     #[arg(long)]
     jumped: bool,
     /// Switch on the green overdrive in front of the amp.
@@ -332,21 +332,21 @@ enum Circuit {
 #[derive(Clone, Copy, ValueEnum)]
 #[value(rename_all = "lower")]
 enum Style {
-    /// British Chime (reference: AC30 Top Boost).
+    /// Top Boost 30 (reference: AC30 Top Boost).
     Chime,
-    /// American Clean (reference: Twin Reverb).
+    /// Blackface Twin (reference: Twin Reverb).
     Clean,
-    /// British Crunch (reference: Plexi).
+    /// Plexi 59 (reference: Plexi).
     Crunch,
-    /// British Lead (reference: JCM800 2203).
+    /// Brit 800 (reference: JCM800 2203).
     Lead,
-    /// Boutique Crunch (reference: Trainwreck Express).
+    /// Wreck Express (reference: Trainwreck Express).
     Boutique,
-    /// Modern High Gain (reference: 5150, lead channel).
+    /// Lead 6160 (reference: 5150, lead channel).
     Modern,
-    /// American Lead (reference: Soldano SLO-100, overdrive channel).
+    /// Solo 100 (reference: Soldano SLO-100, overdrive channel).
     AmericanLead,
-    /// Boutique Lead (reference: Friedman Small Box, channel 2).
+    /// Little Box (reference: Friedman Small Box, channel 2).
     BoutiqueLead,
 }
 

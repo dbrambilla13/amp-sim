@@ -35,28 +35,28 @@ pub struct AmpPlugin {
 #[derive(Enum, Debug, Clone, Copy, PartialEq)]
 enum Style {
     #[id = "chime"]
-    #[name = "British Chime"]
+    #[name = "Top Boost 30"]
     Chime,
     #[id = "clean"]
-    #[name = "American Clean"]
+    #[name = "Blackface Twin"]
     Clean,
     #[id = "crunch"]
-    #[name = "British Crunch"]
+    #[name = "Plexi 59"]
     Crunch,
     #[id = "lead"]
-    #[name = "British Lead"]
+    #[name = "Brit 800"]
     Lead,
     #[id = "boutique"]
-    #[name = "Boutique Crunch"]
+    #[name = "Wreck Express"]
     Boutique,
     #[id = "modern"]
-    #[name = "Modern High Gain"]
+    #[name = "Lead 6160"]
     Modern,
     #[id = "american_lead"]
-    #[name = "American Lead"]
+    #[name = "Solo 100"]
     AmericanLead,
     #[id = "boutique_lead"]
-    #[name = "Boutique Lead"]
+    #[name = "Little Box"]
     BoutiqueLead,
 }
 
@@ -228,27 +228,27 @@ impl AmpKnobs {
 const DEFAULT_OUTPUT_DB: f32 = 0.0;
 
 /// One amp block: its style, each style's own knobs, and its switches. The first copy keeps
-/// the ids from before there were copies; American Clean keeps the ids every style shared
+/// the ids from before there were copies; Blackface Twin keeps the ids every style shared
 /// before each had its own set. Parameter ids are stored in hosts' projects: never rename them.
 #[derive(Params)]
 struct AmpBlock {
     #[id = "style"]
     style: EnumParam<Style>,
-    #[nested(group = "American Clean")]
+    #[nested(group = "Blackface Twin")]
     clean: AmpKnobs,
-    #[nested(id_prefix = "crunch", group = "British Crunch")]
+    #[nested(id_prefix = "crunch", group = "Plexi 59")]
     crunch: AmpKnobs,
-    #[nested(id_prefix = "chime", group = "British Chime")]
+    #[nested(id_prefix = "chime", group = "Top Boost 30")]
     chime: AmpKnobs,
-    #[nested(id_prefix = "lead", group = "British Lead")]
+    #[nested(id_prefix = "lead", group = "Brit 800")]
     lead: AmpKnobs,
-    #[nested(id_prefix = "boutique", group = "Boutique Crunch")]
+    #[nested(id_prefix = "boutique", group = "Wreck Express")]
     boutique: AmpKnobs,
-    #[nested(id_prefix = "modern", group = "Modern High Gain")]
+    #[nested(id_prefix = "modern", group = "Lead 6160")]
     modern: AmpKnobs,
-    #[nested(id_prefix = "american_lead", group = "American Lead")]
+    #[nested(id_prefix = "american_lead", group = "Solo 100")]
     american_lead: AmpKnobs,
-    #[nested(id_prefix = "boutique_lead", group = "Boutique Lead")]
+    #[nested(id_prefix = "boutique_lead", group = "Little Box")]
     boutique_lead: AmpKnobs,
     #[id = "jumped"]
     jumped: BoolParam,
@@ -1112,7 +1112,7 @@ mod tests {
         ] {
             assert_eq!(k.output_db.value(), 0.0);
         }
-        // Ids: American Clean keeps the old ones, the others are prefixed.
+        // Ids: Blackface Twin keeps the old ones, the others are prefixed.
         let ids: Vec<String> = p.param_map().into_iter().map(|(id, _, _)| id).collect();
         for id in [
             "gain",
