@@ -133,6 +133,17 @@ controlla che tutti gli ampli con le manopole a 5 suonino allo stesso volume, en
 da −27 LUFS (vedi DESIGN.md, «Impostazioni per stile»). Se fallisce, stampa quanti dB
 aggiungere a `level_db` di ogni archetipo in `chain.rs`.
 
+Una cattura **calibrata** (nei metadati del `.nam`, `input_level_dbu`) dice l'Input: 0 dBFS
+è un seno di quel livello (valore efficace), quindi Input =
+`20·log10(0,775 · 10^(dBu/20) · √2)` dB (18,18 dBu → +18,93 dB). Lì si lascia libero il gain se
+non è noto, e l'Input resta fisso.
+
+Dicembre 2026, American Lead e Boutique Lead (`americanlead.set`, `boutiquelead.set`): due
+catture calibrate di uno SLO-100 (gain stimato 5,25 e 5,5) e cinque del canale 2 di uno Small
+Box (Gain 2–10, Input stimato). Con `free drive feedback idle sag` tutti e due vogliono più
+controreazione, 22 dB (dallo schema 14 e 8); il resto quasi non conta. Punteggio 22,5 → 21,2
+e 27,2 → 23,8; `level_db` riallineato.
+
 Le catture, i loro render, la DI e i manifesti stanno nei file del progetto (`nam/`), fuori
 dal repository. Insieme ai numeri conviene sempre qualche render da ascoltare.
 

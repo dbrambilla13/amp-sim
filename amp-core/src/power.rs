@@ -407,21 +407,24 @@ impl PowerValues {
 
     /// Reference: Soldano SLO-100. Four 6L6s into 2.2k, fixed bias, the JCM800's phase inverter,
     /// solid-state rectifier and choke. The 39k feedback resistor from the 4 Ω tap gives about
-    /// 2.6 times the 2203's feedback: 14 dB against the Crunch's 8. Typical values.
+    /// 2.6 times the 2203's feedback: 14 dB against the Crunch's 8 by the schematic. Fitted to
+    /// two calibrated NAM captures of a real SLO-100 (docs/CALIBRATION.md), it wants 22 dB.
     pub const AMERICAN_LEAD: Self = Self {
         tube: Pentode::L6GC,
         b_plus: 480.0,
         screen: 470.0,
         raa: 2_200.0,
         inverter: InverterValues::LEAD,
-        feedback_db: 14.0,
+        feedback_db: 22.0,
         ..Self::BRITISH_CRUNCH
     };
 
     /// Reference: Friedman Small Box. A pair of EL34s on a 50 W transformer (3.4k), the 2203's
-    /// phase inverter and feedback. Typical values.
+    /// phase inverter. Fitted to NAM captures of a real Small Box (channel 2, Gain 2 to 10), it
+    /// wants 22 dB of feedback, as the American Lead does, against the 2203's 8.
     pub const BOUTIQUE_LEAD: Self = Self {
         tubes_per_side: 1.0,
+        feedback_db: 22.0,
         mismatch: 0.0,
         raa: 3_400.0,
         inverter: InverterValues::LEAD,
