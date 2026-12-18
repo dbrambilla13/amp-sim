@@ -31,6 +31,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - name: Third-party notices, regenerated for this build
+        run: bash packaging/notices/generate.sh
       - name: Build the VST3
         run: cargo xtask bundle amp-plugin --release --features vst3
       - uses: actions/cache@v4
@@ -63,6 +68,9 @@ jobs:
           cp target/release/amp-sim-app.exe "$dir/Oxidize Amps.exe"
           cp packaging/windows/README.txt "$dir/"
           cp LICENSE "$dir/LICENSE.txt"
+          cp THIRD-PARTY-NOTICES "$dir/THIRD-PARTY-NOTICES.txt"
+          mkdir -p "$dir/Oxidize Amps.vst3/Contents/Resources"
+          cp THIRD-PARTY-NOTICES "$dir/Oxidize Amps.vst3/Contents/Resources/THIRD-PARTY-NOTICES.txt"
           bash packaging/version.sh > "$dir/VERSION"
           (cd dist && 7z a -tzip -bso0 ../Oxidize-Amps-Windows.zip "Oxidize Amps")
       - uses: actions/upload-artifact@v4

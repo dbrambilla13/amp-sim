@@ -10,8 +10,7 @@ use amp_core::{
     OverdriveKind, PathControls, ReverbControls, ReverbKind, delay, filters, gate, mix,
 };
 use amp_ui::{BlockId, BlockKind, Grid};
-use nih_plug::prelude::*;
-use nih_plug_egui::EguiState;
+use nice_plug::prelude::*;
 
 mod editor;
 
@@ -407,10 +406,6 @@ impl ReverbParams {
 /// block keeps its ids from before there were copies; later copies are prefixed.
 #[derive(Params)]
 struct AmpParams {
-    /// Window size, saved with the project. A new key for the rack window: sizes saved for the
-    /// old one-column window would cut it.
-    #[persist = "editor-state-rack"]
-    editor_state: Arc<EguiState>,
     #[nested]
     amp: AmpBlock,
     #[nested(id_prefix = "amp2", group = "Amp 2")]
@@ -497,7 +492,7 @@ struct AmpParams {
     #[persist = "grid"]
     grid: Arc<RwLock<String>>,
     /// Which blocks are in the grid ([`Blocks`]), for the audio thread: set with the grid and
-    /// in `initialize`, after a project loads.
+    /// in `activate`, after a project loads.
     blocks: Arc<AtomicU64>,
     /// The grid itself for the audio thread, which takes it with `try_lock`.
     route: Arc<Mutex<Grid>>,
@@ -612,7 +607,6 @@ fn frequency(name: &str, default: f32, range: (f32, f32)) -> FloatParam {
 impl Default for AmpParams {
     fn default() -> Self {
         Self {
-            editor_state: editor::default_state(),
             amp: AmpBlock::new(""),
             amp2: AmpBlock::new("Amp 2 "),
             input_channel: EnumParam::new("Input channel", InputChannel::One),
@@ -932,6 +926,7 @@ impl Plugin for AmpPlugin {
 
     const SAMPLE_ACCURATE_AUTOMATION: bool = false;
 
+    type Editor = editor::Editor;
     type SysExMessage = ();
     type BackgroundTask = ();
 
@@ -939,7 +934,7 @@ impl Plugin for AmpPlugin {
         self.params.clone()
     }
 
-    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
+    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
         editor::create(
             self.params.clone(),
             self.shared.clone(),
@@ -947,11 +942,11 @@ impl Plugin for AmpPlugin {
         )
     }
 
-    fn initialize(
+    fn activate(
         &mut self,
         layout: &AudioIOLayout,
         buffer_config: &BufferConfig,
-        _context: &mut impl InitContext<Self>,
+        _context: &mut impl ActivateContext<Self>,
     ) -> bool {
         self.stereo_in = layout.main_input_channels.map(NonZeroU32::get) == Some(2);
         // After a project loads: which blocks its grid holds.
@@ -990,10 +985,11 @@ impl Plugin for AmpPlugin {
         }
         let channels = buffer.as_slice();
         if let Some((first, rest)) = channels.split_first_mut() {
-            if self.stereo_in && self.params.input_channel.value() == InputChannel::Two {
-                if let Some(second) = rest.first() {
-                    first.copy_from_slice(second);
-                }
+            if self.stereo_in
+                && self.params.input_channel.value() == InputChannel::Two
+                && let Some(second) = rest.first()
+            {
+                first.copy_from_slice(second);
             }
             self.levels.before(first, &self.level_shared);
             if let Some((second, others)) = rest.split_first_mut() {
@@ -1013,17 +1009,17 @@ impl Plugin for AmpPlugin {
 
 impl AmpPlugin {
     /// Load cabinet `copy`'s saved IR (or, the first time, the first one in the folder) for
-    /// `sample_rate`. Runs in `initialize`, off the audio thread.
+    /// `sample_rate`. Runs in `activate`, off the audio thread.
     fn load_cab(&mut self, copy: usize, sample_rate: u32) {
         let shared = &self.shared[copy];
         shared.sample_rate.store(sample_rate, Ordering::Relaxed);
         let dir = cab::ir_dir();
         let mut name = self.params.cab_ir(copy);
-        if name.is_empty() {
-            if let Some(first) = cab::list_irs(&dir).into_iter().next() {
-                name = first;
-                self.params.set_cab_ir(copy, &name);
-            }
+        if name.is_empty()
+            && let Some(first) = cab::list_irs(&dir).into_iter().next()
+        {
+            name = first;
+            self.params.set_cab_ir(copy, &name);
         }
         // A load from the window that the audio thread has not taken yet is superseded.
         let pending = {
@@ -1063,7 +1059,7 @@ impl ClapPlugin for AmpPlugin {
     ];
 }
 
-nih_export_clap!(AmpPlugin);
+nice_export_clap!(AmpPlugin);
 
 #[cfg(feature = "vst3")]
 impl Vst3Plugin for AmpPlugin {
@@ -1073,15 +1069,8 @@ impl Vst3Plugin for AmpPlugin {
         &[Vst3SubCategory::Fx, Vst3SubCategory::Distortion];
 }
 
-// The pinned vst3-sys expands to `vtable!(…;)` in expression position. Rust 1.100 reports it as
-// a future-incompatibility lint here (rust-lang/rust#79813); when it becomes a hard error the
-// VST3 build needs a fixed vst3-sys. `unknown_lints` keeps older compilers quiet.
 #[cfg(feature = "vst3")]
-#[allow(unknown_lints, semicolon_in_expressions_from_non_local_macros)]
-mod vst3_export {
-    use super::AmpPlugin;
-    nih_plug::nih_export_vst3!(AmpPlugin);
-}
+nice_export_vst3!(AmpPlugin);
 
 #[cfg(test)]
 mod tests {

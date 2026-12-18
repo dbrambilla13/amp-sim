@@ -1,8 +1,8 @@
 Oxidize Amps for Mac (Intel and Apple Silicon)
 =========================================
 
-VST3 plugin and standalone app. Free software under the GPLv3 (LICENSE.txt);
-the source is at https://github.com/dbrambilla13/amp-sim
+VST3 plugin and standalone app. Proprietary software, all rights reserved
+(LICENSE.txt); third-party licences in THIRD-PARTY-NOTICES.txt.
 
 Install
 -------

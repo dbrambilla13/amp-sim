@@ -224,12 +224,12 @@ impl CabStage {
     /// Swap in a cabinet the GUI loaded, leaving the old one in the slot for the GUI to free.
     /// Never blocks: if the GUI holds the lock, try again next block.
     pub fn take_new(&mut self, shared: &CabShared) {
-        if let Ok(mut slot) = shared.slot.try_lock() {
-            if slot.fresh {
-                slot.fresh = false;
-                std::mem::swap(&mut self.cab, &mut slot.cab);
-                self.reset();
-            }
+        if let Ok(mut slot) = shared.slot.try_lock()
+            && slot.fresh
+        {
+            slot.fresh = false;
+            std::mem::swap(&mut self.cab, &mut slot.cab);
+            self.reset();
         }
     }
 

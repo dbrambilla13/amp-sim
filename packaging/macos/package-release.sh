@@ -5,7 +5,7 @@
 #
 # The zip holds one folder, "Oxidize Amps": the two bundles, install.sh and "Install Oxidize Amps.command"
 # (which runs `install.sh --bundles` on that folder: it installs both and downloads the IRs),
-# README.txt, LICENSE.txt and VERSION.
+# README.txt, LICENSE.txt, THIRD-PARTY-NOTICES.txt and VERSION.
 set -euo pipefail
 vst3="${1:?usage: package-release.sh VST3 APP OUT.zip}"
 app="${2:?usage: package-release.sh VST3 APP OUT.zip}"
@@ -21,6 +21,7 @@ ditto "$app" "$dir/Oxidize Amps.app"
 cp "$root/packaging/macos/install.sh" "$dir/install.sh"
 cp "$root/packaging/macos/README.txt" "$dir/"
 cp "$root/LICENSE" "$dir/LICENSE.txt"
+cp "$root/THIRD-PARTY-NOTICES" "$dir/THIRD-PARTY-NOTICES.txt"
 bash "$root/packaging/version.sh" >"$dir/VERSION"
 
 cat >"$dir/Install Oxidize Amps.command" <<'CMD'

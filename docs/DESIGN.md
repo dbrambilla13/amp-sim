@@ -784,7 +784,8 @@ Origin: the musician played with Input at +9 dB and his DI peaks at −3.4 dBFS,
 - **Allocations**: the plugin's debug build has `assert_process_allocs`, which aborts the
   process at the first allocation on the audio thread. It passes `clap-validator`'s
   processing tests (30 of 30 among those run).
-- **Denormals**: nih-plug enables flush-to-zero during `process`.
+- **Denormals**: nice-plug enables flush-to-zero during `process` (its `unsafe_flush_denormals`
+  feature, on in `amp-plugin`).
 - **Stress test** (`survives_hard_attacks_flat_out`): loud chords, everything at 10, with the
   speaker, in the three styles: output finite, bounded and never silent. It found two
   divergences, now fixed. `Speaker load` off returns to the resistive load.
@@ -843,7 +844,7 @@ amp-cli/     processes WAVs offline: listening tests, measurements, comparison w
 amp-ir/      cabinet IR files: folder, WAV reading, hand-off to the audio thread
 amp-ui/      the interface as data: grid, blocks, faces; no graphics library
 amp-ui-egui/ draws amp-ui with egui
-amp-plugin/  nih-plug: host parameters → Controls, window with the grid; ships the VST3
+amp-plugin/  nice-plug: host parameters → Controls, window with the grid; ships the VST3
 amp-app/     the standalone app (bin amp-sim-app): audio with cpal, window with eframe
 packaging/   the Mac app's Info.plist
 xtask/       plugin bundle: cargo xtask bundle amp-plugin --release
@@ -1049,7 +1050,7 @@ and scaled to unit energy (`amp_core::prepare_ir`, the same as `amp-cli`).
   first time, without a saved choice, the plugin takes the folder's first file.
 - **Cab** (id `cab`) switches the cabinet in or out with a 10 ms fade; when out, the
   convolution does not run.
-- The file is read and prepared off the audio thread: in the window, or in `initialize`
+- The file is read and prepared off the audio thread: in the window, or in `activate`
   (opening the project, sample rate change). The audio thread takes the new cabinet with
   `try_lock` and leaves the old one in the slot, which the window frees: it does not block
   and does not free memory.
@@ -1114,7 +1115,7 @@ Finally `packaging/macos/package-release.sh` assembles the release package,
 
 ## Standalone app
 
-`amp-app` does not use nih-plug's standalone wrapper: that one opens a device only with
+`amp-app` does not use nice-plug's standalone wrapper: that one opens a device only with
 exactly the plugin layout's channels, does not let you change interface while running and,
 if it fails, silently falls back to a dummy backend. The first tries on a Mac stayed silent
 because of that. The app instead has an **Audio settings** panel, like amp simulator apps:
@@ -1138,7 +1139,9 @@ The controls, all six styles and the grid are the plugin's (with the blocks outs
 grid off and the same starting values); the cabinet and the IR folder are the same
 (`amp-ir`), and everything is saved in `settings.json`.
 
-**Plugin window**: egui through `nih_plug_egui`, on OpenGL. Each widget is a host
+**Plugin window**: egui through `nice-plug-egui`, on OpenGL. It repaints on input and at
+least every 50 ms (host automation, IR status), and opens at its natural size every time:
+the size is not saved with the project. Each widget is a host
 parameter, so automation and the generic view stay aligned. On Linux it does not open on an
 X server without a GPU: baseview wants an sRGB configuration that Mesa's software rendering
 does not offer. The app's window (eframe) opens there too.
@@ -1148,16 +1151,19 @@ quarantine with `xattr`. Steps for the user: `docs/MAC.md`.
 
 ## Licences
 
-- **Project**: GPLv3 or later (`LICENSE`, `license` in `Cargo.toml`), with public code.
-  Chosen in December 2026 to distribute plugin and app to anyone: the VST3 bindings used by
-  nih-plug are GPLv3, so whoever receives the VST3 must be able to get the code under the
-  same licence. GitHub releases attach the source too.
+- **Project**: proprietary, all rights reserved (`LICENSE`; `license = "LicenseRef-Proprietary"`
+  in `Cargo.toml`), from 0.3.0. Versions up to 0.3.0-beta.5 were GPLv3 or later, chosen
+  because nih-plug's VST3 bindings (`vst3-sys`) were GPLv3; those releases stay GPL. The plugin
+  moved to nice-plug (ISC), whose VST3 export uses the `vst3` crate (MIT/Apache, generated from
+  Steinberg's SDK, MIT since 3.8), so no dependency is copyleft.
+- **Dependencies**: only permissive licences (`deny.toml`, checked by `cargo deny check licenses`
+  in CI). Their texts are in `THIRD-PARTY-NOTICES` (cargo-about, `packaging/notices/generate.sh`;
+  CI fails if it is out of date), shipped in both packages and inside the bundles.
 - **VST3**: the only format shipped, for Mac and Windows (the user's choice: Reaper).
 - **CLAP**: stays in the code and the CI, but is not shipped. The plugin passes
   `clap-validator` 0.4.1 except two state tests (`state-invalid-random` and
-  `state-reproducibility-*`). They are nih-plug limits at the pinned revision: after loading
-  it does not ask the host to re-read the parameters, and a corrupt state makes it allocate
-  too much memory. A Reaper project saved by the plugin does not run into them.
+  `state-reproducibility-*`). They were nih-plug limits: after loading it did not ask the host to re-read the parameters,
+  and a corrupt state made it allocate too much memory; not re-checked with nice-plug yet. A Reaper project saved by the plugin does not run into them.
 - **AU** (Logic, GarageBand): not supported directly; it can be added with `clap-wrapper`
   later.
 
@@ -1199,8 +1205,8 @@ macOS or Windows workflows by hand on a branch and download the artifacts.
 (universal, ad hoc signature), `install.sh` and `Install Oxidize Amps.command`, which runs
 `install.sh --bundles` on the folder: it installs, removes the quarantine, re-signs if needed
 and downloads the IRs. Windows: the `Oxidize Amps` folder with `Oxidize Amps.vst3` (x86_64),
-`Oxidize Amps.exe` (no console) and the instructions. Both have `README.txt`, `LICENSE.txt`
-and `VERSION`. IRs never go into the packages (licence).
+`Oxidize Amps.exe` (no console) and the instructions. Both have `README.txt`, `LICENSE.txt`,
+`THIRD-PARTY-NOTICES.txt` and `VERSION`. IRs never go into the packages (licence).
 
 Not signed with certificates (Apple Developer ID, Authenticode): macOS and SmartScreen warn,
 and the instructions say how to get past them. They can be added with an Apple developer
@@ -1209,7 +1215,7 @@ account and a Windows certificate.
 **Windows.** The app uses WASAPI through cpal (no ASIO); settings in
 `%APPDATA%\Amp Sim\settings.json`, IRs in `%USERPROFILE%\Music\Oxidize Amps\IR`. The Linux
 CI checks that the app builds for Windows (`x86_64-pc-windows-gnu`); the plugin builds only
-in the Windows workflow, because nih-plug's allocation check refuses that target.
+in the Windows workflow, because nice-plug's allocation check refuses that target.
 
 **Website.** `site/index.html` is a static page in English, published on Vercel (project
 `oxidize-amps`, linked to the repo, folder `site/`, no build) on every push to `main`:

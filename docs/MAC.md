@@ -194,7 +194,8 @@ loudness shared by all styles (−18 LUFS). It acts only when you press it.
 - **Guitar on: Input 1 / Input 2** chooses which of a stereo track's two channels (or the
   interface's, in the app) carries the guitar. The amp is mono: the other channel is not
   used.
-- Licence: GPLv3, free software (see `LICENSE`).
+- Licence: proprietary, all rights reserved (see `LICENSE`); versions up to 0.3.0-beta.5
+  were GPLv3.
 
 ## Standalone app
 

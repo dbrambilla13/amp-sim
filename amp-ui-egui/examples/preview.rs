@@ -62,14 +62,14 @@ impl Host for Preview {
 }
 
 impl eframe::App for Preview {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
                     .fill(amp_ui_egui::theme::BLACK)
                     .inner_margin(16.0),
             )
-            .show(ctx, |ui| amp_ui_egui::chain(ui, self));
+            .show(ui, |ui| amp_ui_egui::chain(ui, self));
     }
 }
 

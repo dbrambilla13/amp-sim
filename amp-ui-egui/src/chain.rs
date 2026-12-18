@@ -258,7 +258,7 @@ fn detail(item: Item, host: &dyn Host) -> String {
 
 /// Draw the chain in the space `ui` has left and apply what the musician does.
 pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
-    let id = ui.id().with("amp-ui-chain");
+    let id = ui.scope_id().with("amp-ui-chain");
     let mut view: View = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let grid = host.grid();
     let layout = Layout::new(&grid);
@@ -364,51 +364,51 @@ pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
     }
 
     // The module view: the face grows out of its tile.
-    if let Some(item) = view.focus.or(view.last).filter(|_| t > 0.0) {
-        if let Some(tile) = layout.rect(&grid, item) {
-            pick(host, item);
-            let face = face_of(item, host.archetype());
-            let s = (stage.width() * ZOOM_FILL.0 / face.width)
-                .min(stage.height() * ZOOM_FILL.1 / face.height)
-                .min(ZOOM_MAX);
-            let full = Rect::from_center_size(stage.center(), vec2(face.width, face.height) * s);
-            let from = camera.r(tile);
-            let rect = Rect::from_min_max(from.min.lerp(full.min, t), from.max.lerp(full.max, t));
-            let mut p = painter.clone();
-            p.multiply_opacity(t);
-            let xf = Xf {
-                origin: rect.min,
-                scale: rect.width() / face.width,
-            };
-            let editable = t == 1.0 && view.focus == Some(item);
-            // Registered before the face, so the face's own controls win where they are.
-            if editable {
-                let back = ui.interact(stage, id.with("backdrop"), Sense::click());
-                let outside = back
-                    .interact_pointer_pos()
-                    .is_some_and(|at| !rect.contains(at));
-                if back.clicked() && outside {
-                    new_view.focus = None;
-                }
-                if back.hovered() && back.hover_pos().is_some_and(|at| !rect.contains(at)) {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
+    if let Some(item) = view.focus.or(view.last).filter(|_| t > 0.0)
+        && let Some(tile) = layout.rect(&grid, item)
+    {
+        pick(host, item);
+        let face = face_of(item, host.archetype());
+        let s = (stage.width() * ZOOM_FILL.0 / face.width)
+            .min(stage.height() * ZOOM_FILL.1 / face.height)
+            .min(ZOOM_MAX);
+        let full = Rect::from_center_size(stage.center(), vec2(face.width, face.height) * s);
+        let from = camera.r(tile);
+        let rect = Rect::from_min_max(from.min.lerp(full.min, t), from.max.lerp(full.max, t));
+        let mut p = painter.clone();
+        p.multiply_opacity(t);
+        let xf = Xf {
+            origin: rect.min,
+            scale: rect.width() / face.width,
+        };
+        let editable = t == 1.0 && view.focus == Some(item);
+        // Registered before the face, so the face's own controls win where they are.
+        if editable {
+            let back = ui.interact(stage, id.with("backdrop"), Sense::click());
+            let outside = back
+                .interact_pointer_pos()
+                .is_some_and(|at| !rect.contains(at));
+            if back.clicked() && outside {
+                new_view.focus = None;
             }
-            // The face is opaque: the chain behind shows only around it.
-            for shape in face.drawing {
-                match *shape {
-                    amp_ui::face::Shape::Rect { rect, radius, .. } => {
-                        let r = CornerRadius::same(xf.s(radius).round().min(255.0) as u8);
-                        p.rect_filled(xf.r(rect), r, egui::Color32::BLACK);
-                    }
-                    amp_ui::face::Shape::Circle { center, radius, .. } => {
-                        p.circle_filled(xf.p(center), xf.s(radius), egui::Color32::BLACK);
-                    }
-                    _ => {}
-                }
+            if back.hovered() && back.hover_pos().is_some_and(|at| !rect.contains(at)) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            draw_face(ui, host, &Draw { p, editable }, xf, &face, id.with(item));
         }
+        // The face is opaque: the chain behind shows only around it.
+        for shape in face.drawing {
+            match *shape {
+                amp_ui::face::Shape::Rect { rect, radius, .. } => {
+                    let r = CornerRadius::same(xf.s(radius).round().min(255.0) as u8);
+                    p.rect_filled(xf.r(rect), r, egui::Color32::BLACK);
+                }
+                amp_ui::face::Shape::Circle { center, radius, .. } => {
+                    p.circle_filled(xf.p(center), xf.s(radius), egui::Color32::BLACK);
+                }
+                _ => {}
+            }
+        }
+        draw_face(ui, host, &Draw { p, editable }, xf, &face, id.with(item));
     }
 
     nav_bar(ui, host, nav, &grid, &mut new_view, t, id);
@@ -579,20 +579,21 @@ fn draw_chain(
         for c in span.first as usize..=span.last as usize {
             let rect = camera.r(layout.cell(grid, r, c));
             let cell_id = id.with(("cell", r, c));
-            if let (Some(from), Some(at)) = (dragging, pointer) {
-                if from != (r, c) && rect.contains(at) {
-                    let mut g = *grid;
-                    let ok = g.move_block(from, (r, c));
-                    if ok {
-                        drop_on = Some((r, c));
-                    }
-                    p.rect_stroke(
-                        rect.expand(4.0),
-                        CornerRadius::same(4),
-                        Stroke::new(1.5_f32, if ok { ACCENT } else { OFF }),
-                        StrokeKind::Outside,
-                    );
+            if let (Some(from), Some(at)) = (dragging, pointer)
+                && from != (r, c)
+                && rect.contains(at)
+            {
+                let mut g = *grid;
+                let ok = g.move_block(from, (r, c));
+                if ok {
+                    drop_on = Some((r, c));
                 }
+                p.rect_stroke(
+                    rect.expand(4.0),
+                    CornerRadius::same(4),
+                    Stroke::new(1.5_f32, if ok { ACCENT } else { OFF }),
+                    StrokeKind::Outside,
+                );
             }
             match grid.get(r, c) {
                 Some(block) => {
@@ -960,13 +961,13 @@ fn tile(
             action = Some(Action::Remove);
         }
     }
-    if action.is_none() {
-        if let Some(b) = &body {
-            if b.drag_started() {
-                action = Some(Action::Lift);
-            } else if b.clicked() {
-                action = Some(Action::Open);
-            }
+    if action.is_none()
+        && let Some(b) = &body
+    {
+        if b.drag_started() {
+            action = Some(Action::Lift);
+        } else if b.clicked() {
+            action = Some(Action::Open);
         }
     }
     action
@@ -1182,9 +1183,9 @@ fn empty(
     });
     let popup = id.with("menu");
     if response.as_ref().is_some_and(Response::clicked) {
-        ui.memory_mut(|m| m.toggle_popup(popup));
+        egui::Popup::toggle_id(ui.ctx(), popup);
     }
-    let open = live && ui.memory(|m| m.is_popup_open(popup));
+    let open = live && egui::Popup::is_id_open(ui.ctx(), popup);
     let colour = if !any {
         OFF
     } else if open || response.as_ref().is_some_and(Response::hovered) {
@@ -1217,12 +1218,11 @@ fn empty(
     };
     let response = response?.on_hover_text(hint);
     let mut chosen = None;
-    egui::popup_below_widget(
-        ui,
-        popup,
-        &response,
-        PopupCloseBehavior::CloseOnClick,
-        |ui| {
+    egui::Popup::from_response(&response)
+        .id(popup)
+        .open_memory(None)
+        .close_behavior(PopupCloseBehavior::CloseOnClick)
+        .show(|ui| {
             ui.set_min_width(180.0);
             ui.label(egui::RichText::new("ADD BLOCK").small().color(GREY));
             for kind in BlockKind::ALL {
@@ -1248,8 +1248,7 @@ fn empty(
                     chosen = Some(kind);
                 }
             }
-        },
-    );
+        });
     let mut g = *grid;
     let block = grid.free_copy(chosen?)?;
     g.place(block, row, col).then_some(g)

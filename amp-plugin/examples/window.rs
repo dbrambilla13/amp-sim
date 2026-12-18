@@ -2,5 +2,5 @@
 //! `cargo run -p amp-plugin --features standalone --example window -- --backend dummy`
 
 fn main() {
-    nih_plug::wrapper::standalone::nih_export_standalone::<amp_plugin::AmpPlugin>();
+    nice_plug::wrapper::standalone::nice_export_standalone::<amp_plugin::AmpPlugin>();
 }
