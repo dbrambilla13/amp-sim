@@ -8,6 +8,36 @@ Ogni versione pubblicata ha qui la sua sezione, `## X.Y.Z`, uguale alla versione
 `Cargo.toml`: il workflow **Release** la copia nelle note della release e non parte se manca.
 Si scrive per chi suona, in inglese e poi in italiano.
 
+## 0.3.0-beta.4
+
+### English
+
+Pre-release, with everything in 0.3.0-beta.3: the website still offers 0.2.0.
+
+- **New amp names**, which recall the originals without the brands: British Chime is now
+  **Top Boost 30**, American Clean **Blackface Twin**, British Crunch **Plexi 59**, British Lead
+  **Brit 800**, Boutique Crunch **Wreck Express**, Modern High Gain **Lead 6160**, American Lead
+  **Solo 100** and Boutique Lead **Little Box**. The old descriptive name stays under each amp.
+  Saved projects and settings open as before.
+- **Solo 100 and Little Box calibrated** against captures of the real amps: closer to the
+  originals, with the same loudness as the other amps at noon.
+- **Solo 100 runs in real time**: picking hard at 96 kHz with small buffers no longer causes
+  dropouts and scratchy distortion. The sound is unchanged.
+
+### Italiano
+
+Pre-release, con tutto quello della 0.3.0-beta.3: il sito offre ancora la 0.2.0.
+
+- **Nuovi nomi degli ampli**, che ricordano gli originali senza i marchi: British Chime diventa
+  **Top Boost 30**, American Clean **Blackface Twin**, British Crunch **Plexi 59**, British Lead
+  **Brit 800**, Boutique Crunch **Wreck Express**, Modern High Gain **Lead 6160**, American Lead
+  **Solo 100** e Boutique Lead **Little Box**. Sotto ogni ampli resta il vecchio nome
+  descrittivo. Progetti e impostazioni salvati si aprono come prima.
+- **Solo 100 e Little Box tarati** su catture degli ampli veri: più vicini agli originali, con lo
+  stesso volume degli altri ampli a ore 12.
+- **Il Solo 100 regge il tempo reale**: suonando forte a 96 kHz con buffer piccoli non ci sono più
+  interruzioni e distorsione graffiante. Il suono non cambia.
+
 ## 0.3.0-beta.3
 
 ### English
