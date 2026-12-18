@@ -44,7 +44,7 @@ macOS workflow, which checks them, runs only by hand.
 ## License
 
 Oxidize Amps is proprietary software: copyright Daniele Brambilla, all rights reserved (see
-[`LICENSE`](LICENSE)). This applies from version 0.3.0-beta.6. Versions up to and including
+[`LICENSE`](LICENSE)). This applies from version 0.3.0. Versions up to and including
 0.3.0-beta.5 were released under the GNU GPL v3 or later, and those releases stay available
 under that licence. Third-party components keep their own licences:
 [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES), regenerated with `packaging/notices/generate.sh`;

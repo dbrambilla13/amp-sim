@@ -1152,7 +1152,7 @@ quarantine with `xattr`. Steps for the user: `docs/MAC.md`.
 ## Licences
 
 - **Project**: proprietary, all rights reserved (`LICENSE`; `license = "LicenseRef-Proprietary"`
-  in `Cargo.toml`), from 0.3.0-beta.6. Versions up to 0.3.0-beta.5 were GPLv3 or later, chosen
+  in `Cargo.toml`), from 0.3.0. Versions up to 0.3.0-beta.5 were GPLv3 or later, chosen
   because nih-plug's VST3 bindings (`vst3-sys`) were GPLv3; those releases stay GPL. The plugin
   moved to nice-plug (ISC), whose VST3 export uses the `vst3` crate (MIT/Apache, generated from
   Steinberg's SDK, MIT since 3.8), so no dependency is copyleft.

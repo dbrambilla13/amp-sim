@@ -4,16 +4,31 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
-## 0.3.0-beta.6
+## 0.3.0
 
-Pre-release, with everything in 0.3.0-beta.5: the website still offers 0.2.0.
+Everything new since 0.2.0, the previous stable version.
 
-- **New licence**: from this version Oxidize Amps is proprietary software, all rights
-  reserved (see `LICENSE.txt` in the package). Versions up to 0.3.0-beta.5 stay available under
-  the GNU GPL v3. The licences of the third-party components are in `THIRD-PARTY-NOTICES.txt`.
+- **Block grid**: the rack is a grid of blocks between an **In** and an **Out**. Drag blocks in
+  any order, switch them off with their light, click one to open its panel. Split the signal
+  into up to three **parallel branches**, each with its own level and pan (stereo out).
+- **More blocks and copies**: up to 4 overdrives, 2 amps, 2 cabinets, 4 delays (analog, tape,
+  digital) and 4 reverbs (spring, room, plate, hall). **In** has a noise gate, **Out** a
+  high-pass and a low-pass filter.
+- **Four overdrive pedals**: **Scream 808**, **Super Drive**, **Gold Horse** and **Blue Pre**,
+  each modelled from its circuit.
+- **Eight amps** with new names: **Top Boost 30**, **Blackface Twin**, **Plexi 59**,
+  **Brit 800**, **Wreck Express**, **Lead 6160**, and two new ones, **Solo 100** and
+  **Little Box**, calibrated against captures of the real amps. Every amp plays at the same
+  loudness with its knobs at noon.
+- **Lighter on the CPU** at small buffers and high sample rates; a **CPU meter** in the app.
+- **Standalone app**: clean audio restart when the interface settings change.
+- **New look** for plugin and app, with an app icon, and a **user guide** on the website.
+- **New licence**: from this version Oxidize Amps is proprietary software, all rights reserved
+  (`LICENSE.txt` in the package). Versions up to 0.3.0-beta.5 stay available under the GNU GPL
+  v3. The licences of the third-party components are in `THIRD-PARTY-NOTICES.txt`.
 - **New plugin framework** underneath (nice-plug, the maintained successor of the previous
-  one): same controls, same sound, saved projects open as before. The plugin window no longer
-  saves its size in the project; it always opens at its natural size.
+  one): same controls and sound. The plugin window now always opens at its natural size.
+- Projects and settings saved with 0.2.0 and the pre-releases open as before.
 
 ## 0.3.0-beta.5
 
