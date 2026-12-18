@@ -38,3 +38,13 @@ Licenza: [GPLv3](LICENSE).
 
 Per provare il plugin in Reaper su Mac, o l'app standalone: [`docs/MAC.md`](docs/MAC.md). `packaging/macos/install.sh` li compila sul Mac
 e li installa con gli IR; `packaging/macos/pack.sh` ne fa un pacchetto zip da installare senza GitHub; il workflow macOS della CI, che li verifica, gira solo a mano.
+
+## Contributi / Contributions
+
+Il progetto ha un solo autore e non accetta pull request esterne: le PR sono riservate ai
+collaboratori. Segnalazioni di bug e richieste sono benvenute nelle
+[issue](https://github.com/dbrambilla13/amp-sim/issues).
+
+This project has a single author and does not accept external pull requests: pull requests are
+limited to collaborators. Bug reports and requests are welcome as
+[issues](https://github.com/dbrambilla13/amp-sim/issues).
