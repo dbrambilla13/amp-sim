@@ -14,6 +14,8 @@ no cabinet or reverb) and the build order. Update it in the same change when a d
 - Docs for the musician are in Italian; code, comments and commit messages in English.
   Public material (the website, release packages' readmes, `CHANGELOG.md`) is in English and
   Italian.
+- `site/guide.html` is the musician's guide (English and Italian, no amp brand names): a change a
+  player can see or hear (a block, a control, an amp style) updates it in the same PR.
 - Releases are numbered and published only by the Release workflow, never on merge; see
   "Rilasci e sito" in `docs/DESIGN.md`. Raising `version` needs its `CHANGELOG.md` section.
 
