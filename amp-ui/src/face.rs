@@ -164,7 +164,7 @@ pub enum Binding {
 
 /// The overdrive's kinds, in the order of [`Binding::PedalType`]'s steps.
 pub const PEDAL_KINDS: [amp_core::OverdriveKind; 4] = amp_core::OverdriveKind::ALL;
-const PEDAL_NAMES: [&str; 4] = ["Green", "Yellow", "Gold", "Blue"];
+const PEDAL_NAMES: [&str; 4] = ["Scream 808", "Super Drive", "Gold Horse", "Blue Pre"];
 
 /// The reverb's kinds, in the order of [`Binding::ReverbType`]'s steps.
 pub const REVERB_KINDS: [amp_core::ReverbKind; 4] = amp_core::ReverbKind::ALL;
@@ -367,6 +367,8 @@ pub enum ControlKind {
     Toggle,
     /// A row of named positions ([`Scale::Steps`]); a click picks one.
     Choice,
+    /// The same choice as a drop-down menu showing the current name.
+    Menu,
     /// A pedal's footswitch: a click flips its binding.
     Footswitch,
     /// A light showing its binding; not a control.

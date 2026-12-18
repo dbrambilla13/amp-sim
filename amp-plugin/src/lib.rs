@@ -110,16 +110,16 @@ enum InputChannel {
 #[derive(Enum, Debug, Clone, Copy, PartialEq)]
 pub(crate) enum PedalType {
     #[id = "green"]
-    #[name = "Green"]
+    #[name = "Scream 808"]
     Green,
     #[id = "yellow"]
-    #[name = "Yellow"]
+    #[name = "Super Drive"]
     Yellow,
     #[id = "gold"]
-    #[name = "Gold"]
+    #[name = "Gold Horse"]
     Gold,
     #[id = "blue"]
-    #[name = "Blue"]
+    #[name = "Blue Pre"]
     Blue,
 }
 

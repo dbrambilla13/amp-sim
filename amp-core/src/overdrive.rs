@@ -197,7 +197,7 @@ impl OverdriveValues {
     };
 }
 
-/// Which pedal the overdrive block is. Names are colours, never the originals' trademarks.
+/// Which pedal the overdrive block is. Names recall the originals without their trademarks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OverdriveKind {
     /// Reference: TS808.
@@ -221,10 +221,10 @@ impl OverdriveKind {
 
     pub fn display_name(self) -> &'static str {
         match self {
-            OverdriveKind::Green => "Green",
-            OverdriveKind::Yellow => "Yellow",
-            OverdriveKind::Gold => "Gold",
-            OverdriveKind::Blue => "Blue",
+            OverdriveKind::Green => "Scream 808",
+            OverdriveKind::Yellow => "Super Drive",
+            OverdriveKind::Gold => "Gold Horse",
+            OverdriveKind::Blue => "Blue Pre",
         }
     }
 

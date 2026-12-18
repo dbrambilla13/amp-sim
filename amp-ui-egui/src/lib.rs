@@ -189,6 +189,7 @@ fn draw_face(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, face: &Face, id
             ControlKind::Led => led(host, d, xf, control),
             ControlKind::ModelSelect => model_select(ui, host, d, xf, control, id),
             ControlKind::Choice => choice(ui, host, d, xf, control, id),
+            ControlKind::Menu => menu(ui, host, d, xf, control, id),
             ControlKind::IrSelect => ir_select(ui, host, d, xf, control, id),
             ControlKind::OpenFolder => {
                 if text_button(ui, d, xf, control, id) {
@@ -501,6 +502,46 @@ fn menu_field(
                 menu(ui);
             },
         );
+    }
+}
+
+/// A [`face::Scale::Steps`] binding as a drop-down: the current name, the others in the menu.
+fn menu(ui: &mut Ui, host: &mut dyn Host, d: &Draw, xf: Xf, control: &Control, id: Id) {
+    let Some(binding) = control.binding else {
+        return;
+    };
+    let scale = binding.scale();
+    let face::Scale::Steps(names) = scale else {
+        return;
+    };
+    let rect = xf.r(control.rect);
+    let current = scale.plain(host.value(binding)) as usize;
+    let mut chosen = None;
+    menu_field(
+        ui,
+        d,
+        xf,
+        rect,
+        id,
+        |p, rect| {
+            p.text(
+                pos2(rect.center().x - xf.s(6.0), rect.center().y),
+                Align2::CENTER_CENTER,
+                names.get(current).copied().unwrap_or("").to_uppercase(),
+                xf.font(10.5),
+                WHITE,
+            );
+        },
+        |ui| {
+            for (i, name) in names.iter().enumerate() {
+                if ui.selectable_label(i == current, *name).clicked() {
+                    chosen = Some(i);
+                }
+            }
+        },
+    );
+    if let Some(i) = chosen.filter(|&i| i != current) {
+        gesture(host, binding, scale.travel(i as f32));
     }
 }
 
