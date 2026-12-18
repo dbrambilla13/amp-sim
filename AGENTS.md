@@ -7,8 +7,9 @@ no cabinet or reverb) and the build order. Update it in the same change when a d
 - `amp-core` holds all the sound. It must not depend on plugin or audio-device crates.
 - Nothing reached from `Amp::process` allocates, locks or blocks. Size buffers in `new` /
   `set_sample_rate`; smooth every control.
-- User-facing names are British Chime / American Clean / British Crunch. Vox, Fender and Marshall
-  are trademarks: reference circuits only, in comments and docs.
+- User-facing amp names evoke the original's nickname or model number without the brand (Plexi 59,
+  Top Boost 30…; table in `docs/DESIGN.md`). Vox, Fender, Marshall and the other makers are
+  trademarks: reference circuits only, in comments and docs.
 - Plugin parameter ids (`#[id = …]`) are saved in hosts' projects: never rename them.
 - Cabinet IRs never enter git (`irs/` is ignored); note source and licence in `irs/README.md`.
 - Docs for the musician are in Italian; code, comments and commit messages in English.

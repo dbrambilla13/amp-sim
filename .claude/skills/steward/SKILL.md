@@ -31,7 +31,7 @@ When the change touches `amp-plugin/` or the manifests, also run `cargo xtask bu
 - Nothing reached from `Amp::process` allocates, locks or blocks. Debug plugin builds enforce this with `assert_process_allocs`.
 - `amp-core` never depends on plugin or audio-device crates.
 - Plugin parameter ids (`#[id = …]`) never change.
-- User-facing names stay British Chime / American Clean / British Crunch.
+- User-facing amp names evoke the original without the brand (table in `docs/DESIGN.md`); no maker names.
 - A change that moves a decision (archetypes, controls, stages, licensing) updates `docs/DESIGN.md` in the same push.
 - Cabinet IRs never enter git.
 

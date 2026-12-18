@@ -1,7 +1,7 @@
 # Amp Sim
 
 Amplificatore per chitarra simulato a partire dal circuito, in tempo reale, in
-Rust. Sei stili: British Chime, American Clean, British Crunch, British Lead, Boutique Crunch, Modern High Gain. Il progetto e le
+Rust. Otto stili: Top Boost 30, Blackface Twin, Plexi 59, Brit 800, Wreck Express, Lead 6160, Solo 100, Little Box. Il progetto e le
 decisioni sono in [`docs/DESIGN.md`](docs/DESIGN.md). Come confrontare e tarare un modello con un profilo NAM o un ampli vero: [`docs/CALIBRATION.md`](docs/CALIBRATION.md).
 
 > Stato: il modello è completo per i quattro archetipi (triodi 12AX7, cathode

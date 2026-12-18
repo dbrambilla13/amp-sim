@@ -24,19 +24,22 @@ elabora l'audio in tempo reale. Scritto in Rust.
 
 ## Gli archetipi
 
-Nel codice e verso l'utente si usano nomi descrittivi: Vox, Fender e Marshall
-sono marchi registrati e restano solo come riferimento tecnico.
+Nel codice e nei documenti si usano nomi descrittivi (gli archetipi). Verso l'utente
+ogni stile ha un nome che richiama il soprannome o il numero di modello dell'originale
+senza il marchio, come i pedali overdrive (Scream 808, Gold Horse…): Vox, Fender,
+Marshall e gli altri sono marchi e restano solo come riferimento tecnico. Il nome mostrato
+cambia solo in `Archetype::display_name` e nei `#[name]` del plugin: gli id restano.
 
-| Nome | Riferimento | Preamplificatore | Tone stack | Finale | Dove satura |
-| --- | --- | --- | --- | --- | --- |
-| British Chime | Vox AC30 Top Boost | ECC83, canale Top Boost | valori Top Boost nella forma FMV degli AC30 successivi | 4× EL84 in classe AB polarizzati di catodo, senza controreazione globale | soprattutto nel finale; comprime presto |
-| American Clean | Fender Twin Reverb (blackface) | 12AX7, canale Vibrato | FMV con valori Fender: medi bassi | 4× 6L6 con controreazione | quasi solo a volume alto; resta pulito a lungo |
-| British Crunch | Marshall Plexi (1959 Super Lead) | due triodi 12AX7 in cascata (canali uniti), cathode follower | FMV con valori Marshall dopo il cathode follower: medi alti | 4× EL34 con controreazione e presence | nel preamplificatore e, a master alto, nel finale |
-| British Lead | Marshall JCM800 2203 | tre triodi 12AX7 in cascata, il secondo è un cold clipper; cathode follower | come il Crunch | come il Crunch; il Master è il master volume | nel preamplificatore; il finale entra sopra Master 5 |
-| Boutique Crunch | Trainwreck Express | tre triodi 12AX7 in cascata, tone stack subito dopo il primo, nessun cathode follower | FMV con condensatori Marshall, Bass da 250k e Mid da 50k, pilotato dalla placca: Treble e Mid decidono quanto spingono gli stadi dopo | 2× EL34 su 3,4k, poca controreazione (4 dB), presence e master | nel preamplificatore; dal country rock pulito-crunch al lead |
-| Modern High Gain | Peavey 5150 (canale lead) | quattro triodi 12AX7 in cascata, il secondo è un cold clipper; condensatori piccoli tra gli stadi e sulle placche; cathode follower | FMV dopo il cathode follower, slope 47k | 4× 6L6 con controreazione e presence; il Master è il post gain | tutto nel preamplificatore |
-| American Lead | Soldano SLO-100 (canale Overdrive) | quattro triodi 12AX7 in cascata, il terzo è un cold clipper da 39k dietro un partitore 470k / 1M; cathode follower | come il Lead, slope 47k | 4× 6L6 su 2,2k con controreazione forte (14 dB) e presence | tutto nel preamplificatore |
-| Boutique Lead | Friedman Small Box (canale 2) | tre triodi 12AX7 in cascata, il secondo polarizzato freddo (10k) ma bypassato; cathode follower | come il Lead | 2× EL34 su 3,4k con controreazione e presence | tutto nel preamplificatore |
+| Nome | Nome mostrato | Riferimento | Preamplificatore | Tone stack | Finale | Dove satura |
+| --- | --- | --- | --- | --- | --- | --- |
+| British Chime | Top Boost 30 | Vox AC30 Top Boost | ECC83, canale Top Boost | valori Top Boost nella forma FMV degli AC30 successivi | 4× EL84 in classe AB polarizzati di catodo, senza controreazione globale | soprattutto nel finale; comprime presto |
+| American Clean | Blackface Twin | Fender Twin Reverb (blackface) | 12AX7, canale Vibrato | FMV con valori Fender: medi bassi | 4× 6L6 con controreazione | quasi solo a volume alto; resta pulito a lungo |
+| British Crunch | Plexi 59 | Marshall Plexi (1959 Super Lead) | due triodi 12AX7 in cascata (canali uniti), cathode follower | FMV con valori Marshall dopo il cathode follower: medi alti | 4× EL34 con controreazione e presence | nel preamplificatore e, a master alto, nel finale |
+| British Lead | Brit 800 | Marshall JCM800 2203 | tre triodi 12AX7 in cascata, il secondo è un cold clipper; cathode follower | come il Crunch | come il Crunch; il Master è il master volume | nel preamplificatore; il finale entra sopra Master 5 |
+| Boutique Crunch | Wreck Express | Trainwreck Express | tre triodi 12AX7 in cascata, tone stack subito dopo il primo, nessun cathode follower | FMV con condensatori Marshall, Bass da 250k e Mid da 50k, pilotato dalla placca: Treble e Mid decidono quanto spingono gli stadi dopo | 2× EL34 su 3,4k, poca controreazione (4 dB), presence e master | nel preamplificatore; dal country rock pulito-crunch al lead |
+| Modern High Gain | Lead 6160 | Peavey 5150 (canale lead) | quattro triodi 12AX7 in cascata, il secondo è un cold clipper; condensatori piccoli tra gli stadi e sulle placche; cathode follower | FMV dopo il cathode follower, slope 47k | 4× 6L6 con controreazione e presence; il Master è il post gain | tutto nel preamplificatore |
+| American Lead | Solo 100 | Soldano SLO-100 (canale Overdrive) | quattro triodi 12AX7 in cascata, il terzo è un cold clipper da 39k dietro un partitore 470k / 1M; cathode follower | come il Lead, slope 47k | 4× 6L6 su 2,2k con controreazione forte (14 dB) e presence | tutto nel preamplificatore |
+| Boutique Lead | Little Box | Friedman Small Box (canale 2) | tre triodi 12AX7 in cascata, il secondo polarizzato freddo (10k) ma bypassato; cathode follower | come il Lead | 2× EL34 su 3,4k con controreazione e presence | tutto nel preamplificatore |
 
 Un archetipo è una **configurazione** di moduli comuni (quali, in che ordine, con
 quali valori), non un motore a parte. Il British Lead è stato aggiunto così: una
