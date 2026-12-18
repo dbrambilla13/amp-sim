@@ -578,7 +578,7 @@ mod tests {
         let mut out = vec![0.0f32; 2048 * 4];
         output.process(&mut out);
         let mut energy = 0.0;
-        for frame in out.chunks_exact(4) {
+        for frame in out.as_chunks::<4>().0 {
             assert_eq!(frame[0], 0.0);
             assert_eq!(frame[1], 0.0);
             assert_eq!(frame[2], frame[3]);

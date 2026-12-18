@@ -208,16 +208,15 @@ impl HalfBand {
 
     fn upsample(&mut self, input: &[f32], output: &mut [f32]) {
         debug_assert_eq!(output.len(), input.len() * 2);
-        for (&x, pair) in input.iter().zip(output.chunks_exact_mut(2)) {
+        for (&x, pair) in input.iter().zip(output.as_chunks_mut::<2>().0) {
             let (a, b) = self.run(x, x);
-            pair[0] = a;
-            pair[1] = b;
+            *pair = [a, b];
         }
     }
 
     fn downsample(&mut self, input: &[f32], output: &mut [f32]) {
         debug_assert_eq!(input.len(), output.len() * 2);
-        for (pair, y) in input.chunks_exact(2).zip(output.iter_mut()) {
+        for (pair, y) in input.as_chunks::<2>().0.iter().zip(output.iter_mut()) {
             let (a, b) = self.run(pair[1], pair[0]);
             *y = 0.5 * (a + b);
         }
