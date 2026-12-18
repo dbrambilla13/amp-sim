@@ -8,6 +8,30 @@ Ogni versione pubblicata ha qui la sua sezione, `## X.Y.Z`, uguale alla versione
 `Cargo.toml`: il workflow **Release** la copia nelle note della release e non parte se manca.
 Si scrive per chi suona, in inglese e poi in italiano.
 
+## 0.3.0-beta.3
+
+### English
+
+Pre-release, with everything in 0.3.0-beta.2: the website still offers 0.2.0.
+
+- **Four overdrive pedals**: a menu under the pedal's name picks **Scream 808** (as before),
+  **Super Drive**, **Gold Horse** or **Blue Pre**, each modelled from its circuit and matched in
+  level to the Scream 808 with the knobs at noon. Every copy of the pedal has its own choice;
+  projects and settings saved before open with the Scream 808.
+- **User guide** on the website, in English and Italian: the block grid, each amp style and
+  block, and the standalone app's settings.
+
+### Italiano
+
+Pre-release, con tutto quello della 0.3.0-beta.2: il sito offre ancora la 0.2.0.
+
+- **Quattro pedali overdrive**: un menu sotto il nome del pedale sceglie **Scream 808** (come
+  prima), **Super Drive**, **Gold Horse** o **Blue Pre**, ognuno modellato dal suo circuito e
+  allineato in volume allo Scream 808 con le manopole a ore 12. Ogni copia del pedale ha la sua
+  scelta; progetti e impostazioni salvati prima si aprono con lo Scream 808.
+- **Guida utente** sul sito, in inglese e in italiano: la griglia dei blocchi, ogni stile di
+  ampli e ogni blocco, le impostazioni dell'app standalone.
+
 ## 0.3.0-beta.2
 
 ### English
