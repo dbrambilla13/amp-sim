@@ -12,12 +12,11 @@ crate-type = ["cdylib", "lib"]
 
 [features]
 default = []
-# nih-plug's VST3 bindings are GPLv3: a VST3 build must be distributed under GPLv3 terms.
-vst3 = ["nih_plug/vst3"]
+vst3 = ["nice-plug/vst3"]
 # The plugin's own window outside a host, to look at it (`--backend dummy` needs no audio):
 # `cargo run -p amp-plugin --features standalone --example window -- --backend dummy`.
 # For playing, the app (`amp-app`) is the standalone.
-standalone = ["nih_plug/standalone"]
+standalone = ["nice-plug/standalone"]
 
 [[example]]
 name = "window"
@@ -25,9 +24,12 @@ required-features = ["standalone"]
 
 [dependencies]
 amp-core.workspace = true
-# `assert_process_allocs` aborts debug builds that allocate on the audio thread.
-nih_plug = { workspace = true, features = ["assert_process_allocs"] }
-nih_plug_egui.workspace = true
+# `assert_process_allocs` aborts debug builds that allocate on the audio thread;
+# `unsafe_flush_denormals` sets flush-to-zero during `process` (nih-plug always did).
+nice-plug = { workspace = true, features = ["editor", "assert_process_allocs", "unsafe_flush_denormals"] }
+nice-plug-egui.workspace = true
+# The same egui as nice-plug-egui and amp-ui-egui, so the workspace builds one copy.
+egui = { version = "0.37", default-features = false }
 amp-ir.workspace = true
 amp-ui.workspace = true
 amp-ui-egui.workspace = true

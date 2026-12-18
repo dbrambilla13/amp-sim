@@ -43,7 +43,7 @@ fn describe(name: String, configs: Vec<SupportedStreamConfigRange>) -> DeviceInf
         .filter(|&r| {
             configs
                 .iter()
-                .any(|c| (c.min_sample_rate().0..=c.max_sample_rate().0).contains(&r))
+                .any(|c| (c.min_sample_rate()..=c.max_sample_rate()).contains(&r))
         })
         .collect();
     DeviceInfo {
@@ -59,7 +59,7 @@ pub fn inputs() -> Vec<DeviceInfo> {
         .into_iter()
         .flatten()
         .filter_map(|d| {
-            let name = d.name().ok()?;
+            let name = device_name(&d)?;
             let configs: Vec<_> = d.supported_input_configs().ok()?.collect();
             (!configs.is_empty()).then(|| describe(name, configs))
         })
@@ -72,7 +72,7 @@ pub fn outputs() -> Vec<DeviceInfo> {
         .into_iter()
         .flatten()
         .filter_map(|d| {
-            let name = d.name().ok()?;
+            let name = device_name(&d)?;
             let configs: Vec<_> = d.supported_output_configs().ok()?.collect();
             (!configs.is_empty()).then(|| describe(name, configs))
         })
@@ -160,11 +160,16 @@ pub struct Engine {
     pub running: Running,
 }
 
+/// The name settings save a device by.
+fn device_name(d: &Device) -> Option<String> {
+    d.description().ok().map(|desc| desc.name().to_string())
+}
+
 fn find(devices: impl Iterator<Item = Device>, name: &Option<String>) -> Option<Device> {
     let name = name.as_ref()?;
     devices
         .into_iter()
-        .find(|d| d.name().is_ok_and(|n| n == *name))
+        .find(|d| device_name(d).is_some_and(|n| n == *name))
 }
 
 /// The config with the most channels at `rate`, preferring `f32` samples.
@@ -173,7 +178,7 @@ fn pick(
     rate: u32,
 ) -> Option<SupportedStreamConfigRange> {
     configs
-        .filter(|c| (c.min_sample_rate().0..=c.max_sample_rate().0).contains(&rate))
+        .filter(|c| (c.min_sample_rate()..=c.max_sample_rate()).contains(&rate))
         .max_by_key(|c| (c.channels(), c.sample_format() == SampleFormat::F32))
 }
 
@@ -192,18 +197,15 @@ impl Engine {
         )
         .or_else(|| host.default_output_device())
         .ok_or("No audio output device")?;
-        let input_name = input.name().unwrap_or_default();
-        let output_name = output.name().unwrap_or_default();
+        let input_name = device_name(&input).unwrap_or_default();
+        let output_name = device_name(&output).unwrap_or_default();
 
         let rate = match audio.sample_rate {
             Some(r) => r,
-            None => {
-                input
-                    .default_input_config()
-                    .map_err(|e| format!("{input_name}: {e}"))?
-                    .sample_rate()
-                    .0
-            }
+            None => input
+                .default_input_config()
+                .map_err(|e| format!("{input_name}: {e}"))?
+                .sample_rate(),
         };
         let in_cfg = pick(
             input
@@ -274,19 +276,19 @@ impl Engine {
         let attempt = |size: BufferSize| {
             let config = |channels| StreamConfig {
                 channels,
-                sample_rate: cpal::SampleRate(rate),
+                sample_rate: rate,
                 buffer_size: size,
             };
             let (in_state, out_state) = states();
             let i = build_input(
                 &input,
-                &config(in_channels),
+                config(in_channels),
                 in_cfg.sample_format(),
                 in_state,
             )?;
             let o = build_output(
                 &output,
-                &config(out_channels),
+                config(out_channels),
                 out_cfg.sample_format(),
                 out_state,
             )?;
@@ -463,12 +465,12 @@ impl OutputState {
 
 fn build_input(
     device: &Device,
-    config: &StreamConfig,
+    config: StreamConfig,
     format: SampleFormat,
     mut state: InputState,
 ) -> Result<cpal::Stream, String> {
     let shared = state.shared.clone();
-    let on_error = move |e: cpal::StreamError| shared.report(e);
+    let on_error = move |e: cpal::Error| shared.report(e);
     macro_rules! build {
         ($t:ty) => {
             device.build_input_stream(
@@ -490,12 +492,12 @@ fn build_input(
 
 fn build_output(
     device: &Device,
-    config: &StreamConfig,
+    config: StreamConfig,
     format: SampleFormat,
     mut state: OutputState,
 ) -> Result<cpal::Stream, String> {
     let shared = state.shared.clone();
-    let on_error = move |e: cpal::StreamError| shared.report(e);
+    let on_error = move |e: cpal::Error| shared.report(e);
     macro_rules! build {
         ($t:ty) => {
             device.build_output_stream(

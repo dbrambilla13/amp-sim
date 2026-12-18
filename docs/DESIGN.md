@@ -1043,7 +1043,7 @@ and scaled to unit energy (`amp_core::prepare_ir`, the same as `amp-cli`).
   first time, without a saved choice, the plugin takes the folder's first file.
 - **Cab** (id `cab`) switches the cabinet in or out with a 10 ms fade; when out, the
   convolution does not run.
-- The file is read and prepared off the audio thread: in the window, or in `initialize`
+- The file is read and prepared off the audio thread: in the window, or in `activate`
   (opening the project, sample rate change). The audio thread takes the new cabinet with
   `try_lock` and leaves the old one in the slot, which the window frees: it does not block
   and does not free memory.

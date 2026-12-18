@@ -468,9 +468,9 @@ fn menu_field(
     let response = interact(ui, d, rect, id, Sense::click());
     let popup = id.with("menu");
     if response.as_ref().is_some_and(Response::clicked) {
-        ui.memory_mut(|m| m.toggle_popup(popup));
+        egui::Popup::toggle_id(ui.ctx(), popup);
     }
-    let open = response.is_some() && ui.memory(|m| m.is_popup_open(popup));
+    let open = response.is_some() && egui::Popup::is_id_open(ui.ctx(), popup);
     let edge = if open || response.as_ref().is_some_and(Response::hovered) {
         ACCENT
     } else {
@@ -492,16 +492,14 @@ fn menu_field(
     p.line_segment([c + vec2(-u, -u / 2.0), c + vec2(0.0, u / 2.0)], stroke);
     p.line_segment([c + vec2(0.0, u / 2.0), c + vec2(u, -u / 2.0)], stroke);
     if let Some(response) = response {
-        egui::popup_below_widget(
-            ui,
-            popup,
-            &response,
-            PopupCloseBehavior::CloseOnClick,
-            |ui| {
+        egui::Popup::from_response(&response)
+            .id(popup)
+            .open_memory(None)
+            .close_behavior(PopupCloseBehavior::CloseOnClick)
+            .show(|ui| {
                 ui.set_min_width(rect.width());
                 menu(ui);
-            },
-        );
+            });
     }
 }
 

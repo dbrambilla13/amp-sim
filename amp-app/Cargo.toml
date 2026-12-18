@@ -16,9 +16,9 @@ amp-core.workspace = true
 amp-ir.workspace = true
 amp-ui.workspace = true
 amp-ui-egui.workspace = true
-cpal = "0.15"
-# The same egui as the plugin window (nih_plug_egui), so the workspace builds one copy.
-eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11"] }
+cpal = "0.18"
+# The same egui as the plugin window (nice-plug-egui), so the workspace builds one copy.
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11"] }
 rtrb = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

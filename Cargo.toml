@@ -6,7 +6,7 @@ default-members = ["amp-core", "amp-ir", "amp-ui", "amp-ui-egui", "amp-cli", "am
 [workspace.package]
 version = "0.3.0-beta.4"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.95"
 publish = false
 license = "GPL-3.0-or-later"
 repository = "https://github.com/dbrambilla13/amp-sim"
@@ -16,10 +16,13 @@ amp-core = { path = "amp-core" }
 amp-ir = { path = "amp-ir" }
 amp-ui = { path = "amp-ui" }
 amp-ui-egui = { path = "amp-ui-egui" }
-# Pinned: nih-plug is not on crates.io and its main branch moves.
-nih_plug = { git = "https://github.com/robbert-vdh/nih-plug", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683", default-features = false }
-nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683" }
-nih_plug_xtask = { git = "https://github.com/robbert-vdh/nih-plug", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683" }
+# nice-plug (ISC), the maintained fork of nih-plug: its VST3 export uses the MIT/Apache `vst3`
+# crate instead of the GPLv3 `vst3-sys`, so the plugin carries no copyleft dependency.
+# Exact versions: a framework update can change saved state or host behaviour, so it is a
+# deliberate change. Source: https://codeberg.org/RustAudio/nice-plug
+nice-plug = { version = "=0.4.2", default-features = false }
+nice-plug-egui = "=0.6.0"
+nice-plug-xtask = "=0.1.1"
 
 [profile.release]
 lto = "thin"

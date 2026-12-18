@@ -692,7 +692,8 @@ fn meter(ui: &mut egui::Ui, label: &str, level: f32) {
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
         for cab in &self.shared.cabs {
             cab.collect();
         }
@@ -711,10 +712,10 @@ impl eframe::App for App {
             .fill(BLACK)
             .inner_margin(egui::Margin::symmetric(MARGIN as i8, 0));
 
-        egui::TopBottomPanel::top("input")
-            .exact_height(BAR_H)
+        egui::Panel::top("input")
+            .exact_size(BAR_H)
             .frame(bar_frame)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.label(
                         RichText::new("OXIDIZE AMPS")
@@ -769,24 +770,24 @@ impl eframe::App for App {
                 });
             });
 
-        egui::TopBottomPanel::top("status")
-            .exact_height(STATUS_H)
+        egui::Panel::top("status")
+            .exact_size(STATUS_H)
             .frame(bar_frame)
-            .show(ctx, |ui| self.status_bar(ui));
+            .show(ui, |ui| self.status_bar(ui));
 
         if self.show_audio {
             let settings_frame = egui::Frame::new()
                 .fill(BLACK)
                 .inner_margin(egui::Margin::symmetric(MARGIN as i8, 10));
-            egui::TopBottomPanel::top("audio-settings")
+            egui::Panel::top("audio-settings")
                 .frame(settings_frame)
-                .show(ctx, |ui| self.audio_settings(ui));
+                .show(ui, |ui| self.audio_settings(ui));
         }
 
-        egui::TopBottomPanel::bottom("output")
-            .exact_height(BAR_H)
+        egui::Panel::bottom("output")
+            .exact_size(BAR_H)
             .frame(bar_frame)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     caption(ui, "SPEAKER LOAD");
                     ui.checkbox(&mut self.settings.amp.speaker_load, "")
@@ -820,7 +821,7 @@ impl eframe::App for App {
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BLACK).inner_margin(MARGIN))
-            .show(ctx, |ui| amp_ui_egui::chain(ui, self));
+            .show(ui, |ui| amp_ui_egui::chain(ui, self));
 
         self.apply();
         if self.restart_due(Instant::now()) {

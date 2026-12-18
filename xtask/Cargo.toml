@@ -7,4 +7,4 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-nih_plug_xtask.workspace = true
+nice-plug-xtask.workspace = true

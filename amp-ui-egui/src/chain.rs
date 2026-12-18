@@ -258,7 +258,7 @@ fn detail(item: Item, host: &dyn Host) -> String {
 
 /// Draw the chain in the space `ui` has left and apply what the musician does.
 pub fn chain(ui: &mut Ui, host: &mut dyn Host) {
-    let id = ui.id().with("amp-ui-chain");
+    let id = ui.scope_id().with("amp-ui-chain");
     let mut view: View = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let grid = host.grid();
     let layout = Layout::new(&grid);
@@ -1182,9 +1182,9 @@ fn empty(
     });
     let popup = id.with("menu");
     if response.as_ref().is_some_and(Response::clicked) {
-        ui.memory_mut(|m| m.toggle_popup(popup));
+        egui::Popup::toggle_id(ui.ctx(), popup);
     }
-    let open = live && ui.memory(|m| m.is_popup_open(popup));
+    let open = live && egui::Popup::is_id_open(ui.ctx(), popup);
     let colour = if !any {
         OFF
     } else if open || response.as_ref().is_some_and(Response::hovered) {
@@ -1217,12 +1217,11 @@ fn empty(
     };
     let response = response?.on_hover_text(hint);
     let mut chosen = None;
-    egui::popup_below_widget(
-        ui,
-        popup,
-        &response,
-        PopupCloseBehavior::CloseOnClick,
-        |ui| {
+    egui::Popup::from_response(&response)
+        .id(popup)
+        .open_memory(None)
+        .close_behavior(PopupCloseBehavior::CloseOnClick)
+        .show(|ui| {
             ui.set_min_width(180.0);
             ui.label(egui::RichText::new("ADD BLOCK").small().color(GREY));
             for kind in BlockKind::ALL {
@@ -1248,8 +1247,7 @@ fn empty(
                     chosen = Some(kind);
                 }
             }
-        },
-    );
+        });
     let mut g = *grid;
     let block = grid.free_copy(chosen?)?;
     g.place(block, row, col).then_some(g)

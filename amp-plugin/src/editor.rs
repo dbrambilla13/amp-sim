@@ -8,9 +8,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use nih_plug::prelude::*;
-use nih_plug_egui::egui::{self, RichText};
-use nih_plug_egui::{EguiState, create_egui_editor, widgets::ParamSlider};
+use egui::RichText;
+use nice_plug::context::gui::GuiContext;
+use nice_plug::prelude::*;
+use nice_plug_egui::baseview::HandlerError;
+use nice_plug_egui::{
+    EguiEditor, EguiEditorState, EguiNiceSettings, Frame, NiceEguiApp, RepaintNotifier,
+    create_egui_editor, widgets::ParamSlider,
+};
 
 use crate::{AmpParams, DelayType, InputChannel, PedalType, ReverbType, Style};
 use amp_core::{Archetype, Calibration};
@@ -24,13 +29,19 @@ const SLIDER_WIDTH: f32 = 180.0;
 /// How long the calibration's result stays on screen.
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
 
-pub fn default_state() -> Arc<EguiState> {
+/// The window's size: the rack at its natural size between the two bars.
+fn default_state() -> Arc<EguiEditorState> {
     let rack = amp_ui_egui::natural_size();
-    EguiState::from_size(
-        (rack.x + 2.0 * MARGIN).ceil() as u32,
-        (rack.y + 2.0 * BAR_H + 2.0 * MARGIN).ceil() as u32,
+    EguiEditorState::from_size(
+        nice_plug::editor::dpi::LogicalSize::new(
+            (rack.x + 2.0 * MARGIN).ceil(),
+            (rack.y + 2.0 * BAR_H + 2.0 * MARGIN).ceil(),
+        ),
+        1.0,
     )
 }
+
+pub type Editor = EguiEditor<App>;
 
 /// Which copy of each block bindings refer to ([`Host::select`]). Between frames the chain
 /// leaves it on the first copies, or on the block open in the module view: the bottom bar's
@@ -317,185 +328,221 @@ pub fn create(
     params: Arc<AmpParams>,
     shared: [Arc<CabShared>; CABS],
     levels: Arc<LevelShared>,
-) -> Option<Box<dyn Editor>> {
-    let gui = Gui {
-        dir: cab::ir_dir(),
-        irs: Vec::new(),
-        selected: Selected::default(),
-        message: None,
+) -> Option<Editor> {
+    let app = App {
+        params,
+        shared,
+        levels,
+        context: None,
+        gui: Gui {
+            dir: cab::ir_dir(),
+            irs: Vec::new(),
+            selected: Selected::default(),
+            message: None,
+        },
     };
     create_egui_editor(
-        params.editor_state.clone(),
-        gui,
-        |ctx, gui| {
-            amp_ui_egui::theme::apply(ctx);
-            gui.rescan();
-        },
-        move |ctx, setter, gui| {
-            for cab in &shared {
-                cab.collect();
-            }
-            if let Some(result) = levels.take_calibration() {
-                match result {
-                    Calibration::InputDb(db) => {
-                        setter.begin_set_parameter(&params.input_db);
-                        setter.set_parameter(&params.input_db, db);
-                        setter.end_set_parameter(&params.input_db);
-                    }
-                    Calibration::OutputChangeDb(db) => {
-                        let output = &params.amp(gui.selected.amp).chosen().output_db;
-                        let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
-                        setter.begin_set_parameter(output);
-                        setter.set_parameter(output, (output.value() + db).clamp(lo, hi));
-                        setter.end_set_parameter(output);
-                    }
-                    Calibration::Silent => {}
-                }
-                gui.message = Some((calibration_message(result), Instant::now()));
-            }
-            let listening = match levels.state() {
-                CalibrationState::Listening(progress) => Some(progress),
-                _ => None,
-            };
-            let listening_out = match levels.output_state() {
-                CalibrationState::Listening(progress) => Some(progress),
-                _ => None,
-            };
-            if listening.is_some() || listening_out.is_some() {
-                ctx.request_repaint();
-            }
-            let frame = egui::Frame::new()
-                .fill(amp_ui_egui::theme::BLACK)
-                .inner_margin(egui::Margin::symmetric(MARGIN as i8, 0));
-
-            egui::TopBottomPanel::top("input")
-                .exact_height(BAR_H)
-                .frame(frame)
-                .show(ctx, |ui| {
-                    ui.horizontal_centered(|ui| {
-                        ui.label(
-                            RichText::new("OXIDIZE AMPS")
-                                .strong()
-                                .size(17.0)
-                                .color(WHITE),
-                        );
-                        ui.add_space(24.0);
-                        caption(ui, "INPUT");
-                        ui.add(
-                            ParamSlider::for_param(&params.input_db, setter)
-                                .with_width(SLIDER_WIDTH),
-                        );
-                        match listening {
-                            Some(progress) => {
-                                let left = amp_core::CALIBRATION_SECONDS * (1.0 - progress);
-                                if ui
-                                    .button(
-                                        RichText::new(format!("Play! {left:.0} s")).color(ACCENT),
-                                    )
-                                    .on_hover_text("Strum as hard as you play")
-                                    .clicked()
-                                {
-                                    levels.start_calibration();
-                                }
-                            }
-                            None => {
-                                if ui
-                                    .button(RichText::new("AUTO").color(ACCENT))
-                                    .on_hover_text(
-                                        "Listen for a few seconds and set Input: \
-                                         strum as hard as you play",
-                                    )
-                                    .clicked()
-                                {
-                                    gui.message = None;
-                                    levels.start_calibration();
-                                }
-                            }
-                        }
-                        let note = match &gui.message {
-                            Some((text, at)) if at.elapsed() < MESSAGE_TIME => Some(text.clone()),
-                            _ => None,
-                        };
-                        if let Some(note) = note {
-                            ui.label(RichText::new(note).small().color(ACCENT));
-                        }
-                        // Right to left: added from the window's edge inwards.
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            choices(
-                                ui,
-                                setter,
-                                &params.input_channel,
-                                &[(InputChannel::Two, "IN 2"), (InputChannel::One, "IN 1")],
-                            );
-                            caption(ui, "GUITAR ON");
-                        });
-                    });
-                });
-
-            egui::TopBottomPanel::bottom("output")
-                .exact_height(BAR_H)
-                .frame(frame)
-                .show(ctx, |ui| {
-                    ui.horizontal_centered(|ui| {
-                        caption(ui, "SPEAKER LOAD");
-                        let mut load = params.speaker_load.value();
-                        if ui
-                            .checkbox(&mut load, "")
-                            .on_hover_text("Off when a real cabinet follows the amp")
-                            .changed()
-                        {
-                            setter.begin_set_parameter(&params.speaker_load);
-                            setter.set_parameter(&params.speaker_load, load);
-                            setter.end_set_parameter(&params.speaker_load);
-                        }
-                        ui.add_space(24.0);
-                        caption(ui, "OUTPUT");
-                        let k = params.amp(gui.selected.amp).chosen();
-                        ui.add(
-                            ParamSlider::for_param(&k.output_db, setter).with_width(SLIDER_WIDTH),
-                        );
-                        let label = match listening_out {
-                            Some(progress) => RichText::new(format!(
-                                "Play! {:.0} s",
-                                amp_core::CALIBRATION_SECONDS * (1.0 - progress)
-                            )),
-                            None => RichText::new("AUTO"),
-                        };
-                        if ui
-                            .button(label.color(ACCENT))
-                            .on_hover_text(
-                                "Listen for a few seconds and set Output to the common level: \
-                                 play as you will play",
-                            )
-                            .clicked()
-                        {
-                            gui.message = None;
-                            levels.start_output_calibration();
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            caption(
-                                ui,
-                                "Knobs: drag up or down, Shift for finer, double-click to reset",
-                            );
-                        });
-                    });
-                });
-
-            egui::CentralPanel::default()
-                .frame(
-                    egui::Frame::new()
-                        .fill(amp_ui_egui::theme::BLACK)
-                        .inner_margin(MARGIN),
-                )
-                .show(ctx, |ui| {
-                    let mut host = PluginHost {
-                        params: &params,
-                        setter,
-                        shared: &shared,
-                        gui,
-                    };
-                    amp_ui_egui::chain(ui, &mut host);
-                });
-        },
+        default_state(),
+        RepaintNotifier::new(),
+        EguiNiceSettings::new().with_tile("Oxidize Amps"),
+        app,
     )
+}
+
+/// The window: what it draws from, and the host's context once it is open.
+pub struct App {
+    params: Arc<AmpParams>,
+    shared: [Arc<CabShared>; CABS],
+    levels: Arc<LevelShared>,
+    context: Option<GuiContext>,
+    gui: Gui,
+}
+
+impl NiceEguiApp for App {
+    fn build(
+        &mut self,
+        ctx: egui::Context,
+        context: GuiContext,
+        _frame: &mut Frame,
+    ) -> Result<(), HandlerError> {
+        amp_ui_egui::theme::apply(&ctx);
+        self.gui.rescan();
+        self.context = Some(context);
+        Ok(())
+    }
+
+    fn editor_closed(&mut self) {
+        self.context = None;
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut Frame) {
+        let Some(context) = &self.context else {
+            return;
+        };
+        let setter = &context.param_setter();
+        let (params, shared, levels, gui) =
+            (&self.params, &self.shared, &self.levels, &mut self.gui);
+        let ctx = ui.ctx().clone();
+        for cab in shared {
+            cab.collect();
+        }
+        if let Some(result) = levels.take_calibration() {
+            match result {
+                Calibration::InputDb(db) => {
+                    setter.begin_set_parameter(&params.input_db);
+                    setter.set_parameter(&params.input_db, db);
+                    setter.end_set_parameter(&params.input_db);
+                }
+                Calibration::OutputChangeDb(db) => {
+                    let output = &params.amp(gui.selected.amp).chosen().output_db;
+                    let (lo, hi) = amp_core::OUTPUT_DB_RANGE;
+                    setter.begin_set_parameter(output);
+                    setter.set_parameter(output, (output.value() + db).clamp(lo, hi));
+                    setter.end_set_parameter(output);
+                }
+                Calibration::Silent => {}
+            }
+            gui.message = Some((calibration_message(result), Instant::now()));
+        }
+        let listening = match levels.state() {
+            CalibrationState::Listening(progress) => Some(progress),
+            _ => None,
+        };
+        let listening_out = match levels.output_state() {
+            CalibrationState::Listening(progress) => Some(progress),
+            _ => None,
+        };
+        if listening.is_some() || listening_out.is_some() {
+            ctx.request_repaint();
+        }
+        let frame = egui::Frame::new()
+            .fill(amp_ui_egui::theme::BLACK)
+            .inner_margin(egui::Margin::symmetric(MARGIN as i8, 0));
+
+        egui::Panel::top("input")
+            .exact_size(BAR_H)
+            .frame(frame)
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.label(
+                        RichText::new("OXIDIZE AMPS")
+                            .strong()
+                            .size(17.0)
+                            .color(WHITE),
+                    );
+                    ui.add_space(24.0);
+                    caption(ui, "INPUT");
+                    ui.add(
+                        ParamSlider::for_param(&params.input_db, setter).with_width(SLIDER_WIDTH),
+                    );
+                    match listening {
+                        Some(progress) => {
+                            let left = amp_core::CALIBRATION_SECONDS * (1.0 - progress);
+                            if ui
+                                .button(RichText::new(format!("Play! {left:.0} s")).color(ACCENT))
+                                .on_hover_text("Strum as hard as you play")
+                                .clicked()
+                            {
+                                levels.start_calibration();
+                            }
+                        }
+                        None => {
+                            if ui
+                                .button(RichText::new("AUTO").color(ACCENT))
+                                .on_hover_text(
+                                    "Listen for a few seconds and set Input: \
+                                     strum as hard as you play",
+                                )
+                                .clicked()
+                            {
+                                gui.message = None;
+                                levels.start_calibration();
+                            }
+                        }
+                    }
+                    let note = match &gui.message {
+                        Some((text, at)) if at.elapsed() < MESSAGE_TIME => Some(text.clone()),
+                        _ => None,
+                    };
+                    if let Some(note) = note {
+                        ui.label(RichText::new(note).small().color(ACCENT));
+                    }
+                    // Right to left: added from the window's edge inwards.
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        choices(
+                            ui,
+                            setter,
+                            &params.input_channel,
+                            &[(InputChannel::Two, "IN 2"), (InputChannel::One, "IN 1")],
+                        );
+                        caption(ui, "GUITAR ON");
+                    });
+                });
+            });
+
+        egui::Panel::bottom("output")
+            .exact_size(BAR_H)
+            .frame(frame)
+            .show(ui, |ui| {
+                ui.horizontal_centered(|ui| {
+                    caption(ui, "SPEAKER LOAD");
+                    let mut load = params.speaker_load.value();
+                    if ui
+                        .checkbox(&mut load, "")
+                        .on_hover_text("Off when a real cabinet follows the amp")
+                        .changed()
+                    {
+                        setter.begin_set_parameter(&params.speaker_load);
+                        setter.set_parameter(&params.speaker_load, load);
+                        setter.end_set_parameter(&params.speaker_load);
+                    }
+                    ui.add_space(24.0);
+                    caption(ui, "OUTPUT");
+                    let k = params.amp(gui.selected.amp).chosen();
+                    ui.add(ParamSlider::for_param(&k.output_db, setter).with_width(SLIDER_WIDTH));
+                    let label = match listening_out {
+                        Some(progress) => RichText::new(format!(
+                            "Play! {:.0} s",
+                            amp_core::CALIBRATION_SECONDS * (1.0 - progress)
+                        )),
+                        None => RichText::new("AUTO"),
+                    };
+                    if ui
+                        .button(label.color(ACCENT))
+                        .on_hover_text(
+                            "Listen for a few seconds and set Output to the common level: \
+                             play as you will play",
+                        )
+                        .clicked()
+                    {
+                        gui.message = None;
+                        levels.start_output_calibration();
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        caption(
+                            ui,
+                            "Knobs: drag up or down, Shift for finer, double-click to reset",
+                        );
+                    });
+                });
+            });
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(amp_ui_egui::theme::BLACK)
+                    .inner_margin(MARGIN),
+            )
+            .show(ui, |ui| {
+                let mut host = PluginHost {
+                    params,
+                    setter,
+                    shared,
+                    gui,
+                };
+                amp_ui_egui::chain(ui, &mut host);
+            });
+        // Host automation and the IR loader change what is drawn without any input event.
+        ctx.request_repaint_after(Duration::from_millis(50));
+    }
 }
