@@ -4,6 +4,11 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
+## 0.3.1
+
+- **Smooth plugin window on Mac**: in 0.3.0 the VST3's window could lag behind clicks and
+  knob drags. It redraws continuously again, as it did up to 0.3.0-beta.5.
+
 ## 0.3.0
 
 Everything new since 0.2.0, the previous stable version.
