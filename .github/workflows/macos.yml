@@ -32,10 +32,18 @@ jobs:
         with:
           targets: x86_64-apple-darwin,aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - name: Third-party notices, regenerated for this build
+        run: bash packaging/notices/generate.sh
       - name: Build the universal VST3
         run: cargo xtask bundle-universal amp-plugin --release --features vst3
       - name: Ad-hoc signature (Apple Silicon refuses unsigned code)
-        run: codesign --force --deep --sign - "target/bundled/Oxidize Amps.vst3"
+        run: |
+          mkdir -p "target/bundled/Oxidize Amps.vst3/Contents/Resources"
+          cp THIRD-PARTY-NOTICES "target/bundled/Oxidize Amps.vst3/Contents/Resources/THIRD-PARTY-NOTICES.txt"
+          codesign --force --deep --sign - "target/bundled/Oxidize Amps.vst3"
       - uses: actions/cache@v4
         id: validator
         with:
@@ -76,6 +84,8 @@ jobs:
           cp packaging/macos/Info.plist "Oxidize Amps.app/Contents/Info.plist"
           cp amp-sim-app "Oxidize Amps.app/Contents/MacOS/amp-sim-app"
           bash packaging/macos/icon.sh . "Oxidize Amps.app"
+          mkdir -p "Oxidize Amps.app/Contents/Resources"
+          cp THIRD-PARTY-NOTICES "Oxidize Amps.app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
           codesign --force --deep --sign - "Oxidize Amps.app"
       - name: Start the app and check it keeps running
         # The runner has no audio interface: the app must show that in its window and keep

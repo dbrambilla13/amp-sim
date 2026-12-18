@@ -125,10 +125,10 @@ impl App {
             selected: Selected::default(),
         };
         for copy in 0..CABS {
-            if app.settings.amp.cab(copy).1.is_empty() {
-                if let Some(first) = app.irs.first() {
-                    *app.settings.amp.cab_ir_mut(copy) = first.clone();
-                }
+            if app.settings.amp.cab(copy).1.is_empty()
+                && let Some(first) = app.irs.first()
+            {
+                *app.settings.amp.cab_ir_mut(copy) = first.clone();
             }
         }
         app.rescan();

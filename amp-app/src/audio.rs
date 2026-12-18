@@ -409,10 +409,10 @@ impl OutputState {
             .consumer
             .slots()
             .saturating_sub(4 * self.prime + frames);
-        if excess > 0 {
-            if let Ok(chunk) = self.consumer.read_chunk(excess) {
-                chunk.commit_all();
-            }
+        if excess > 0
+            && let Ok(chunk) = self.consumer.read_chunk(excess)
+        {
+            chunk.commit_all();
         }
 
         let mut peak = 0.0f32;

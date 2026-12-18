@@ -4,6 +4,17 @@ Each published version has a section here, `## X.Y.Z`, equal to the version in `
 the **Release** workflow copies it into the release notes and refuses to run without it. Write
 it for players, in English.
 
+## 0.3.0-beta.6
+
+Pre-release, with everything in 0.3.0-beta.5: the website still offers 0.2.0.
+
+- **New licence**: from this version Oxidize Amps is proprietary software, all rights
+  reserved (see `LICENSE.txt` in the package). Versions up to 0.3.0-beta.5 stay available under
+  the GNU GPL v3. The licences of the third-party components are in `THIRD-PARTY-NOTICES.txt`.
+- **New plugin framework** underneath (nice-plug, the maintained successor of the previous
+  one): same controls, same sound, saved projects open as before. The plugin window no longer
+  saves its size in the project; it always opens at its natural size.
+
 ## 0.3.0-beta.5
 
 Pre-release, with everything in 0.3.0-beta.4: the website still offers 0.2.0.

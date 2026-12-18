@@ -985,10 +985,11 @@ impl Plugin for AmpPlugin {
         }
         let channels = buffer.as_slice();
         if let Some((first, rest)) = channels.split_first_mut() {
-            if self.stereo_in && self.params.input_channel.value() == InputChannel::Two {
-                if let Some(second) = rest.first() {
-                    first.copy_from_slice(second);
-                }
+            if self.stereo_in
+                && self.params.input_channel.value() == InputChannel::Two
+                && let Some(second) = rest.first()
+            {
+                first.copy_from_slice(second);
             }
             self.levels.before(first, &self.level_shared);
             if let Some((second, others)) = rest.split_first_mut() {
@@ -1014,11 +1015,11 @@ impl AmpPlugin {
         shared.sample_rate.store(sample_rate, Ordering::Relaxed);
         let dir = cab::ir_dir();
         let mut name = self.params.cab_ir(copy);
-        if name.is_empty() {
-            if let Some(first) = cab::list_irs(&dir).into_iter().next() {
-                name = first;
-                self.params.set_cab_ir(copy, &name);
-            }
+        if name.is_empty()
+            && let Some(first) = cab::list_irs(&dir).into_iter().next()
+        {
+            name = first;
+            self.params.set_cab_ir(copy, &name);
         }
         // A load from the window that the audio thread has not taken yet is superseded.
         let pending = {

@@ -25,7 +25,7 @@ required-features = ["standalone"]
 [dependencies]
 amp-core.workspace = true
 # `assert_process_allocs` aborts debug builds that allocate on the audio thread;
-# `unsafe_flush_denormals` sets flush-to-zero during `process` (nih-plug always did).
+# `unsafe_flush_denormals` sets flush-to-zero during `process` (nih-plug, used before, always did).
 nice-plug = { workspace = true, features = ["editor", "assert_process_allocs", "unsafe_flush_denormals"] }
 nice-plug-egui.workspace = true
 # The same egui as nice-plug-egui and amp-ui-egui, so the workspace builds one copy.

@@ -31,7 +31,7 @@
       </a>
     </div>
     <div class="version" id="version">
-      <span>Free and open source · <a href="https://github.com/dbrambilla13/amp-sim/releases">all versions</a></span>
+      <span>Free download · <a href="https://github.com/dbrambilla13/amp-sim/releases">all versions</a></span>
     </div>
     <figure class="shot">
       <img src="rack.png" width="1624" height="344" alt="Oxidize Amps's window: overdrive, amp, cabinet, delay and reverb blocks between In and Out">
@@ -65,8 +65,8 @@
         <p>Load any impulse response (<code>.wav</code>). On Mac the installer fetches four free ones to start with.</p>
       </div>
       <div class="card">
-        <h3>Free software</h3>
-        <p>GPLv3, written in Rust. Read the code, change it, share it: <a href="https://github.com/dbrambilla13/amp-sim">github.com/dbrambilla13/amp-sim</a>.</p>
+        <h3>Free to download</h3>
+        <p>Plugin and app at no cost, for Mac and Windows. Written in Rust.</p>
       </div>
     </div>
   </section>
@@ -104,7 +104,7 @@
 </main>
 
 <footer>
-  <p>Oxidize Amps is free software under the <a href="https://github.com/dbrambilla13/amp-sim/blob/main/LICENSE">GNU GPL v3</a>.</p>
+  <p>Oxidize Amps © 2026 Daniele Brambilla. All rights reserved (<a href="https://github.com/dbrambilla13/amp-sim/blob/main/LICENSE">licence</a>). Versions up to 0.3.0-beta.5 were released under the GNU GPL v3.</p>
 
   <p><a href="https://github.com/dbrambilla13/amp-sim">Source</a> · <a href="https://github.com/dbrambilla13/amp-sim/releases">Releases</a> · <a href="https://github.com/dbrambilla13/amp-sim/issues">Report a problem</a></p>
 </footer>
@@ -135,7 +135,7 @@
     const v = escapeHtml(rel.tag_name);
     const url = escapeAttr(rel.html_url);
     document.getElementById("version").innerHTML =
-      `Version ${v} · ${when} · free and open source · <a href="https://github.com/${REPO}/releases">all versions</a>`;
+      `Version ${v} · ${when} · free download · <a href="https://github.com/${REPO}/releases">all versions</a>`;
     // Asset names changed with the project's name: link whatever the latest release holds.
     for (const a of rel.assets || []) {
       if (/-macOS\.zip$/.test(a.name)) document.getElementById("dl-mac").href = a.browser_download_url;
