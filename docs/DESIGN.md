@@ -575,7 +575,7 @@ all'ampli arriva circa 1 V.
 
 ## Pedale overdrive
 
-Davanti all'ampli c'è un overdrive verde ispirato al TS808 (`amp-core/src/overdrive.rs`), spento di default. È un blocco a sé (`amp-core/src/pedal.rs`), con il suo sovracampionamento (lo stesso fattore dell'ampli) e il trim d'ingresso dell'ampli per sentire la chitarra in volt come la sentirebbe l'ampli: così può stare ovunque nella riga, anche dopo l'ampli o la cassa.
+Davanti all'ampli c'è un overdrive, spento di default, con quattro tipi scelti da un menu a tendina sotto il nome: **Scream 808**, **Super Drive**, **Gold Horse** e **Blue Pre**, nomi che ricordano gli originali senza i loro marchi (sotto, «Altri tipi»). Lo Scream 808, il tipo di default, è ispirato al TS808 (`amp-core/src/overdrive.rs`), spento di default. È un blocco a sé (`amp-core/src/pedal.rs`), con il suo sovracampionamento (lo stesso fattore dell'ampli) e il trim d'ingresso dell'ampli per sentire la chitarra in volt come la sentirebbe l'ampli: così può stare ovunque nella riga, anche dopo l'ampli o la cassa.
 
 - Ingresso: passa alto a 20 Hz (il condensatore d'ingresso del pedale).
 - Stadio di clipping: l'operazionale non invertente con 4,7 kΩ e 56 nF verso massa (passa alto a circa 600 Hz: per questo il TS taglia i bassi e spinge i medi) e, in controreazione, 51 kΩ più il potenziometro Drive da 1 MΩ in parallelo a 51 pF e ai due diodi al silicio in antiparallelo. La tensione sulla controreazione si risolve con Newton a ogni campione (trapezi per i condensatori); l'uscita è l'ingresso più quella tensione, limitata dall'alimentazione a ±4,5 V. I diodi sono simmetrici: armoniche dispari.
@@ -584,7 +584,19 @@ Davanti all'ampli c'è un overdrive verde ispirato al TS808 (`amp-core/src/overd
 
 Il Drive segue una curva audio, il Tone la curva al quadrato descritta sopra e il Level una lineare; scorrono senza scatti, e con il pedale spento il segnale è identico a prima (test `overdrive_off_leaves_the_amp_untouched`). Nel plugin: interruttore Overdrive e manopole Drive, Tone e Level.
 
-Taratura: lo schema del TS808 dà la struttura; condensatore verso massa, potenziometro Drive, Tone e Level sono stati tarati su nove catture NAM di un TS9 vero a diverse posizioni delle manopole (TONE3000, fuori dal repo), con un segnale di prova a più livelli e frequenze. La distanza media (risposta, guadagno, armoniche) è scesa da 13,6 con i valori dello schema a 5,3. Il vecchio Tone (una quota di alti miscelata) non riusciva a scurire abbastanza: il pedale vero taglia molto sopra 1–2 kHz anche con il Tone a metà. Le prove a orecchio si fanno con `amp-cli render --od --od-drive --od-tone --od-level`.
+Taratura: lo schema del TS808 dà la struttura; condensatore verso massa, potenziometro Drive, Tone e Level sono stati tarati su nove catture NAM di un TS9 vero a diverse posizioni delle manopole (TONE3000, fuori dal repo), con un segnale di prova a più livelli e frequenze. La distanza media (risposta, guadagno, armoniche) è scesa da 13,6 con i valori dello schema a 5,3. Il vecchio Tone (una quota di alti miscelata) non riusciva a scurire abbastanza: il pedale vero taglia molto sopra 1–2 kHz anche con il Tone a metà. Le prove a orecchio si fanno con `amp-cli render --od --od-drive --od-tone --od-level --od-type`.
+
+### Altri tipi
+
+Gli altri tre tipi usano lo stesso circuito (`OverdriveValues` in `amp-core/src/overdrive.rs`) con altri valori e i pezzi che hanno intorno: uno stadio pulito prima dell'operazionale, un potenziometro nel ramo verso massa, diodi in controreazione in numero diverso nei due versi, diodi verso massa dopo l'operazionale, il pulito sommato dopo il clipping, e un Tone che può essere un passa basso mobile o uno shelf attivo sugli acuti. Le manopole restano le stesse tre (Drive, Tone, Level), come i controlli condivisi degli ampli.
+
+| Tipo | Riferimento | Cosa cambia rispetto allo Scream 808 |
+| --- | --- | --- |
+| Super Drive | Boss SD-1 | Drive da 1M con 33k fisso, 100 pF in parallelo, 47 nF verso massa (720 Hz); tre diodi, due in un verso e uno nell'altro: clipping asimmetrico, con armoniche pari. Tone più aperto (1–3,5 kHz) |
+| Gold Horse | Klon Centaur | Guadagno 1 + 422k / (17k + pot da 100k), da 4,6 a 26 nei medi, con 82 nF verso massa e 390 pF in controreazione (gobba verso 1 kHz); niente diodi in controreazione: satura sulle alimentazioni a ±4,5 V, poi diodi al germanio verso massa attraverso 1k. Il pulito si somma dopo, sempre meno salendo col Gain (seconda sezione del potenziometro), più un percorso fisso che tiene i bassi sotto i 106 Hz. Treble: shelf attivo da 408 Hz, da −8 a +18 dB. Il Drive qui è lineare |
+| Blue Pre | Xotic BB Preamp | Uno stadio a transistor (circa ×3) prima dell'operazionale, 100 nF verso massa (bassi più pieni), due diodi in serie per verso (più headroom, simmetrico), Tone come Treble attivo di ±15 dB intorno a 2 kHz; il Bass del pedale resta piatto |
+
+I valori vengono da schemi e analisi pubbliche e sono tipici, non misurati: non sono ancora tarati su catture NAM come lo Scream 808. Il Level di ogni tipo è tarato perché con tutte le manopole a ore 12 il pedale da solo abbia lo stesso volume RMS dello Scream 808 sulla DI di prova (entro 0,1 dB). Cambiare tipo con il pedale acceso lo sfuma via (circa 140 ms), scambia il circuito e lo sfuma di nuovo dentro. Nel plugin il tipo è il parametro `od_type` (id `green`, `yellow`, `gold`, `blue`, nell'ordine del menu; le copie hanno `od2_od_type` e così via), di default `green`: i progetti salvati prima suonano come prima.
 
 ## Delay
 

@@ -250,7 +250,8 @@ pub fn amp_subtitle(archetype: Archetype) -> &'static str {
     }
 }
 
-/// Reference: TS808 (Overdrive, Level, Tone, the check light and the switch).
+/// Reference: TS808 (Overdrive, Level, Tone, the check light and the switch), with a menu of
+/// the pedals under the name.
 const PEDAL_W: f32 = 176.0;
 const PEDAL_H: f32 = 360.0;
 
@@ -274,12 +275,18 @@ static PEDAL_DRAWING: [Shape; 3] = [
     },
 ];
 
-static PEDAL: [Control; 5] = [
+static PEDAL: [Control; 6] = [
     Control::widget(ControlKind::Led, "Check", Rect::new(65.0, 25.0, 75.0, 35.0))
         .bound(Binding::PedalOn),
     Control::knob("Drive", 54.0, 84.0, 20.0, Binding::PedalDrive),
     Control::knob("Level", 122.0, 84.0, 20.0, Binding::PedalLevel),
     Control::knob("Tone", 88.0, 156.0, 15.0, Binding::PedalTone),
+    Control::widget(
+        ControlKind::Menu,
+        "Type",
+        Rect::new(26.0, 230.0, PEDAL_W - 26.0, 254.0),
+    )
+    .bound(Binding::PedalType),
     Control::widget(
         ControlKind::Footswitch,
         "On",

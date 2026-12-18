@@ -634,6 +634,7 @@ mod tests {
         let plain = render_with(OverdriveControls::default(), &x, sr);
         let knobs = OverdriveControls {
             on: false,
+            kind: crate::OverdriveKind::Gold,
             drive: 1.0,
             tone: 0.0,
             level: 1.0,
@@ -654,8 +655,7 @@ mod tests {
         let pedal = OverdriveControls {
             on: true,
             drive: 0.8,
-            tone: 0.5,
-            level: 0.5,
+            ..OverdriveControls::default()
         };
         let driven = h3(&render_with(pedal, &x, sr));
         assert!(

@@ -24,7 +24,7 @@ use amp_ui_egui::theme::{ACCENT, ALERT, BLACK, GREY, OK, WHITE};
 use eframe::egui::{self, RichText};
 
 use audio::{DeviceInfo, Engine, Shared};
-use settings::{BUFFERS, DEFAULT_INPUT_DB, ReverbType, Settings};
+use settings::{BUFFERS, DEFAULT_INPUT_DB, PedalType, ReverbType, Settings};
 
 const DEFAULT_DEVICE: &str = "System default";
 const BAR_H: f32 = 48.0;
@@ -477,6 +477,7 @@ impl Host for App {
             },
             Binding::Jumped => f32::from(u8::from(model.jumped)),
             Binding::PedalOn => f32::from(u8::from(pedal.on)),
+            Binding::PedalType => binding.scale().travel(pedal.kind.index() as f32),
             Binding::PedalDrive => pedal.drive / 10.0,
             Binding::PedalTone => pedal.tone / 10.0,
             Binding::PedalLevel => pedal.level / 10.0,
@@ -538,6 +539,10 @@ impl Host for App {
             }
             Binding::Jumped => amp.model_mut(sel.amp).jumped = on,
             Binding::PedalOn => amp.pedal_mut(sel.pedal).on = on,
+            Binding::PedalType => {
+                amp.pedal_mut(sel.pedal).kind =
+                    PedalType::from_index(binding.scale().plain(value) as usize)
+            }
             Binding::PedalDrive => amp.pedal_mut(sel.pedal).drive = knob,
             Binding::PedalTone => amp.pedal_mut(sel.pedal).tone = knob,
             Binding::PedalLevel => amp.pedal_mut(sel.pedal).level = knob,

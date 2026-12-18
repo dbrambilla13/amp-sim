@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use amp_core::{
     Archetype, Controls, DelayControls, DelayKind, FilterControls, GateControls, OverdriveControls,
-    PathControls, ReverbControls, ReverbKind,
+    OverdriveKind, PathControls, ReverbControls, ReverbKind,
 };
 use amp_ir::{DELAYS, PEDALS, REVERBS, RigControls};
 use amp_ui::grid::MAX_ROWS;
@@ -131,6 +131,7 @@ impl Default for Knobs {
 #[serde(default)]
 pub struct Pedal {
     pub on: bool,
+    pub kind: PedalType,
     pub drive: f32,
     pub tone: f32,
     pub level: f32,
@@ -140,6 +141,7 @@ impl Default for Pedal {
     fn default() -> Self {
         Self {
             on: false,
+            kind: PedalType::default(),
             drive: 5.0,
             tone: 5.0,
             level: 5.0,
@@ -335,6 +337,46 @@ impl Default for Delay {
             feedback: d.feedback * 10.0,
             tone: d.tone * 10.0,
             mix: d.mix * 10.0,
+        }
+    }
+}
+
+/// The overdrive pedal's kind, as saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PedalType {
+    #[default]
+    Green,
+    Yellow,
+    Gold,
+    Blue,
+}
+
+impl PedalType {
+    /// In the order of the window's choice ([`amp_ui::PEDAL_KINDS`]).
+    const ALL: [PedalType; 4] = [
+        PedalType::Green,
+        PedalType::Yellow,
+        PedalType::Gold,
+        PedalType::Blue,
+    ];
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|&t| t == self).unwrap_or(0)
+    }
+
+    pub fn from_index(i: usize) -> Self {
+        Self::ALL.get(i).copied().unwrap_or_default()
+    }
+}
+
+impl From<PedalType> for OverdriveKind {
+    fn from(t: PedalType) -> Self {
+        match t {
+            PedalType::Green => OverdriveKind::Green,
+            PedalType::Yellow => OverdriveKind::Yellow,
+            PedalType::Gold => OverdriveKind::Gold,
+            PedalType::Blue => OverdriveKind::Blue,
         }
     }
 }
@@ -606,6 +648,7 @@ impl Amp {
                 let p = self.pedal(i);
                 OverdriveControls {
                     on: p.on && has(BlockKind::Overdrive, i),
+                    kind: p.kind.into(),
                     drive: p.drive / 10.0,
                     tone: p.tone / 10.0,
                     level: p.level / 10.0,

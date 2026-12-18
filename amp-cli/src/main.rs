@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use amp_core::{
     Amp, Archetype, Chain, Controls, Delay, DelayControls, DelayKind, Factor, OverdriveControls,
-    Pedal, Reverb, ReverbControls, ReverbKind,
+    OverdriveKind, Pedal, Reverb, ReverbControls, ReverbKind,
 };
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -195,6 +195,9 @@ struct Args {
     /// Overdrive level, 0 to 10.
     #[arg(long, default_value_t = 5.0)]
     od_level: f32,
+    /// Which overdrive pedal.
+    #[arg(long, value_enum, default_value = "green")]
+    od_type: OdType,
     /// Switch on the delay after the cabinet, of this kind.
     #[arg(long, value_enum)]
     delay: Option<DelayType>,
@@ -250,6 +253,26 @@ struct Args {
     /// Reverb Mix, 0–10.
     #[arg(long, default_value_t = 3.0)]
     rev_mix: f32,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+#[value(rename_all = "lower")]
+enum OdType {
+    Green,
+    Yellow,
+    Gold,
+    Blue,
+}
+
+impl From<OdType> for OverdriveKind {
+    fn from(t: OdType) -> Self {
+        match t {
+            OdType::Green => OverdriveKind::Green,
+            OdType::Yellow => OverdriveKind::Yellow,
+            OdType::Gold => OverdriveKind::Gold,
+            OdType::Blue => OverdriveKind::Blue,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -654,6 +677,7 @@ fn render(args: Args) -> Result<()> {
         jumped: args.jumped,
         overdrive: OverdriveControls {
             on: args.od,
+            kind: args.od_type.into(),
             drive: args.od_drive / 10.0,
             tone: args.od_tone / 10.0,
             level: args.od_level / 10.0,
