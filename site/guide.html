@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amp Sim: user guide · guida</title>
+<meta name="description" content="How Amp Sim works and what each amp style is modelled on. · Come funziona Amp Sim e da che cosa nasce ogni stile d'ampli.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M16 16 L16 8' stroke='%23f2b33d' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- Keep this page in step with the app: a change a player can see or hear updates it in the same PR (AGENTS.md). -->
+<div class="wrap">
+
+<header class="top">
+  <div class="brand"><a href="./" style="text-decoration:none"><b>AMP SIM</b></a> · <span lang="en">GUIDE</span><span lang="it">GUIDA</span></div>
+  <nav class="links"><a href="./" lang="en">Download</a><a href="./" lang="it">Scarica</a></nav>
+  <div class="langs" role="group" aria-label="Language / Lingua">
+    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+    <button type="button" data-set-lang="it" aria-pressed="false">IT</button>
+  </div>
+</header>
+
+<main class="guide">
+  <h1 lang="en">User guide</h1>
+  <h1 lang="it">Guida</h1>
+  <p lang="en">Amp Sim is a guitar amp computed from its circuit: tubes, tone controls, power amp, power supply and speaker load, stage by stage. Plugin (VST3) and standalone app share the same window and the same sound.</p>
+  <p lang="it">Amp Sim è un ampli per chitarra calcolato dal suo circuito: valvole, controlli di tono, finale, alimentazione e carico dell'altoparlante, stadio per stadio. Il plugin (VST3) e l'app standalone hanno la stessa finestra e lo stesso suono.</p>
+  <p class="toc">
+    <a href="#start" lang="en">Getting started</a><a href="#start" lang="it">Per iniziare</a> ·
+    <a href="#chain" lang="en">The chain</a><a href="#chain" lang="it">La catena</a> ·
+    <a href="#levels" lang="en">Levels</a><a href="#levels" lang="it">Livelli</a> ·
+    <a href="#amps" lang="en">The amps</a><a href="#amps" lang="it">Gli ampli</a> ·
+    <a href="#blocks" lang="en">The other blocks</a><a href="#blocks" lang="it">Gli altri blocchi</a> ·
+    <a href="#app" lang="en">Standalone app</a><a href="#app" lang="it">App standalone</a>
+  </p>
+
+  <section id="start">
+    <h2><span class="n">01</span><span lang="en">Getting started</span><span lang="it">Per iniziare</span></h2>
+    <ol lang="en">
+      <li>Install it (see <a href="./#install">Install</a>) and open the app, or add <b>VST3: Amp Sim</b> to a track with your guitar as its input.</li>
+      <li>Press <b>Auto</b> next to <b>Input</b> and strum as hard as you play for six seconds: the input is now set for your guitar and interface.</li>
+      <li>Pick an amp with the <b>Model</b> selector on the head, and an impulse response in the cabinet. Without a cabinet the sound is harsh.</li>
+      <li>Every knob starts at noon, which sounds typical of that amp, and all amps play at the same loudness there, so you can switch between them freely.</li>
+    </ol>
+    <ol lang="it">
+      <li>Installalo (vedi <a href="./#install">Installazione</a>) e apri l'app, oppure aggiungi <b>VST3: Amp Sim</b> a una traccia che ha la chitarra in ingresso.</li>
+      <li>Premi <b>Auto</b> accanto a <b>Input</b> e suona forte come suoni di solito per sei secondi: l'ingresso è regolato per la tua chitarra e la tua scheda audio.</li>
+      <li>Scegli l'ampli con il selettore <b>Model</b> sulla testata e un'impulse response nella cassa. Senza cassa il suono è aspro.</li>
+      <li>Tutte le manopole partono a ore 12, il suono tipico di quell'ampli, e lì tutti gli ampli suonano allo stesso volume: puoi passare dall'uno all'altro liberamente.</li>
+    </ol>
+  </section>
+
+  <section id="chain">
+    <h2><span class="n">02</span><span lang="en">The chain</span><span lang="it">La catena</span></h2>
+    <ul lang="en">
+      <li>The window is a grid of blocks between <b>In</b> and <b>Out</b>; the signal flows left to right.</li>
+      <li><b>Click</b> a block to open its panel; click the blurred chain around it to go back.</li>
+      <li><b>Drag</b> a block to another cell to change the order. The <b>+</b> of an empty cell adds a block, <b>×</b> takes it out.</li>
+      <li>The <b>light</b> on a block switches it off: off is always a clean bypass, the amp too.</li>
+      <li><b>Branches</b>: after any block the signal can split into up to three parallel rows that merge back before Out, each with its own <b>level</b> and <b>pan</b>. Add or remove columns and branches with <b>+</b> and <b>−</b>.</li>
+      <li><b>Copies</b>: up to 4 overdrives, 2 amps, 2 cabinets, 4 delays and 4 reverbs, each with its own settings.</li>
+      <li><b>Knobs</b>: drag up or down (hold Shift for finer steps); double-click goes back to the default. A knob drawn fainter is not on the original amp's panel: it was added so every amp has the same set of controls.</li>
+    </ul>
+    <ul lang="it">
+      <li>La finestra è una griglia di blocchi tra <b>In</b> e <b>Out</b>; il segnale va da sinistra a destra.</li>
+      <li>Un <b>clic</b> su un blocco apre il suo pannello; un clic sulla catena sfocata intorno torna indietro.</li>
+      <li>Si <b>trascina</b> un blocco in un'altra cella per cambiare l'ordine. Il <b>+</b> di una cella vuota aggiunge un blocco, la <b>×</b> lo toglie.</li>
+      <li>La <b>spia</b> di un blocco lo spegne: spento è sempre un bypass pulito, anche l'ampli.</li>
+      <li><b>Rami</b>: dopo qualunque blocco il segnale può dividersi in fino a tre righe parallele che si riuniscono prima dell'Out, ognuna con il suo <b>livello</b> e <b>pan</b>. Colonne e rami si aggiungono e tolgono con <b>+</b> e <b>−</b>.</li>
+      <li><b>Copie</b>: fino a 4 overdrive, 2 ampli, 2 casse, 4 delay e 4 riverberi, ognuno con le sue regolazioni.</li>
+      <li><b>Manopole</b>: trascina in su o in giù (con Maiusc per passi più fini); il doppio clic torna al valore iniziale. Una manopola disegnata più tenue non c'è sul pannello dell'ampli originale: è stata aggiunta perché tutti gli ampli abbiano gli stessi controlli.</li>
+    </ul>
+  </section>
+
+  <section id="levels">
+    <h2><span class="n">03</span><span lang="en">Levels</span><span lang="it">Livelli</span></h2>
+    <ul lang="en">
+      <li><b>Input</b> brings your interface's level to the level of a real guitar at a real amp's input. It decides how hard the amp is driven, like your picking hand: set it once with <b>Auto</b> and leave it.</li>
+      <li><b>Output</b> only changes the volume, never the sound. Its <b>Auto</b> listens for a few seconds and brings the result to a common level.</li>
+      <li>The <b>IN</b> and <b>OUT</b> meters turn red when the signal clips.</li>
+      <li><b>Gain</b> (or Volume, Pre-amp, Preamp, depending on the amp) sets the preamp's distortion; <b>Master</b> drives the power amp, where compression and supply sag come from.</li>
+    </ul>
+    <ul lang="it">
+      <li><b>Input</b> porta il livello della scheda audio a quello di una chitarra vera all'ingresso di un ampli vero. Decide quanto viene spinto l'ampli, come la mano destra: regolalo una volta con <b>Auto</b> e lascialo.</li>
+      <li><b>Output</b> cambia solo il volume, mai il suono. Il suo <b>Auto</b> ascolta qualche secondo e porta il risultato a un livello comune.</li>
+      <li>I meter <b>IN</b> e <b>OUT</b> diventano rossi quando il segnale satura.</li>
+      <li><b>Gain</b> (o Volume, Pre-amp, Preamp, secondo l'ampli) regola la distorsione del preamplificatore; <b>Master</b> spinge il finale, da cui vengono compressione e sag dell'alimentazione.</li>
+    </ul>
+  </section>
+
+  <section id="amps">
+    <h2><span class="n">04</span><span lang="en">The amps</span><span lang="it">Gli ampli</span></h2>
+    <p lang="en">Each style is built from the circuit of a well-known kind of amp: the same stages, the same tone stack, the same power tubes. They are inspired by those amps, not copies of a product.</p>
+    <p lang="it">Ogni stile è costruito dal circuito di un tipo di ampli noto: gli stessi stadi, lo stesso tone stack, le stesse valvole finali. Sono ispirati a quegli ampli, non copie di un prodotto.</p>
+
+    <div class="card">
+      <h3>British Chime <small>EL84</small></h3>
+      <p lang="en">A 1960s British combo with EL84 power tubes and no negative feedback: bright, jangly, with a chime that breaks up early and stays articulate. <b>Cut</b> works backwards from Presence: turning it up darkens the power amp's highs.</p>
+      <p lang="it">Un combo britannico anni '60 con finali EL84 e senza controreazione: brillante, scampanellante, con un chime che si sporca presto e resta definito. <b>Cut</b> lavora al contrario della Presence: alzandolo scurisce gli alti del finale.</p>
+      <p class="knobs">Volume · Treble · Mid* · Bass · Cut · Master</p>
+    </div>
+    <div class="card">
+      <h3>American Clean <small>6L6</small></h3>
+      <p lang="en">A 1960s American combo with four 6L6s and negative feedback: lots of clean headroom, deep lows, scooped mids, sparkling highs. The pedal platform.</p>
+      <p lang="it">Un combo americano anni '60 con quattro 6L6 e controreazione: tanto headroom pulito, bassi profondi, medi scavati, alti cristallini. La base ideale per i pedali.</p>
+      <p class="knobs">Volume · Treble · Middle · Bass · Presence* · Master*</p>
+    </div>
+    <div class="card">
+      <h3>British Crunch <small>EL34</small></h3>
+      <p lang="en">A late-1960s British 100 W head without a master volume: two cascaded preamp stages and EL34s, the classic rock crunch that grows with your picking. <b>Jumper</b> feeds the guitar to both channels, as with the two inputs linked by a cable: fuller and louder.</p>
+      <p lang="it">Una testata britannica da 100 W di fine anni '60 senza master: due stadi di preamplificatore in cascata ed EL34, il crunch rock classico che cresce con la pennata. <b>Jumper</b> manda la chitarra a tutti e due i canali, come con i due ingressi collegati da un cavo: più pieno e più forte.</p>
+      <p class="knobs">Presence · Bass · Middle · Treble · Master* · Volume I · Jumper</p>
+    </div>
+    <div class="card">
+      <h3>British Lead <small>EL34</small></h3>
+      <p lang="en">An early-1980s British master-volume head: the same family as British Crunch with an extra clipping stage, so it is tighter, more compressed and higher in gain. Hard rock and classic metal.</p>
+      <p lang="it">Una testata britannica con master dei primi anni '80: la stessa famiglia del British Crunch con uno stadio di clipping in più, quindi più compatta, compressa e con più gain. Hard rock e metal classico.</p>
+      <p class="knobs">Presence · Bass · Middle · Treble · Master · Pre-amp</p>
+    </div>
+    <div class="card">
+      <h3>Boutique Crunch <small>EL34</small></h3>
+      <p lang="en">A hand-built boutique head of the 1980s, from country rock to classic rock: the tone stack comes right after the first tube, so <b>Treble</b> also decides how hard the next stages are driven. Very touch-sensitive, it cleans up with the guitar's volume.</p>
+      <p lang="it">Una testata boutique fatta a mano negli anni '80, dal country rock al rock classico: il tone stack viene subito dopo la prima valvola, quindi <b>Treble</b> decide anche quanto vengono spinti gli stadi successivi. Molto sensibile al tocco, pulisce con il volume della chitarra.</p>
+      <p class="knobs">Volume · Treble · Middle · Bass · Presence · Master</p>
+    </div>
+    <div class="card">
+      <h3>Modern High Gain <small>6L6</small></h3>
+      <p lang="en">The lead channel of a 1990s American high-gain head: four cascaded preamp stages and four 6L6s, tight lows and a lot of saturation for modern metal. <b>Pre Gain</b> sets the distortion, <b>Post Gain</b> drives the power amp.</p>
+      <p lang="it">Il canale lead di una testata americana ad alto guadagno degli anni '90: quattro stadi di preamplificatore in cascata e quattro 6L6, bassi stretti e tanta saturazione per il metal moderno. <b>Pre Gain</b> regola la distorsione, <b>Post Gain</b> spinge il finale.</p>
+      <p class="knobs">Pre Gain · Low · Mid · High · Post Gain · Presence</p>
+    </div>
+    <div class="card">
+      <h3>American Lead <small>6L6</small></h3>
+      <p lang="en">The overdrive channel of a hand-built Californian high-gain head of the 1980s: four preamp stages with a cold clipper and four 6L6s with heavy feedback. A smooth, singing lead sound with a lot of sustain.</p>
+      <p lang="it">Il canale overdrive di una testata californiana ad alto guadagno fatta a mano negli anni '80: quattro stadi di preamplificatore con un cold clipper e quattro 6L6 con molta controreazione. Un suono solista liscio e cantato, con tanto sustain.</p>
+      <p class="knobs">Preamp · Bass · Middle · Treble · Master · Presence</p>
+    </div>
+    <div class="card">
+      <h3>Boutique Lead <small>EL34</small></h3>
+      <p lang="en">A modern hot-rodded British 50 W: a tight, aggressive three-stage cascade and two EL34s. The British crunch pushed into modern rock, with more gain and focus.</p>
+      <p lang="it">Un 50 W britannico moderno modificato: una cascata di tre stadi compatta e aggressiva e due EL34. Il crunch britannico spinto verso il rock moderno, con più gain e più definizione.</p>
+      <p class="knobs">Presence · Bass · Middle · Treble · Volume · Gain</p>
+    </div>
+    <p lang="en">* added control, not on the original panel (drawn fainter). All amps run into a simulated speaker load, so the power amp reacts to the speaker as it would in a real cabinet. Leave <b>Speaker load</b> on (in the app it is in the bottom bar, in the plugin among the host parameters); switch it off only when a real cabinet follows the amp.</p>
+    <p lang="it">* controllo aggiunto, non c'è sul pannello originale (disegnato più tenue). Tutti gli ampli lavorano su un carico di altoparlante simulato, così il finale reagisce all'altoparlante come in una cassa vera. Lascia acceso <b>Speaker load</b> (nell'app è nella barra in basso, nel plugin tra i parametri dell'host); spegnilo solo quando dopo l'ampli c'è una cassa vera.</p>
+  </section>
+
+  <section id="blocks">
+    <h2><span class="n">05</span><span lang="en">The other blocks</span><span lang="it">Gli altri blocchi</span></h2>
+    <div class="card">
+      <h3>In</h3>
+      <p lang="en">A <b>noise gate</b>, off by default: it mutes the hiss between notes. <b>Threshold</b> sets the level below which it closes, <b>Release</b> how fast.</p>
+      <p lang="it">Un <b>noise gate</b>, spento di default: zittisce il fruscio tra una nota e l'altra. <b>Threshold</b> è il livello sotto cui chiude, <b>Release</b> quanto in fretta.</p>
+    </div>
+    <div class="card">
+      <h3>Overdrive</h3>
+      <p lang="en">A pedal in front of the amp, modelled on the classic green mid-boost overdrive: it adds clipped mids on top of your clean signal and tightens the lows of the amp behind it. <b>Drive</b>, <b>Tone</b>, <b>Level</b>. Try it with Drive low and Level high to push an amp that is already crunchy.</p>
+      <p lang="it">Un pedale davanti all'ampli, modellato sul classico overdrive verde che spinge i medi: aggiunge medi saturati al segnale pulito e stringe i bassi dell'ampli dietro. <b>Drive</b>, <b>Tone</b>, <b>Level</b>. Prova Drive basso e Level alto per spingere un ampli già in crunch.</p>
+    </div>
+    <div class="card">
+      <h3 lang="en">Cabinet</h3><h3 lang="it">Cassa</h3>
+      <p lang="en">Plays a measured impulse response (<code>.wav</code>) of a miked cabinet. Put IRs in <code>Music/Amp Sim/IR</code>, then choose one from the list (<b>Rescan</b> reads the folder again, <b>Folder</b> opens it).</p>
+      <p lang="it">Suona un'impulse response misurata (<code>.wav</code>) di una cassa microfonata. Metti gli IR in <code>Musica/Amp Sim/IR</code>, poi sceglili dall'elenco (<b>Rescan</b> rilegge la cartella, <b>Folder</b> la apre).</p>
+    </div>
+    <div class="card">
+      <h3>Delay</h3>
+      <p lang="en">After the cabinet, so the repeats stay clean of the amp's distortion. Three types: <b>Analog</b> (a bucket-brigade pedal, 20–600 ms: darker repeats as the time gets longer), <b>Tape</b> (a tape echo, 50–1000 ms: saturation, wow and flutter, pitch that slides when you turn Time), <b>Digital</b> (clean, up to 2 s). <b>Time</b>, <b>Feedback</b> (how many repeats), <b>Tone</b>, <b>Mix</b>. Switching it off lets the last repeats fade out.</p>
+      <p lang="it">Dopo la cassa, così le ripetizioni restano fuori dalla distorsione dell'ampli. Tre tipi: <b>Analog</b> (un pedale bucket-brigade, 20–600 ms: ripetizioni più scure man mano che il tempo si allunga), <b>Tape</b> (un'eco a nastro, 50–1000 ms: saturazione, wow e flutter, intonazione che scivola quando giri Time), <b>Digital</b> (pulito, fino a 2 s). <b>Time</b>, <b>Feedback</b> (quante ripetizioni), <b>Tone</b>, <b>Mix</b>. Spegnendolo, le ultime ripetizioni sfumano da sole.</p>
+    </div>
+    <div class="card">
+      <h3 lang="en">Reverb</h3><h3 lang="it">Riverbero</h3>
+      <p lang="en">Four types: <b>Spring</b> (the tube-driven spring tank of a 1960s American amp, with its drip and splash), <b>Room</b>, <b>Plate</b> and <b>Hall</b>. <b>Decay</b>, <b>Tone</b>, <b>Mix</b>. A reverb at the end of the main row, after every branch has merged, is stereo; anywhere else it is mono, like a reverb pedal.</p>
+      <p lang="it">Quattro tipi: <b>Spring</b> (la vasca a molle pilotata da valvole di un ampli americano anni '60, con il suo gocciolio e lo «splash»), <b>Room</b>, <b>Plate</b> e <b>Hall</b>. <b>Decay</b>, <b>Tone</b>, <b>Mix</b>. Un riverbero in fondo alla riga principale, dopo che tutti i rami si sono uniti, è stereo; altrove è mono, come un pedale riverbero.</p>
+    </div>
+    <div class="card">
+      <h3>Out</h3>
+      <p lang="en">A <b>high-pass</b> (20–400 Hz) and a <b>low-pass</b> (2–20 kHz) filter, both off by default, to trim the rumble and fizz a miked cabinet would not carry.</p>
+      <p lang="it">Un filtro <b>passa-alto</b> (20–400 Hz) e uno <b>passa-basso</b> (2–20 kHz), spenti di default, per togliere il rombo e la frizzantezza che una cassa microfonata non porterebbe.</p>
+    </div>
+  </section>
+
+  <section id="app">
+    <h2><span class="n">06</span><span lang="en">Standalone app</span><span lang="it">App standalone</span></h2>
+    <ul lang="en">
+      <li><b>Audio settings</b> (top) chooses the input and output devices, which input carries the guitar, the outputs, sample rate and buffer size. A smaller buffer means less latency but more CPU.</li>
+      <li>The <b>CPU</b> meter shows how much of each buffer's time the processing takes; above 80% it turns red, close to dropouts: raise the buffer size.</li>
+      <li>Your settings are saved and come back the next time you open the app.</li>
+    </ul>
+    <ul lang="it">
+      <li><b>Audio settings</b> (in alto) sceglie i dispositivi di ingresso e uscita, l'ingresso della chitarra, le uscite, la sample rate e la dimensione del buffer. Un buffer più piccolo vuol dire meno latenza ma più CPU.</li>
+      <li>Il meter <b>CPU</b> mostra quanto del tempo di ogni buffer serve per il calcolo; sopra l'80% diventa rosso, vicino alle interruzioni: alza il buffer.</li>
+      <li>Le impostazioni vengono salvate e tornano alla prossima apertura dell'app.</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <p><a href="./" lang="en">Home</a><a href="./" lang="it">Home</a> · <a href="https://github.com/dbrambilla13/amp-sim/releases">Releases</a> · <a href="https://github.com/dbrambilla13/amp-sim/issues" lang="en">Report a problem</a><a href="https://github.com/dbrambilla13/amp-sim/issues" lang="it">Segnala un problema</a></p>
+</footer>
+
+</div>
+<script src="lang.js"></script>
+</body>
+</html>
