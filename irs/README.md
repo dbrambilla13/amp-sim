@@ -2,7 +2,7 @@
 
 Questa cartella è ignorata da git, tranne questo file e `fetch.sh`. Gli IR servono solo a
 generare i WAV di prova con `amp-cli --cab`. Il plugin e l'app leggono gli IR da un'altra
-cartella, `~/Music/Amp Sim/IR` (vedi `docs/MAC.md`).
+cartella, `~/Music/Oxidize Amps/IR` (vedi `docs/MAC.md`).
 
 ```sh
 irs/fetch.sh                                   # scarica i quattro IR e ne verifica l'hash

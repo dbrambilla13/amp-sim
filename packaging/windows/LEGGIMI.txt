@@ -1,4 +1,4 @@
-Amp Sim per Windows (64 bit)                       English: README.txt
+Oxidize Amps per Windows (64 bit)                       English: README.txt
 ============================
 
 Plugin VST3 e app standalone. Software libero sotto licenza GPLv3 (LICENSE.txt):
@@ -6,14 +6,14 @@ il codice è su https://github.com/dbrambilla13/amp-sim
 
 Plugin
 ------
-Copia la cartella «Amp Sim.vst3» (tutta la cartella) in
+Copia la cartella «Oxidize Amps.vst3» (tutta la cartella) in
   C:\Program Files\Common Files\VST3
 (Windows chiede il permesso di amministratore). In Reaper: Options › Preferences ›
-Plug-ins › VST › Re-scan, poi FX › «VST3: Amp Sim».
+Plug-ins › VST › Re-scan, poi FX › «VST3: Oxidize Amps».
 
 App
 ---
-«Amp Sim.exe» si avvia senza installazione: mettila dove vuoi (per esempio sul Desktop).
+«Oxidize Amps.exe» si avvia senza installazione: mettila dove vuoi (per esempio sul Desktop).
 Se Windows mostra «Windows ha protetto il PC», premi «Ulteriori informazioni» e poi
 «Esegui comunque»: succede perché il programma non è firmato con un certificato.
 Scegli la scheda audio in «Audio settings». L'app usa l'audio di Windows (WASAPI), non ASIO:
@@ -22,11 +22,13 @@ se la latenza è alta, usa il plugin in Reaper con il driver ASIO della scheda.
 Casse (IR)
 ----------
 Senza cassa il suono è aspro. Plugin e app leggono i file .wav dalla cartella
-  Musica\Amp Sim\IR   (%USERPROFILE%\Music\Amp Sim\IR)
+  Musica\Oxidize Amps\IR   (%USERPROFILE%\Music\Oxidize Amps\IR)
 che creano da soli: il pulsante «Folder» la apre. Mettici gli IR che vuoi, premi ↻ e
 scegli il file nel menu. Quattro IR gratuiti adatti (non possiamo ridistribuirli):
 https://github.com/fnpngn/IR, cartelle DYNAX e 0Miscellaneous.
 
 Aggiornare
 ----------
-Scarica la versione nuova dal sito e sostituisci la cartella «Amp Sim.vst3» e «Amp Sim.exe».
+Scarica la versione nuova dal sito e sostituisci la cartella «Oxidize Amps.vst3» e «Oxidize Amps.exe».
+Avevi Amp Sim (il vecchio nome)? Cancella la cartella «Amp Sim.vst3» e «Amp Sim.exe»:
+i progetti salvati e gli IR funzionano anche con Oxidize Amps.

@@ -1,6 +1,6 @@
 [package]
 name = "amp-app"
-description = "Amp Sim as a standalone app: its own audio settings (devices, input channel, outputs, sample rate, buffer) and window."
+description = "Oxidize Amps as a standalone app: its own audio settings (devices, input channel, outputs, sample rate, buffer) and window."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

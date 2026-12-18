@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Pack the source of a commit into a zip that installs Amp Sim on a Mac with no GitHub
-# account: unzip it and open "Installa Amp Sim.command", which runs install.sh --source on the
+# Pack the source of a commit into a zip that installs Oxidize Amps on a Mac with no GitHub
+# account: unzip it and open "Installa Oxidize Amps.command", which runs install.sh --source on the
 # source inside. Runs on Linux or macOS, from anywhere in the repository.
 #
 #   bash packaging/macos/pack.sh [REV] [OUT_DIR]     # default: HEAD, the current directory
@@ -21,9 +21,9 @@ mkdir -p "$dir/codice"
 git -C "$root" archive --format=tar "$rev" | tar -x -C "$dir/codice"
 git -C "$root" log -1 --date=short --format='%h del %ad: %s' "$rev" >"$dir/codice/COMMIT"
 
-cat >"$dir/Installa Amp Sim.command" <<'EOF'
+cat >"$dir/Installa Oxidize Amps.command" <<'EOF'
 #!/bin/bash
-# Builds and installs Amp Sim from the source next to this file. No GitHub account needed.
+# Builds and installs Oxidize Amps from the source next to this file. No GitHub account needed.
 here="$(cd "$(dirname "$0")" && pwd)"
 bash "$here/codice/packaging/macos/install.sh" --source "$here/codice" "$@"
 status=$?
@@ -31,17 +31,17 @@ echo
 read -n 1 -s -r -p "Premi un tasto per chiudere questa finestra."
 exit $status
 EOF
-chmod +x "$dir/Installa Amp Sim.command"
+chmod +x "$dir/Installa Oxidize Amps.command"
 
 cat >"$dir/LEGGIMI.txt" <<EOF
-Amp Sim, commit $(cat "$dir/codice/COMMIT")
+Oxidize Amps, commit $(cat "$dir/codice/COMMIT")
 
-Doppio clic su «Installa Amp Sim.command»: compila e installa il plugin VST3, l'app e gli IR.
+Doppio clic su «Installa Oxidize Amps.command»: compila e installa il plugin VST3, l'app e gli IR.
 La prima volta installa Rust e ci mette qualche minuto; i pacchetti successivi
 ricompilano solo quello che è cambiato.
 
 Se il Mac non lo apre («sviluppatore non identificato»), apri il Terminale e scrivi
-bash seguito da uno spazio, trascina dentro il file «Installa Amp Sim.command» e premi Invio.
+bash seguito da uno spazio, trascina dentro il file «Installa Oxidize Amps.command» e premi Invio.
 EOF
 
 mkdir -p "$out"

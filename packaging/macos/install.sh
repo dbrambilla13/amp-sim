@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install (or update) Amp Sim on a Mac: the VST3 plugin, the standalone app and four free
+# Install (or update) Oxidize Amps on a Mac: the VST3 plugin, the standalone app and four free
 # cabinet IRs. By default it builds them here from the source of `main` (macOS minutes on
 # GitHub Actions count ten times on a private repository, so we do not spend them); `--ci`
 # takes the latest green build of the "macOS VST3" workflow instead; `--source DIR` builds a
@@ -14,13 +14,13 @@
 #   bash install.sh --ci               # download main's build from GitHub Actions
 #   bash install.sh --source DIR       # build the source in DIR (a package from pack.sh)
 #   bash install.sh --release          # download and install the latest released version
-#   bash install.sh --bundles DIR      # install Amp Sim.vst3 and Amp Sim.app found in DIR
+#   bash install.sh --bundles DIR      # install Oxidize Amps.vst3 and Oxidize Amps.app found in DIR
 #   bash install.sh --no-app           # also --no-vst3, --no-irs
 #
-# The release zip (Amp-Sim-macOS.zip) holds this script and an "Install Amp Sim.command" that
+# The release zip (Oxidize-Amps-macOS.zip) holds this script and an "Install Oxidize Amps.command" that
 # runs it with `--bundles` on the folder it is in.
 #
-# A package made by `packaging/macos/pack.sh` holds the source and an "Installa Amp Sim.command"
+# A package made by `packaging/macos/pack.sh` holds the source and an "Installa Oxidize Amps.command"
 # that runs this script with `--source`: no GitHub account is needed. Its builds share one
 # target directory in ~/Library/Caches/amp-sim/target, so a newer package rebuilds only what
 # changed.
@@ -37,7 +37,9 @@ set -euo pipefail
 REPO="dbrambilla13/amp-sim"
 WORKFLOW="macos.yml"
 VST3_DIR="$HOME/Library/Audio/Plug-Ins/VST3"
-IR_DIR="$HOME/Music/Amp Sim/IR"
+IR_DIR="$HOME/Music/Oxidize Amps/IR"
+# The project's old name: its bundles are removed and its IR folder moved on install.
+OLD="Amp Sim"
 
 SRC="$HOME/Library/Caches/amp-sim/src"
 
@@ -72,7 +74,7 @@ done
 [ "$from_ci" = 0 ] || [ "$branch" = main ] || { echo "--ci prende solo le build di main" >&2; exit 2; }
 if [ -n "$source_dir" ]; then
   [ "$from_ci" = 0 ] && [ "$branch" = main ] || { echo "--source non va con --ci o --branch" >&2; exit 2; }
-  [ -f "$source_dir/Cargo.toml" ] || { echo "In $source_dir non c'è il codice di Amp Sim" >&2; exit 2; }
+  [ -f "$source_dir/Cargo.toml" ] || { echo "In $source_dir non c'è il codice di Oxidize Amps" >&2; exit 2; }
   source_dir="$(cd "$source_dir" && pwd)"
 fi
 if [ -n "$bundles_dir" ] || [ "$from_release" = 1 ]; then
@@ -120,29 +122,35 @@ authorize() {
   fi
 }
 
-# Each source puts the bundles in $work/vst3/Amp Sim.vst3 and $work/app/Amp Sim.app.
+# Each source puts the bundles in $work/vst3/Oxidize Amps.vst3 and $work/app/Oxidize Amps.app.
 if [ "$from_release" = 1 ] && { [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; }; then
   # --- Download the latest release: public, no gh --------------------------------------------
   say "Scarico l'ultima versione pubblicata…"
-  curl -fsSL -o "$work/release.zip" "https://github.com/$REPO/releases/latest/download/Amp-Sim-macOS.zip" \
+  # shortcut: falls back to the zip of the old name while the latest release predates the
+  # rename; drop the fallback once a release named Oxidize Amps is the latest.
+  curl -fsSL -o "$work/release.zip" "https://github.com/$REPO/releases/latest/download/Oxidize-Amps-macOS.zip" \
+    || curl -fsSL -o "$work/release.zip" "https://github.com/$REPO/releases/latest/download/Amp-Sim-macOS.zip" \
     || fail "Download fallito: https://github.com/$REPO/releases/latest"
   ditto -x -k "$work/release.zip" "$work/release"
-  bundles_dir="$work/release/Amp Sim"
+  bundles_dir="$work/release/Oxidize Amps"
+  [ -d "$bundles_dir" ] || bundles_dir="$work/release/$OLD"
   [ ! -f "$bundles_dir/VERSIONE" ] || echo "Versione $(cat "$bundles_dir/VERSIONE")"
 fi
 
 if [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; then
   if [ -n "$bundles_dir" ]; then
     # --- Built bundles already here (a release) ----------------------------------------------
+    # A release from before the rename holds the bundles under the old name.
+    bundle() { if [ -d "$bundles_dir/Oxidize Amps.$1" ]; then echo "$bundles_dir/Oxidize Amps.$1"; else echo "$bundles_dir/$OLD.$1"; fi; }
     if [ "$want_vst3" = 1 ]; then
-      [ -d "$bundles_dir/Amp Sim.vst3" ] || fail "In $bundles_dir non c'è Amp Sim.vst3"
+      [ -d "$(bundle vst3)" ] || fail "In $bundles_dir non c'è Oxidize Amps.vst3"
       mkdir -p "$work/vst3"
-      ditto "$bundles_dir/Amp Sim.vst3" "$work/vst3/Amp Sim.vst3"
+      ditto "$(bundle vst3)" "$work/vst3/Oxidize Amps.vst3"
     fi
     if [ "$want_app" = 1 ]; then
-      [ -d "$bundles_dir/Amp Sim.app" ] || fail "In $bundles_dir non c'è Amp Sim.app"
+      [ -d "$(bundle app)" ] || fail "In $bundles_dir non c'è Oxidize Amps.app"
       mkdir -p "$work/app"
-      ditto "$bundles_dir/Amp Sim.app" "$work/app/Amp Sim.app"
+      ditto "$(bundle app)" "$work/app/Oxidize Amps.app"
     fi
   elif [ "$from_ci" = 1 ]; then
     # --- Download from GitHub Actions --------------------------------------------------------
@@ -158,8 +166,8 @@ if [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; then
       mkdir -p "$work/$2"
       ditto -x -k "$work/$1.dl/$1.zip" "$work/$2"
     }
-    [ "$want_vst3" = 0 ] || fetch Amp-Sim-VST3-macOS vst3
-    [ "$want_app" = 0 ] || fetch Amp-Sim-App-macOS app
+    [ "$want_vst3" = 0 ] || fetch Oxidize-Amps-VST3-macOS vst3
+    [ "$want_app" = 0 ] || fetch Oxidize-Amps-App-macOS app
   else
     # --- Build on this Mac -------------------------------------------------------------------
     if ! xcode-select -p >/dev/null 2>&1; then
@@ -199,17 +207,17 @@ if [ "$want_vst3" = 1 ] || [ "$want_app" = 1 ]; then
       say "Compilo il plugin VST3 (la prima volta qualche minuto)…"
       (cd "$src" && cargo xtask bundle amp-plugin --release --features vst3)
       mkdir -p "$work/vst3"
-      ditto "$target/bundled/Amp Sim.vst3" "$work/vst3/Amp Sim.vst3"
-      codesign --force --deep --sign - "$work/vst3/Amp Sim.vst3"
+      ditto "$target/bundled/Oxidize Amps.vst3" "$work/vst3/Oxidize Amps.vst3"
+      codesign --force --deep --sign - "$work/vst3/Oxidize Amps.vst3"
     fi
     if [ "$want_app" = 1 ]; then
       say "Compilo l'app…"
       (cd "$src" && cargo build --release -p amp-app)
-      mkdir -p "$work/app/Amp Sim.app/Contents/MacOS"
-      cp "$src/packaging/macos/Info.plist" "$work/app/Amp Sim.app/Contents/Info.plist"
-      cp "$target/release/amp-sim-app" "$work/app/Amp Sim.app/Contents/MacOS/amp-sim-app"
-      bash "$src/packaging/macos/icon.sh" "$src" "$work/app/Amp Sim.app"
-      codesign --force --deep --sign - "$work/app/Amp Sim.app"
+      mkdir -p "$work/app/Oxidize Amps.app/Contents/MacOS"
+      cp "$src/packaging/macos/Info.plist" "$work/app/Oxidize Amps.app/Contents/Info.plist"
+      cp "$target/release/amp-sim-app" "$work/app/Oxidize Amps.app/Contents/MacOS/amp-sim-app"
+      bash "$src/packaging/macos/icon.sh" "$src" "$work/app/Oxidize Amps.app"
+      codesign --force --deep --sign - "$work/app/Oxidize Amps.app"
     fi
   fi
 fi
@@ -217,10 +225,11 @@ fi
 if [ "$want_vst3" = 1 ]; then
   say "Installo il plugin VST3…"
   mkdir -p "$VST3_DIR"
-  rm -rf "$VST3_DIR/Amp Sim.vst3"
-  ditto "$work/vst3/Amp Sim.vst3" "$VST3_DIR/Amp Sim.vst3"
-  authorize "$VST3_DIR/Amp Sim.vst3"
-  echo "→ $VST3_DIR/Amp Sim.vst3 (in Reaper: Settings › Plug-ins › VST › Re-scan)"
+  # Same plugin id as the old name's bundle: two copies would clash in the host.
+  rm -rf "$VST3_DIR/Oxidize Amps.vst3" "$VST3_DIR/$OLD.vst3"
+  ditto "$work/vst3/Oxidize Amps.vst3" "$VST3_DIR/Oxidize Amps.vst3"
+  authorize "$VST3_DIR/Oxidize Amps.vst3"
+  echo "→ $VST3_DIR/Oxidize Amps.vst3 (in Reaper: Settings › Plug-ins › VST › Re-scan)"
 fi
 
 if [ "$want_app" = 1 ]; then
@@ -228,15 +237,20 @@ if [ "$want_app" = 1 ]; then
   apps="/Applications"
   [ -w "$apps" ] || { apps="$HOME/Applications"; mkdir -p "$apps"; }
   pkill -x amp-sim-app 2>/dev/null || true
-  rm -rf "$apps/Amp Sim.app"
-  ditto "$work/app/Amp Sim.app" "$apps/Amp Sim.app"
-  authorize "$apps/Amp Sim.app"
-  echo "→ $apps/Amp Sim.app"
+  rm -rf "$apps/Oxidize Amps.app" "$apps/$OLD.app"
+  ditto "$work/app/Oxidize Amps.app" "$apps/Oxidize Amps.app"
+  authorize "$apps/Oxidize Amps.app"
+  echo "→ $apps/Oxidize Amps.app"
 fi
 
 # --- Cabinet IRs --------------------------------------------------------------------------
 # Free downloads that may not be redistributed, so they are fetched from a public copy and
 # checked against known hashes, never bundled. Saved under names that say style and cabinet.
+# The IRs of the old name's folder move to the new one, once.
+if [ -d "$HOME/Music/$OLD" ] && [ ! -e "$HOME/Music/Oxidize Amps" ]; then
+  mv "$HOME/Music/$OLD" "$HOME/Music/Oxidize Amps"
+  echo "→ IR spostati in $HOME/Music/Oxidize Amps"
+fi
 if [ "$want_irs" = 1 ]; then
   say "Scarico gli IR delle casse in ${IR_DIR}…"
   mkdir -p "$IR_DIR"
@@ -260,5 +274,5 @@ fi
 
 say "Fatto."
 if [ "$want_app" = 1 ]; then
-  echo "Apri Amp Sim dalle Applicazioni. La prima volta consenti l'accesso al microfono."
+  echo "Apri Oxidize Amps dalle Applicazioni. La prima volta consenti l'accesso al microfono."
 fi

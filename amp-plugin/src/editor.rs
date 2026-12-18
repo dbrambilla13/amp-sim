@@ -373,7 +373,12 @@ pub fn create(
                 .frame(frame)
                 .show(ctx, |ui| {
                     ui.horizontal_centered(|ui| {
-                        ui.label(RichText::new("AMP SIM").strong().size(17.0).color(WHITE));
+                        ui.label(
+                            RichText::new("OXIDIZE AMPS")
+                                .strong()
+                                .size(17.0)
+                                .color(WHITE),
+                        );
                         ui.add_space(24.0);
                         caption(ui, "INPUT");
                         ui.add(

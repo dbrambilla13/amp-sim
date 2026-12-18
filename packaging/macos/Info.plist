@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>Amp Sim</string>
+  <string>Oxidize Amps</string>
   <key>CFBundleDisplayName</key>
-  <string>Amp Sim</string>
+  <string>Oxidize Amps</string>
   <key>CFBundleIdentifier</key>
   <string>dev.amp-sim.app</string>
   <key>CFBundleExecutable</key>
@@ -24,6 +24,6 @@
   <true/>
   <!-- Without this macOS gives the app silence instead of the audio interface's input. -->
   <key>NSMicrophoneUsageDescription</key>
-  <string>Amp Sim processes the guitar from your audio interface's input.</string>
+  <string>Oxidize Amps processes the guitar from your audio interface's input.</string>
 </dict>
 </plist>

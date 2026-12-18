@@ -1,4 +1,8 @@
-# Amp Sim: documento di progetto
+# Oxidize Amps: documento di progetto
+
+Il nome del progetto è **Oxidize Amps** (prima «Amp Sim»): ossidare, arrugginire, richiama
+Rust. Gli id del plugin (VST3, CLAP, bundle id dell'app) e la cartella delle impostazioni restano
+quelli di «Amp Sim», così progetti e impostazioni salvati si riaprono.
 
 Un amplificatore per chitarra **idealizzato**, simulato a partire dal circuito, che
 elabora l'audio in tempo reale. Scritto in Rust.
@@ -1032,8 +1036,9 @@ di FFT e una moltiplicazione complessa per partizione ogni 128 campioni. L'IR
 viene ricampionato al sample rate del progetto, tagliato a 0,5 s e scalato a
 energia unitaria (`amp_core::prepare_ir`, lo stesso di `amp-cli`).
 
-- Gli IR sono i `.wav` della cartella `~/Music/Amp Sim/IR` (`AMP_SIM_IR_DIR` la
-  sostituisce, per i test). La finestra li elenca in un menu; il nome del file
+- Gli IR sono i `.wav` della cartella `~/Music/Oxidize Amps/IR` (`AMP_SIM_IR_DIR` la
+  sostituisce, per i test). Finché esiste solo la vecchia `~/Music/Amp Sim/IR` si usa
+  quella, così il cambio di nome non perde gli IR; `install.sh` la sposta nella nuova. La finestra li elenca in un menu; il nome del file
   scelto si salva col progetto (`cab-ir`). La prima volta, senza una scelta
   salvata, il plugin prende il primo file della cartella.
 - **Cab** (id `cab`) inserisce o esclude la cassa con una dissolvenza di 10 ms;
@@ -1089,21 +1094,21 @@ anche il VST3. Un solo job:
    non firmato;
 3. lo controlla con il validatore ufficiale di Steinberg (VST3 SDK, tag fissato
    nel workflow, tenuto in cache): 47 test, tutti passati anche su Linux;
-4. lo carica come artifact `Amp-Sim-VST3-macOS`, zippato con `ditto` per non
+4. lo carica come artifact `Oxidize-Amps-VST3-macOS`, zippato con `ditto` per non
    perdere permessi e firma.
 
 Poi, nello stesso job, l'app:
 
 1. compila `amp-sim-app` per i due processori e li unisce con `lipo`;
-2. lo mette in `Amp Sim.app` con `packaging/macos/Info.plist`. Serve
+2. lo mette in `Oxidize Amps.app` con `packaging/macos/Info.plist`. Serve
    `NSMicrophoneUsageDescription`: senza, macOS dà all'app silenzio al posto
    dell'ingresso della scheda audio. Firma ad hoc;
 3. avvia l'app per 10 secondi (il runner non ha una scheda audio: la finestra lo
    dice) e fallisce se esce o va in panic. Carica lo screenshot
-   (`Amp-Sim-App-window`) e l'app zippata (`Amp-Sim-App-macOS`).
+   (`Oxidize-Amps-App-window`) e l'app zippata (`Oxidize-Amps-App-macOS`).
 
 Infine `packaging/macos/package-release.sh` mette insieme il pacchetto della release,
-`Amp-Sim-macOS` (vedi «Rilasci e sito»).
+`Oxidize-Amps-macOS` (vedi «Rilasci e sito»).
 
 ## App standalone
 
@@ -1177,7 +1182,7 @@ della versione corrente, così non si alza la versione senza scrivere le novità
 2. chiama `macos.yml` e `windows.yml`, che compilano, validano con il validatore Steinberg
    e provano ad avviare l'app;
 3. crea la release `vX.Y.Z` con il tag, le note del changelog e due file dal nome fisso:
-   `Amp-Sim-macOS.zip` e `Amp-Sim-Windows.zip`.
+   `Oxidize-Amps-macOS.zip` e `Oxidize-Amps-Windows.zip`.
 
 Nomi fissi perché il sito scarica sempre da `releases/latest/download/<nome>`.
 
@@ -1192,10 +1197,10 @@ build Mac, solo lo zip Windows e una riga nelle note che rimanda a `install.sh` 
 versione stabile esce sempre per tutti e due i sistemi. Per una build senza release basta lanciare a mano i workflow
 macOS o Windows su un branch e scaricare gli artifact.
 
-**Pacchetti.** Mac: la cartella `Amp Sim` con `Amp Sim.vst3`, `Amp Sim.app` (universali, firma
-ad hoc), `install.sh` e `Install Amp Sim.command`, che lancia `install.sh --bundles` sulla
+**Pacchetti.** Mac: la cartella `Oxidize Amps` con `Oxidize Amps.vst3`, `Oxidize Amps.app` (universali, firma
+ad hoc), `install.sh` e `Install Oxidize Amps.command`, che lancia `install.sh --bundles` sulla
 cartella: installa, toglie la quarantena, rifirma se serve e scarica gli IR. Windows: la
-cartella `Amp Sim` con `Amp Sim.vst3` (x86_64), `Amp Sim.exe` (senza console) e le
+cartella `Oxidize Amps` con `Oxidize Amps.vst3` (x86_64), `Oxidize Amps.exe` (senza console) e le
 istruzioni. Tutti e due hanno `README.txt` (inglese), `LEGGIMI.txt` (italiano),
 `LICENSE.txt` e `VERSIONE`. Gli IR non entrano mai nei pacchetti (licenza).
 
@@ -1204,7 +1209,7 @@ avvisano, e le istruzioni dicono come passare. Si potranno aggiungere con un acc
 sviluppatore Apple e un certificato Windows.
 
 **Windows.** L'app usa WASAPI tramite cpal (niente ASIO); impostazioni in
-`%APPDATA%\Amp Sim\settings.json`, IR in `%USERPROFILE%\Music\Amp Sim\IR`. La CI Linux
+`%APPDATA%\Amp Sim\settings.json`, IR in `%USERPROFILE%\Music\Oxidize Amps\IR`. La CI Linux
 controlla che l'app compili per Windows (`x86_64-pc-windows-gnu`); il plugin si compila
 solo nel workflow Windows, perché il controllo delle allocazioni di nih-plug rifiuta quel
 target.
@@ -1235,7 +1240,7 @@ si vede o si sente. Le due pagine condividono `style.css` e `lang.js`.
 8. Calibrazione dei tre archetipi all'ascolto (tutto a ore 12 = tipico) e
    misura del costo di CPU.
 9. ✅ Interfaccia grafica del plugin (egui): stili e un cursore per controllo.
-10. ✅ App standalone per Mac (`amp-sim-app`, `Amp Sim.app` dalla CI), con il suo
+10. ✅ App standalone per Mac (`amp-sim-app`, `Oxidize Amps.app` dalla CI), con il suo
     pannello di configurazione audio.
 11. ✅ Cassa nel plugin e nell'app: IR scelto da una cartella, convoluzione senza
     latenza; scelta dell'ingresso della scheda (Input 1 o 2).

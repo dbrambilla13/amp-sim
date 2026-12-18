@@ -1,6 +1,7 @@
 //! What the app remembers between runs: the audio setup and the amp's controls, as JSON in
 //! `~/Library/Application Support/Amp Sim/settings.json` (`%APPDATA%\Amp Sim` on Windows,
 //! `~/.config/amp-sim` elsewhere; `AMP_SIM_SETTINGS` names another file).
+//! The folder keeps the project's old name, Amp Sim, so the rename to Oxidize Amps loses no settings.
 
 use std::path::PathBuf;
 

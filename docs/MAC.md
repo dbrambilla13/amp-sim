@@ -1,13 +1,13 @@
-# Provare Amp Sim in Reaper su Mac
+# Provare Oxidize Amps in Reaper su Mac
 
 Il plugin è un VST3 per Mac Intel e Apple Silicon. Non è firmato da Apple: il passo 3
 serve a farlo accettare dal Mac. C'è anche un'app standalone: vedi in fondo.
 
 ## Installazione da una versione pubblicata
 
-Il modo più semplice: scarica **Amp-Sim-macOS.zip** dal sito
+Il modo più semplice: scarica **Oxidize-Amps-macOS.zip** dal sito
 (https://dbrambilla13.github.io/amp-sim/) o dalle release su GitHub, aprilo e fai doppio clic
-su **Install Amp Sim.command**. Installa plugin e app già compilati, toglie la quarantena e
+su **Install Oxidize Amps.command**. Installa plugin e app già compilati, toglie la quarantena e
 scarica i quattro IR: niente Rust, niente account. Se il Mac non lo apre, nel Terminale
 scrivi `bash ` (con lo spazio), trascina dentro il file e premi Invio.
 
@@ -27,11 +27,11 @@ Non serve un account GitHub: basta un pacchetto zip con il codice, per esempio
 repository, con `bash packaging/macos/pack.sh`, e lo mette per esempio su Google Drive.
 
 1. Scarica lo zip e aprilo: esce la cartella `amp-sim-…`.
-2. Doppio clic su **Installa Amp Sim.command**. Si apre il Terminale e fa tutto: la
+2. Doppio clic su **Installa Oxidize Amps.command**. Si apre il Terminale e fa tutto: la
    prima volta installa Rust e gli strumenti di Xcode, poi compila plugin e app sul tuo
    Mac, li installa e scarica i quattro IR.
 3. Se il Mac non lo apre («sviluppatore non identificato»): apri il Terminale, scrivi
-   `bash ` (con lo spazio), trascina dentro il file **Installa Amp Sim.command** e premi
+   `bash ` (con lo spazio), trascina dentro il file **Installa Oxidize Amps.command** e premi
    Invio.
 
 Per aggiornare: scarica il pacchetto nuovo e rifai il doppio clic. Le compilazioni
@@ -93,20 +93,20 @@ Senza script, i passi a mano sono questi (servono una build sulla pagina Actions
 
 1. Su GitHub apri il repository `amp-sim`, scheda **Actions**, workflow **macOS VST3**.
 2. Apri l'ultima esecuzione con la spunta verde sul branch `main`.
-3. In fondo, in **Artifacts**, scarica **Amp-Sim-VST3-macOS**.
-4. Apri lo zip scaricato e poi lo zip che contiene: esce la cartella `Amp Sim.vst3`.
+3. In fondo, in **Artifacts**, scarica **Oxidize-Amps-VST3-macOS**.
+4. Apri lo zip scaricato e poi lo zip che contiene: esce la cartella `Oxidize Amps.vst3`.
 
 ## 2. Mettilo al suo posto
 
 Nel Finder: menu **Vai › Vai alla cartella…**, scrivi `~/Library/Audio/Plug-Ins/VST3` e
-trascina lì dentro `Amp Sim.vst3`.
+trascina lì dentro `Oxidize Amps.vst3`.
 
 ## 3. Sbloccalo
 
 Apri **Terminale** e incolla:
 
 ```sh
-xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Amp Sim.vst3"
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"Oxidize Amps.vst3"
 ```
 
 Senza questo passo macOS lo blocca perché è scaricato da internet e non è firmato da Apple.
@@ -116,7 +116,7 @@ Senza questo passo macOS lo blocca perché è scaricato da internet e non è fir
 1. **Reaper › Settings › Plug-ins › VST**: premi **Re-scan**.
 2. Crea una traccia, scegli l'ingresso della chitarra nella scheda audio e arma il
    monitoraggio (l'icona dell'altoparlante sulla traccia).
-3. **FX** sulla traccia: aggiungi **VST3: Amp Sim (amp-sim)**. Si apre la sua finestra:
+3. **FX** sulla traccia: aggiungi **VST3: Oxidize Amps (Oxidize Amps)**. Si apre la sua finestra:
    l'ingresso e lo stile in alto, poi un cursore per controllo, in fondo la cassa.
    Doppio clic su un cursore per riportarlo al default. Il pulsante **UI** di Reaper
    passa alla vista generica.
@@ -128,7 +128,7 @@ Senza questo passo macOS lo blocca perché è scaricato da internet e non è fir
 ## IR delle casse
 
 Senza cassa il suono è aspro. Il plugin e l'app leggono gli IR (file `.wav`) dalla
-cartella **Musica › Amp Sim › IR** (`~/Music/Amp Sim/IR`), che creano da soli: il
+cartella **Musica › Oxidize Amps › IR** (`~/Music/Oxidize Amps/IR`), che creano da soli: il
 pulsante **Folder** nella finestra la apre nel Finder. Mettici gli IR che vuoi, poi
 premi **↻** e scegli il file nel menu. La scelta si salva col progetto; la prima volta
 il plugin prende il primo file della cartella. Gli IR più lunghi di 0,5 s vengono
@@ -155,7 +155,7 @@ plugin (con **Cabinet** spento): **Add › File**, solo **Wet**, **ZL** attivo.
 ## Livello d'ingresso
 
 1. Premi **Auto** accanto a **Input** e, per i sei secondi del conto alla rovescia
-   ("Play! 6 s"), suona forte come suoni di solito. Amp Sim regola Input perché le
+   ("Play! 6 s"), suona forte come suoni di solito. Oxidize Amps regola Input perché le
    pennate più forti arrivino all'ampli a circa 1 V, come da una humbucker suonata forte.
    Se non arriva niente lo dice e Input non cambia.
 2. A mano: Input a +12 dB vuol dire pennate forti a −12 dBFS sul meter della traccia.
@@ -205,11 +205,11 @@ l'uscita della scheda audio, con la sua configurazione audio come le app dei sim
 d'ampli. Lo script di installazione la installa insieme al plugin; a mano:
 
 1. Su GitHub, scheda **Actions**, workflow **macOS VST3**, ultima esecuzione verde su
-   `main`: scarica **Amp-Sim-App-macOS** e aprilo fino ad avere `Amp Sim.app`.
+   `main`: scarica **Oxidize-Amps-App-macOS** e aprilo fino ad avere `Oxidize Amps.app`.
 2. Trascinalo in **Applicazioni**, poi nel Terminale:
 
    ```sh
-   xattr -dr com.apple.quarantine "/Applications/Amp Sim.app"
+   xattr -dr com.apple.quarantine "/Applications/Oxidize Amps.app"
    ```
 
 3. Aprila. La prima volta macOS chiede l'accesso al microfono: consenti, altrimenti

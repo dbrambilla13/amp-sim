@@ -101,7 +101,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: "{Amp-Sim-macOS,Amp-Sim-Windows,release-notes}"
+          pattern: "{Oxidize-Amps-macOS,Oxidize-Amps-Windows,release-notes}"
           merge-multiple: true
       - name: Create the release and its tag
         env:
@@ -110,7 +110,7 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
           SKIP_MACOS: ${{ inputs.skip_macos }}
         run: |
-          assets=(Amp-Sim-Windows.zip)
+          assets=(Oxidize-Amps-Windows.zip)
           if [ "$SKIP_MACOS" = true ]; then
             {
               echo
@@ -119,11 +119,11 @@ jobs:
               echo "Questa pre-release non ha il pacchetto per Mac: sul Mac si compila main con packaging/macos/install.sh."
             } >> notes.md
           else
-            assets=(Amp-Sim-macOS.zip "${assets[@]}")
+            assets=(Oxidize-Amps-macOS.zip "${assets[@]}")
           fi
           flags=()
           if [ "$PRERELEASE" = true ]; then
             flags=(--prerelease)
           fi
           gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Amp Sim $VERSION" --notes-file notes.md "${flags[@]}" "${assets[@]}"
+            --title "Oxidize Amps $VERSION" --notes-file notes.md "${flags[@]}" "${assets[@]}"

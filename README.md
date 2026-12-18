@@ -1,4 +1,4 @@
-# Amp Sim
+# Oxidize Amps
 
 Amplificatore per chitarra simulato a partire dal circuito, in tempo reale, in
 Rust. Otto stili: Top Boost 30, Blackface Twin, Plexi 59, Brit 800, Wreck Express, Lead 6160, Solo 100, Little Box. Il progetto e le
