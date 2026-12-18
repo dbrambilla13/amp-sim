@@ -126,14 +126,14 @@ impl Koren {
         };
         let (vp, vs) = (vpk.max(0.0), vg2k.max(1.0));
         let z = self.kp * (1.0 / self.mu + vgk / vs);
-        let e1 = vs / self.kp * softplus(z);
+        let (sp, sg) = softplus_sigmoid(z);
+        let e1 = vs / self.kp * sp;
         if e1 <= 0.0 {
             return (zero, zero);
         }
-        let sg = sigmoid(z);
         // dE1/dVg1 and dE1/dVg2 (none below the 1 V floor).
         let e1_s = if vg2k > 1.0 {
-            softplus(z) / self.kp - sg * vgk / vs
+            sp / self.kp - sg * vgk / vs
         } else {
             0.0
         };
@@ -169,13 +169,14 @@ impl Koren {
         let vpk = vpk.max(0.0);
         let vg2k = vg2k.max(1.0);
         let z = self.kp * (1.0 / self.mu + vgk / vg2k);
-        let e1 = vg2k / self.kp * softplus(z);
+        let (sp, sg) = softplus_sigmoid(z);
+        let e1 = vg2k / self.kp * sp;
         if e1 <= 0.0 {
             return (0.0, 0.0, 0.0);
         }
         let knee = 2.0 * (vpk / self.kvb).atan();
         let base = e1.powf(self.ex) / self.kg1;
-        let dip_dvg = self.ex * base / e1 * sigmoid(z) * knee;
+        let dip_dvg = self.ex * base / e1 * sg * knee;
         let dip_dvp = if flat {
             0.0
         } else {
@@ -412,18 +413,18 @@ impl std::ops::Mul for D {
 }
 
 #[inline]
-pub(crate) fn softplus(x: f64) -> f64 {
+fn softplus(x: f64) -> f64 {
     if x > 30.0 { x } else { x.exp().ln_1p() }
 }
 
+/// `softplus(x)` and its slope, the logistic sigmoid, from one exponential.
 #[inline]
-pub(crate) fn sigmoid(x: f64) -> f64 {
-    if x >= 0.0 {
-        1.0 / (1.0 + (-x).exp())
-    } else {
-        let e = x.exp();
-        e / (1.0 + e)
+pub(crate) fn softplus_sigmoid(x: f64) -> (f64, f64) {
+    if x > 30.0 {
+        return (x, 1.0 / (1.0 + (-x).exp()));
     }
+    let e = x.exp();
+    (e.ln_1p(), e / (1.0 + e))
 }
 
 #[cfg(test)]

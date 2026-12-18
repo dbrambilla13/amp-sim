@@ -747,7 +747,10 @@ cioè circa 2 V all'ampli, il doppio del riferimento.
 - **Solutore dell'uscita**: il residuo cresce in modo stretto con l'uscita
   (pendenza ≥ 1), quindi la radice è unica e sta tra i limiti dati dalla corrente
   massima di ciascun lato. Newton protetto: un passo che esce dall'intervallo
-  diventa una bisezione. Converge sempre. Ogni Newton parte dal tentativo del
+  diventa una bisezione. Converge sempre. Un Newton che resta fermo (passo sotto
+  la tolleranza) ha trovato la radice anche se sta su un estremo dell'intervallo:
+  prima lo si trattava come un'uscita e si bisecava l'intervallo intero fino alla
+  tolleranza, fino a 30 passi in più nei campioni peggiori. Ogni Newton parte dal tentativo del
   secante della controreazione, non dall'uscita del campione prima. Sotto 0 V la
   corrente di placca è piatta e lo è anche la sua derivata: prima non lo era, e
   il Newton rallentava nei momenti di flyback.
@@ -761,6 +764,10 @@ cioè circa 2 V all'ampli, il doppio del riferimento.
   tenendo il tempo più basso. Su un core di questa macchina Linux, in percentuale
   della durata del blocco: media 21–34%, 99,9° percentile entro il 51%, massimo
   entro il 64%, per i tre stili, a ore 12 e con tutto a 10, a 44,1, 48 e 96 kHz.
+- **Blocco peggiore sul DI** (`amp-cli bench DI.wav`): il DI di Daniele a
+  96 kHz in blocchi da 64 campioni, ogni modello a ore 12 e con Gain e Master a
+  10; per blocco il più veloce di tre passaggi. Conta il blocco peggiore, non la
+  media: è quello che fa il click. Da misurare per ogni stile nuovo.
 - **Allocazioni**: la build debug del plugin ha `assert_process_allocs`, che
   interrompe il processo alla prima allocazione sul thread audio. Passa i test di
   elaborazione di `clap-validator` (30 su 30 tra quelli eseguiti).

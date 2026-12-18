@@ -1,0 +1,88 @@
+//! `bench`: the worst block, not the average, decides whether a buffer drops out. Times every
+//! block of a DI through every archetype at the host rate and buffer the musician uses.
+
+use std::time::Instant;
+
+use amp_core::{Amp, Archetype, Controls};
+
+/// The DI resampled (linearly, good enough for timing) to `rate`, peaking at 1 V like Input Auto.
+fn at_rate(di: &[f32], from: u32, rate: u32, seconds: f64) -> Vec<f32> {
+    let n = ((seconds * rate as f64) as usize).min(di.len() * rate as usize / from as usize);
+    let step = from as f64 / rate as f64;
+    let mut x: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f64 * step;
+            let (j, f) = (t as usize, (t.fract()) as f32);
+            let b = di.get(j + 1).copied().unwrap_or(0.0);
+            di[j] + f * (b - di[j])
+        })
+        .collect();
+    let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs())).max(1e-9);
+    x.iter_mut().for_each(|v| *v /= peak);
+    x
+}
+
+/// Per-block times in microseconds, sorted: each block's fastest of `passes` runs from reset,
+/// so the OS preempting the benchmark does not pass for the amp's own worst case.
+fn time_blocks(controls: Controls, x: &[f32], rate: u32, block: usize, passes: usize) -> Vec<f64> {
+    let mut amp = Amp::new(rate as f32);
+    amp.set_controls(controls);
+    let mut times = vec![f64::INFINITY; x.len().div_ceil(block)];
+    for _ in 0..passes {
+        amp.reset();
+        let mut buf = x.to_vec();
+        for (t, b) in times.iter_mut().zip(buf.chunks_mut(block)) {
+            let start = Instant::now();
+            amp.process(b);
+            *t = t.min(start.elapsed().as_secs_f64() * 1e6);
+        }
+        std::hint::black_box(&buf);
+    }
+    times.sort_by(f64::total_cmp);
+    times
+}
+
+pub fn run(
+    di: &[f32],
+    from: u32,
+    rate: u32,
+    block: usize,
+    seconds: f64,
+    input_db: f32,
+    passes: usize,
+) {
+    let x = at_rate(di, from, rate, seconds);
+    let budget = block as f64 / rate as f64 * 1e6;
+    println!(
+        "{rate} Hz, {block} samples: budget {budget:.0} µs per block; {:.1} s of DI, Input {input_db:+} dB, best of {passes} passes",
+        x.len() as f64 / rate as f64
+    );
+    println!(
+        "{:<18} {:>9} {:>6} {:>8} {:>8} {:>8} {:>7}",
+        "archetype", "gain/mst", "mean", "p99", "p99.9", "max", "max %"
+    );
+    for archetype in Archetype::ALL {
+        for (gain, master) in [(0.5, 0.5), (1.0, 1.0)] {
+            let controls = Controls {
+                archetype,
+                gain,
+                master,
+                input_db,
+                ..Controls::default()
+            };
+            let t = time_blocks(controls, &x, rate, block, passes);
+            let at = |q: f64| t[((t.len() - 1) as f64 * q) as usize];
+            let mean = t.iter().sum::<f64>() / t.len() as f64;
+            let max = t[t.len() - 1];
+            println!(
+                "{:<18} {:>4}/{:<4} {mean:6.0} {:8.0} {:8.0} {max:8.0} {:6.0}%",
+                format!("{archetype:?}"),
+                gain * 10.0,
+                master * 10.0,
+                at(0.99),
+                at(0.999),
+                100.0 * max / budget
+            );
+        }
+    }
+}
