@@ -1139,8 +1139,9 @@ The controls, all six styles and the grid are the plugin's (with the blocks outs
 grid off and the same starting values); the cabinet and the IR folder are the same
 (`amp-ir`), and everything is saved in `settings.json`.
 
-**Plugin window**: egui through `nice-plug-egui`, on OpenGL. It repaints on input and at
-least every 50 ms (host automation, IR status), and opens at its natural size every time:
+**Plugin window**: egui through `nice-plug-egui`, on OpenGL. It redraws continuously
+(about 60 fps, through nice-plug-egui's repaint notifier: on macOS baseview drops the repaints
+egui requests while drawing), and opens at its natural size every time:
 the size is not saved with the project. Each widget is a host
 parameter, so automation and the generic view stay aligned. On Linux it does not open on an
 X server without a GPU: baseview wants an sRGB configuration that Mesa's software rendering

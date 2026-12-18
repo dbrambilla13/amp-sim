@@ -329,11 +329,13 @@ pub fn create(
     shared: [Arc<CabShared>; CABS],
     levels: Arc<LevelShared>,
 ) -> Option<Editor> {
+    let repaint = RepaintNotifier::new();
     let app = App {
         params,
         shared,
         levels,
         context: None,
+        repaint: repaint.clone(),
         gui: Gui {
             dir: cab::ir_dir(),
             irs: Vec::new(),
@@ -343,7 +345,7 @@ pub fn create(
     };
     create_egui_editor(
         default_state(),
-        RepaintNotifier::new(),
+        repaint,
         EguiNiceSettings::new().with_tile("Oxidize Amps"),
         app,
     )
@@ -355,6 +357,7 @@ pub struct App {
     shared: [Arc<CabShared>; CABS],
     levels: Arc<LevelShared>,
     context: Option<GuiContext>,
+    repaint: RepaintNotifier,
     gui: Gui,
 }
 
@@ -542,7 +545,10 @@ impl NiceEguiApp for App {
                 };
                 amp_ui_egui::chain(ui, &mut host);
             });
-        // Host automation and the IR loader change what is drawn without any input event.
-        ctx.request_repaint_after(Duration::from_millis(50));
+        // Redraw continuously (~60 fps, the notifier's poll rate), as nih-plug's window did: host
+        // automation and the IR loader change what is drawn without an input event, and on macOS
+        // baseview 0.4 drops the repaints egui asks for while it draws (they don't set
+        // `redraw_requested`), so the frame after a click or drag never came and the window lagged.
+        self.repaint.request_repaint();
     }
 }
