@@ -136,6 +136,27 @@ aggiungere a `level_db` di ogni archetipo in `chain.rs`.
 Le catture, i loro render, la DI e i manifesti stanno nei file del progetto (`nam/`), fuori
 dal repository. Insieme ai numeri conviene sempre qualche render da ascoltare.
 
+## 6. Ampli veri da dataset pubblici
+
+Un NAM è già un modello; un ampli vero registrato con la stessa DI all'ingresso e
+all'uscita è la verità. Dal 2026-12 usiamo anche questi, con lo stesso metodo di Fractal: i
+nostri moduli (triodi, griglia, finale, sag) configurati sul circuito dell'ampli del dataset
+devono avvicinarsi all'originale. Le correzioni fatte nei moduli condivisi valgono per tutti
+gli archetipi, quindi ogni modifica passa anche dal punto 5 (`score`) e da `amp-cli level`.
+
+1. Controlla il dataset prima di usarlo: DI e uscita allineate (correlazione, pochi campioni
+   di latenza), niente clipping, uscita diretta o con cassa (sopra i 5 kHz una cassa taglia
+   30–40 dB rispetto ai medi), manopole documentate.
+2. Scrivi il circuito con i valori dello schema e confronta l'uscita del nostro ampli senza IR
+   (`--no-speaker-load` o no, secondo dove il dataset prende il segnale) con quella vera.
+3. Misura: timbro in bande, inviluppi, fattore di cresta, armoniche; dove il dataset varia le
+   manopole, di quanto cambia il suono reale contro il nostro (risposta delle manopole).
+4. Per l'ascolto: un file che alterna ogni 5 s originale e nostro sullo stesso passaggio, con
+   la stessa IR sopra (di solito la 4x12 del Crunch) e il volume pareggiato.
+
+I dataset, le fonti e le licenze sono in RIFERIMENTI.md. I file restano nei file del
+progetto (`datasets/`), fuori dal repository.
+
 ## Procedura per un modello nuovo
 
 1. Scrivi il circuito in `chain.rs` con i valori dello schema.

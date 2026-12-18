@@ -103,6 +103,32 @@ Schemi del 2203 da [thetubestore.com](https://www.thetubestore.com/marshall-sche
 - Per Celestion non abbiamo trovato i parametri Thiele-Small pubblicati. loudspeakerdatabase.com rifiuta i client automatici.
 - 5U4: caduta di circa 50 V a 250 mA, più resistenza in serie della GZ34 ([diyaudio](https://diyaudio.com/community/threads/gz34-vs-5u4-vs-diodes.414280)). La GZ34 è la più rigida tra le raddrizzatrici a valvola.
 
+## Dataset di ampli veri (DI + uscita)
+
+| Dataset | Cosa c'è | Licenza | Note |
+| --- | --- | --- | --- |
+| Marshall JVM410H, canale OD1 (Miklánek, Wright, Välimäki, Schimmel, DAFx 2023), [Zenodo 7970723](https://zenodo.org/record/7970723) | DI di chitarra e basso con gain, bass, mid, treble e master variati | CC BY 4.0 | 4,4 GB; l'unico con le manopole variate |
+| Liegi (Schmitz ed Embrechts, AES 2018/2019), nella raccolta [ToneTwist AFx](https://github.com/mcomunita/tonetwist-afx-dataset) | Mesa Mark V Clean ed Extreme, Mesa 5:50 Crunch, Engl Retro Tube 50 Drive, Blackstar HT5 Metal; su Zenodo solo Gain 5 (l'originale ha Gain 1–10) | CC BY-NC 4.0 | ~45 MB l'uno, 44,1 kHz float, ~2,5 min di DI; uscita diretta senza cassa, allineata a 1–3 campioni; le altre manopole non sono documentate |
+| Nella stessa raccolta: Blackstar HT-1, Fender Blues Jr, Mesa Mark V Crunch, Mesa 5:50 Clean e Burn, Ibanez TSA15 | come sopra | varie | non ancora scaricati |
+
+Scartati: Amp-Space / rockingface (chiuso, piccolo), GOAT (profili NAM), EGDB (plugin BIAS
+FX), il Matchless DC-30 di Neural DSP (non pubblicato), i paper che usano solo plugin. Il
+Peavey 6505 di DAFx 2023 (reamp con load box) non risulta pubblicato.
+
+## Altri metodi studiati
+
+- **Catture NAM** come riferimento realistico per il loop `score` (CALIBRATION.md, punto 5):
+  scaricate da TONE3000, meglio se "calibrated" e con le manopole scritte.
+- **Fractal**: un modello parametrico generico tarato su ampli veri (MIMIC: toni di prova,
+  rumore, curve dei potenziometri misurate). Le lacune trovate per noi sono in DBR-235
+  (compressione termica dell'altoparlante) e DBR-236 (diodi soppressori e ginocchio dei
+  finali), oltre a tapers misurati e risonanza dei filtri di griglia schermo.
+- **AX8 di Daniele**: solo per controllare la risposta delle manopole, non come verità
+  (è una simulazione).
+- **Un ampli vero registrato da noi** (Koch Twintone, Marshall 1987): DI e `probe.wav` in
+  reamp, tono a 1 kHz per il livello, foto delle manopole, 4–5 impostazioni, uscita su
+  carico senza emulazione di cassa.
+
 ## Da cercare ancora
 
 - Paper su ADAA e anti-aliasing (hsu-hh.de DAFx2019, polimi DAFx2020).
