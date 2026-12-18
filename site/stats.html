@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Oxidize Amps: download stats</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="/_vercel/insights/script.js"></script>
+</head>
+<body>
+<main style="max-width:640px;margin:0 auto;padding:16px">
+  <h1>Downloads</h1>
+  <p id="total">Loading…</p>
+  <table id="rows" style="width:100%"></table>
+  <p><small>Counts come from GitHub, per release file, and include every download (site button and Releases page). Visits: Analytics tab of the Vercel project.</small></p>
+</main>
+<script>
+const REPO = "dbrambilla13/amp-sim";
+fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`)
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(rel => {
+    let all = 0;
+    const rows = rel.map(r => {
+      const n = r.assets.reduce((s, a) => s + a.download_count, 0);
+      const part = r.assets.map(a => `${/mac/i.test(a.name) ? "Mac" : "Win"} ${a.download_count}`).join(" · ");
+      all += n;
+      return `<tr><td>${r.tag_name}${r.prerelease ? " (pre)" : ""}</td><td>${part}</td><td><b>${n}</b></td></tr>`;
+    });
+    document.getElementById("total").textContent = `Total downloads: ${all}`;
+    document.getElementById("rows").innerHTML = rows.join("");
+  })
+  .catch(e => { document.getElementById("total").textContent = "Could not load stats (" + e.message + ")."; });
+</script>
+</body>
+</html>
