@@ -1,61 +1,61 @@
-# Taratura contro un riferimento
+# Calibrating against a reference
 
-Come confrontare un archetipo con un riferimento (un profilo NAM, un ampli vero ripreso da
-una load box) e tararlo. Vale per il Crunch come per ogni modello nuovo. Profili NAM, DI e
-registrazioni dell'ampli non entrano nel repository: restano sul disco di chi tara.
+How to compare an archetype with a reference (a NAM profile, a real amp captured through a
+load box) and fit it. It applies to the Crunch as to every new model. NAM profiles, DIs and
+amp recordings do not enter the repository: they stay on the disk of whoever calibrates.
 
-## 1. Il profilo artificiale
+## 1. The artificial profile
 
 ```sh
 amp-cli probe probe.wav
 ```
 
-`probe.wav` è un segnale di prova fisso a 48 kHz, circa 70 s (`amp-cli/src/probe.rs`):
+`probe.wav` is a fixed test signal at 48 kHz, about 70 s (`amp-cli/src/probe.rs`):
 
-| Parte | Cosa misura |
+| Part | What it measures |
 | --- | --- |
-| Sweep a −80 dBFS, 30 Hz–16 kHz | risposta in frequenza a piccolo segnale |
-| Toni a 82, 220, 880, 2640 Hz, da −72 a 0 dBFS a passi di 3 dB | compressione, 2ª e 3ª armonica a ogni livello |
-| Pilota a 1 kHz con un colpo forte a 110 Hz | quanto e per quanto il pilota cala dopo una nota forte (blocking, bias shift) |
-| Toni brevi su ogni banda a −24 dBFS | risposta in frequenza mentre l'ampli distorce |
-| Due toni, 196 + 247 Hz, a tre livelli | intermodulazione: toni differenza e somma (accordi impastati o chiari) |
-| Tre plettrate sintetiche (110 Hz con armoniche) a −24, −12, −6 dBFS | inviluppo: attacco e quanto il sustain viene schiacciato |
-| Mi basso a −6 dBFS per 2,5 s | quanto cala il livello con il sag |
-| Quattro palm mute (Mi basso, decadimento 60 ms) a −18 e −6 dBFS | se il colpo resta corto e secco o si gonfia (sag, blocking veloce) |
-| Accordo di Mi pieno, plettrata di 40 ms, a −18 e −6 dBFS | inviluppo di 1,5 s e timbro in terzi d'ottava di un accordo vero |
+| Sweep at −80 dBFS, 30 Hz–16 kHz | small-signal frequency response |
+| Tones at 82, 220, 880, 2640 Hz, from −72 to 0 dBFS in 3 dB steps | compression, 2nd and 3rd harmonic at every level |
+| 1 kHz pilot with a loud hit at 110 Hz | how much and for how long the pilot drops after a loud note (blocking, bias shift) |
+| Short tones on each band at −24 dBFS | frequency response while the amp distorts |
+| Two tones, 196 + 247 Hz, at three levels | intermodulation: difference and sum tones (muddy or clear chords) |
+| Three synthetic picks (110 Hz with harmonics) at −24, −12, −6 dBFS | envelope: attack and how much the sustain is squashed |
+| Low E at −6 dBFS for 2.5 s | how much the level drops with sag |
+| Four palm mutes (low E, 60 ms decay) at −18 and −6 dBFS | whether the hit stays short and tight or swells (sag, fast blocking) |
+| Full E chord, 40 ms pick, at −18 and −6 dBFS | 1.5 s envelope and third-octave tone of a real chord |
 
-Le ultime due parti sono state aggiunte dopo: un riferimento registrato con il segnale più
-corto si legge ancora, e quelle righe restano fuori dalla distanza. Conviene comunque
-rigenerare i riferimenti con il segnale nuovo.
+The last two parts were added later: a reference recorded with the shorter signal still
+reads, and those rows stay out of the distance. Regenerating the references with the new
+signal is still worth it.
 
-1,0 nel file è 1 V all'ingresso dell'ampli con Input a 0 dB: lo stesso riferimento del
-plugin. Il riferimento va registrato a 48 kHz, senza normalizzare e senza tagliare
-l'inizio (qualche campione di latenza non conta).
+1.0 in the file is 1 V at the amp's input with Input at 0 dB: the same reference as the
+plugin. Record the reference at 48 kHz, without normalizing and without trimming the start
+(a few samples of latency do not matter).
 
-Con un NAM: `render <profilo.nam> probe.wav nam.wav` (lo strumento di NeuralAmpModelerCore;
-legge solo WAV PCM semplici, che è il formato che scrive `amp-cli`).
+With a NAM: `render <profile.nam> probe.wav nam.wav` (the NeuralAmpModelerCore tool; it reads
+only plain PCM WAVs, which is what `amp-cli` writes).
 
-Limiti di un NAM come riferimento: la rete vede solo qualche decina di millisecondi di
-passato, quindi sag e recupero lungo non li conosce (il suo sag è sempre 0 dB). Quelle
-righe vanno lette solo contro un ampli vero.
+Limits of a NAM as a reference: the network sees only a few tens of milliseconds of the
+past, so it knows nothing of sag and long recovery (its sag is always 0 dB). Read those rows
+only against a real amp.
 
-## 2. Il confronto
+## 2. The comparison
 
 ```sh
-amp-cli render --archetype crunch --master 9 ... probe.wav nostro.wav
-amp-cli compare nam.wav nostro.wav
+amp-cli render --archetype crunch --master 9 ... probe.wav ours.wav
+amp-cli compare nam.wav ours.wav
 ```
 
-Stampa le distanze per parte (in dB, medie dei valori assoluti) e le tabelle affiancate:
-riferimento e nostro per ogni banda, livello, armonica, prodotto di intermodulazione,
-istante. Il livello assoluto del riferimento è arbitrario: le misure sono relative (a 1 kHz,
-alla fondamentale, al primo istante) e la curva di compressione perde il suo scarto medio.
+It prints the distances per part (in dB, means of absolute values) and side-by-side tables:
+reference and ours for every band, level, harmonic, intermodulation product, instant. The
+reference's absolute level is arbitrary: the measurements are relative (to 1 kHz, to the
+fundamental, to the first instant) and the compression curve loses its mean offset.
 
-Per trovare lo stadio responsabile di una differenza conviene poi un test temporaneo in
-`amp-core` che legga l'uscita di ogni stadio con lo stesso segnale (così è stato trovato il
-blocking di V2 del Crunch, vedi DESIGN.md).
+To find the stage responsible for a difference, a temporary test in `amp-core` that reads
+each stage's output with the same signal helps (that is how the Crunch's V2 blocking was
+found, see DESIGN.md).
 
-## 3. La taratura automatica
+## 3. The automatic fit
 
 ```sh
 amp-cli fit --archetype crunch \
@@ -65,30 +65,31 @@ amp-cli fit --archetype crunch \
   --start gain=8 --start master=9
 ```
 
-Muove i parametri liberi (manopole, Input e anche valori del circuito: `drive`, `feedback`,
-`resonance`, `coil`, `taper` (curva del pot Gain), `mismatch` (seconda coppia di finali più
-debole), `idle` (mA a riposo, bias fisso), `screen` (resistenza di griglia schermo, Ω),
-`pi-leak` (grid leak dell'inverter, kΩ), `sag` (resistenza dell'alimentazione, Ω)) con una ricerca per coordinate, in parallelo sui core. Il punteggio somma:
+It moves the free parameters (knobs, Input and also circuit values: `drive`, `feedback`,
+`resonance`, `coil`, `taper` (Gain pot curve), `mismatch` (weaker second output pair), `idle`
+(idle mA, fixed bias), `screen` (screen grid resistor, Ω), `pi-leak` (inverter grid leak,
+kΩ), `sag` (supply resistance, Ω)) with a coordinate search, in parallel on the cores. The
+score adds up:
 
-- sulla DI: timbro (12 bande), inviluppo in tre bande a 20 ms, fattore di cresta;
-- sul profilo: la distanza di `compare` (`Distance::total`).
+- on the DI: tone (12 bands), envelope in three bands at 20 ms, crest factor;
+- on the profile: the `compare` distance (`Distance::total`).
 
-Alla fine stampa i valori come opzioni di `amp-cli render`; i valori di circuito vanno
-copiati a mano in `amp-core/src/chain.rs`. `Amp::set_tuning` è il punto d'aggancio: prova
-una `Chain` diversa senza ricompilare.
+At the end it prints the values as `amp-cli render` options; circuit values must be copied
+by hand into `amp-core/src/chain.rs`. `Amp::set_tuning` is the hook: it tries a different
+`Chain` without recompiling.
 
-## 4. Più catture insieme
+## 4. Several captures together
 
-Un valore di circuito tarato su una sola cattura può solo spostare il problema sulle altre.
-`fit-set` tara un archetipo su tutte le catture dello stesso ampli insieme: i valori di
-circuito sono condivisi, manopole e Input sono di ogni cattura.
+A circuit value fitted to one capture can only move the problem onto the others. `fit-set`
+fits an archetype to all the captures of the same amp together: circuit values are shared,
+knobs and Input belong to each capture.
 
 ```sh
 amp-cli fit-set jcm.set --rounds 60
 ```
 
 ```text
-# JCM800 2203 a tre posizioni del Gain
+# JCM800 2203 at three Gain positions
 archetype lead
 speaker-load off
 free drive mismatch
@@ -97,111 +98,112 @@ capture g5  jcm5.probe.wav  gain=5  master=6 input=-1.5 free=input
 capture g10 jcm10.probe.wav gain=10 master=6 input=-1.5 free=input
 ```
 
-`free` da solo elenca i valori di circuito condivisi; `free=` su una cattura quello che
-muove solo lei (l'Input, una manopola di cui non si conosce la posizione). I percorsi sono
-relativi al manifesto. Il punteggio è la distanza peggiore più 0,3 volte la media: non si
-compra una media migliore sacrificando una cattura. La ricerca gira a 2× (veloce, stessa
-distanza), poi rimisura tutto a 4×. Stampa le distanze e, per ogni cattura, le opzioni di
-`render` con i valori di circuito cambiati.
+`free` alone lists the shared circuit values; `free=` on a capture what only that capture
+moves (the Input, a knob whose position is unknown). Paths are relative to the manifest. The
+score is the worst distance plus 0.3 times the mean: a better mean cannot be bought by
+sacrificing one capture. The search runs at 2× (fast, same distance), then re-measures
+everything at 4×. It prints the distances and, for each capture, the `render` options with
+the changed circuit values.
 
-Con una riga `di <chitarra.wav>` e `di-ref=<render del riferimento>` su ogni cattura conta
-anche la DI (timbro, inviluppi, fattore di cresta, con gli stessi pesi di `fit`).
+With a `di <guitar.wav>` line and `di-ref=<render of the reference>` on each capture, the DI
+counts too (tone, envelopes, crest factor, with the same weights as `fit`).
 
-## 5. Il loop di validazione
+## 5. The validation loop
 
-Prima e dopo ogni modifica al modello: un punteggio per ogni ampli contro tutte le sue
-catture NAM, senza ascoltare tutto.
+Before and after every change to the model: a score for each amp against all its NAM
+captures, without listening to everything.
 
 ```sh
-amp-cli score sets/*.set --save base.tsv          # prima della modifica
-amp-cli score sets/*.set --baseline base.tsv      # dopo
+amp-cli score sets/*.set --save base.tsv          # before the change
+amp-cli score sets/*.set --baseline base.tsv      # after
 ```
 
-Ogni manifesto di `fit-set` è un ampli (il nome del file); `score` non tara niente, misura
-ogni cattura con le sue manopole e il suo Input a 4× (probe più DI) e stampa la distanza di
-ognuna, la media per ampli e, con `--baseline`, la variazione. La riga `overall` è la media
-sugli ampli di ±√(variazione %) di ognuno, con i peggioramenti contati due volte: un
-miglioramento su tutti gli ampli vale più dello stesso guadagno su uno solo, e una modifica
-che ne peggiora uno paga caro. Negativo è meglio.
+Each `fit-set` manifest is one amp (the file name); `score` fits nothing, it measures each
+capture with its knobs and its Input at 4× (probe plus DI) and prints each one's distance,
+the mean per amp and, with `--baseline`, the change. The `overall` row is the mean over the
+amps of ±√(% change) of each, with regressions counted twice: an improvement on every amp is
+worth more than the same gain on one alone, and a change that makes one worse pays dearly.
+Negative is better.
 
-L'Input di ogni cattura (il livello a cui è stata fatta, di solito non scritto) si tara una
-volta sola con `fit-set` e `free=input` sul modello di partenza, poi resta fisso nei
-manifesti: ritararlo a ogni modifica nasconderebbe i peggioramenti.
+Each capture's Input (the level it was made at, usually not written down) is fitted once
+with `fit-set` and `free=input` on the starting model, then stays fixed in the manifests:
+refitting it at every change would hide regressions.
 
-Ultimo passo, dopo ogni modifica: `amp-cli level DI.wav` (la DI di Daniele, quella intera)
-controlla che tutti gli ampli con le manopole a 5 suonino allo stesso volume, entro 0,5 dB
-da −27 LUFS (vedi DESIGN.md, «Impostazioni per stile»). Se fallisce, stampa quanti dB
-aggiungere a `level_db` di ogni archetipo in `chain.rs`.
+Last step, after every change: `amp-cli level DI.wav` (Daniele's DI, the whole one) checks
+that every amp with the knobs at 5 sounds at the same loudness, within 0.5 dB of −27 LUFS
+(see DESIGN.md, "Settings per style"). If it fails, it prints how many dB to add to each
+archetype's `level_db` in `chain.rs`.
 
-Una cattura **calibrata** (nei metadati del `.nam`, `input_level_dbu`) dice l'Input: 0 dBFS
-è un seno di quel livello (valore efficace), quindi Input =
-`20·log10(0,775 · 10^(dBu/20) · √2)` dB (18,18 dBu → +18,93 dB). Lì si lascia libero il gain se
-non è noto, e l'Input resta fisso.
+A **calibrated** capture (in the `.nam` metadata, `input_level_dbu`) gives the Input: 0 dBFS
+is a sine of that level (RMS), so Input = `20·log10(0.775 · 10^(dBu/20) · √2)` dB
+(18.18 dBu → +18.93 dB). There leave the gain free if unknown, and the Input stays fixed.
 
-Dicembre 2026, American Lead e Boutique Lead (`americanlead.set`, `boutiquelead.set`): due
-catture calibrate di uno SLO-100 (gain stimato 5,25 e 5,5) e cinque del canale 2 di uno Small
-Box (Gain 2–10, Input stimato). Con `free drive feedback idle sag` tutti e due vogliono più
-controreazione, 22 dB (dallo schema 14 e 8); il resto quasi non conta. Punteggio 22,5 → 21,2
-e 27,2 → 23,8; `level_db` riallineato.
+December 2026, American Lead and Boutique Lead (`americanlead.set`, `boutiquelead.set`): two
+calibrated captures of an SLO-100 (estimated gain 5.25 and 5.5) and five of a Small Box's
+channel 2 (Gain 2–10, estimated Input). With `free drive feedback idle sag` both want more
+feedback, 22 dB (14 and 8 from the schematic); the rest hardly matters. Score 22.5 → 21.2
+and 27.2 → 23.8; `level_db` realigned.
 
-Le catture, i loro render, la DI e i manifesti stanno nei file del progetto (`nam/`), fuori
-dal repository. Insieme ai numeri conviene sempre qualche render da ascoltare.
+The captures, their renders, the DI and the manifests live in the project files (`nam/`),
+outside the repository. Alongside the numbers, a few renders to listen to always help.
 
-## 6. Ampli veri da dataset pubblici
+## 6. Real amps from public datasets
 
-Un NAM è già un modello; un ampli vero registrato con la stessa DI all'ingresso e
-all'uscita è la verità. Dal 2026-12 usiamo anche questi, con lo stesso metodo di Fractal: i
-nostri moduli (triodi, griglia, finale, sag) configurati sul circuito dell'ampli del dataset
-devono avvicinarsi all'originale. Le correzioni fatte nei moduli condivisi valgono per tutti
-gli archetipi, quindi ogni modifica passa anche dal punto 5 (`score`) e da `amp-cli level`.
+A NAM is already a model; a real amp recorded with the same DI at input and output is the
+truth. Since 2026-12 we use these too, with the same method as Fractal: our modules
+(triodes, grid, power amp, sag) configured on the dataset amp's circuit must get close to
+the original. Fixes made in the shared modules apply to every archetype, so each change also
+goes through point 5 (`score`) and `amp-cli level`.
 
-1. Controlla il dataset prima di usarlo: DI e uscita allineate (correlazione, pochi campioni
-   di latenza), niente clipping, uscita diretta o con cassa (sopra i 5 kHz una cassa taglia
-   30–40 dB rispetto ai medi), manopole documentate.
-2. Scrivi il circuito con i valori dello schema e confronta l'uscita del nostro ampli senza IR
-   (`--no-speaker-load` o no, secondo dove il dataset prende il segnale) con quella vera.
-3. Misura: timbro in bande, inviluppi, fattore di cresta, armoniche; dove il dataset varia le
-   manopole, di quanto cambia il suono reale contro il nostro (risposta delle manopole).
-4. Per l'ascolto: un file che alterna ogni 5 s originale e nostro sullo stesso passaggio, con
-   la stessa IR sopra (di solito la 4x12 del Crunch) e il volume pareggiato.
+1. Check the dataset before using it: DI and output aligned (correlation, a few samples of
+   latency), no clipping, direct output or through a cabinet (above 5 kHz a cabinet cuts
+   30–40 dB against the mids), knobs documented.
+2. Write the circuit with the schematic's values and compare our amp's output without an IR
+   (`--no-speaker-load` or not, depending on where the dataset takes the signal) with the
+   real one.
+3. Measure: tone in bands, envelopes, crest factor, harmonics; where the dataset varies the
+   knobs, how much the real sound changes against ours (knob response).
+4. For listening: a file that alternates original and ours every 5 s on the same passage,
+   with the same IR on top (usually the Crunch's 4x12) and matched loudness.
 
-Primo caso, il JVM410H OD1 (dicembre 2026). `Chain::JVM_OD1` è il canale con i valori dello
-schema (modo orange), solo per i confronti: `amp-cli render --archetype lead --circuit jvm-od1`.
-Il dataset ha la stessa DI per ogni impostazione e i livelli assoluti, quindi misura anche
-la risposta delle manopole. Risultati con Input −12 dB, Master 5 e `--no-speaker-load`:
+First case, the JVM410H OD1 (December 2026). `Chain::JVM_OD1` is the channel with the
+schematic's values (orange mode), for comparisons only:
+`amp-cli render --archetype lead --circuit jvm-od1`. The dataset has the same DI for every
+setting and absolute levels, so it measures the knob response too. Results with Input
+−12 dB, Master 5 and `--no-speaker-load`:
 
-- l'uscita del dataset è su un carico resistivo: con il nostro altoparlante simulato gli acuti
-  venivano 3–6 dB in più;
-- su 26 impostazioni il timbro sta in media entro 0,7–1,2 dB e il volume entro ±1 dB al variare
-  di Gain, Bass, Mid e Treble, senza nessuna taratura del circuito;
-- restano: 2 dB di bassi in meno a 100–200 Hz (il vero ha il Resonance nel finale: +3 dB a
-  80 Hz tra uscita del preamp e altoparlante), acuti in più a gain alto e in meno a gain 1,
-  tone stack tutto a 0 quasi muto (i pot veri hanno circa l'1% di resistenza residua: data a
-  tutti peggiorava lo score NAM dell'1,8, scartata);
-- un cutoff più morbido del 12AX7 (`kp` 450 o 300 invece di 600) non migliora.
+- the dataset's output is on a resistive load: with our simulated speaker the treble came
+  out 3–6 dB higher;
+- over 26 settings the tone is on average within 0.7–1.2 dB and the loudness within ±1 dB as
+  Gain, Bass, Mid and Treble change, with no circuit fitting at all;
+- remaining: 2 dB less bass at 100–200 Hz (the real one has Resonance in the power amp:
+  +3 dB at 80 Hz between the preamp output and the speaker), more treble at high gain and
+  less at gain 1, the tone stack all at 0 almost silent (real pots have about 1% residual
+  resistance: given to all, it worsened the NAM score by 1.8, discarded);
+- a softer 12AX7 cutoff (`kp` 450 or 300 instead of 600) does not improve.
 
-Secondo giro, con Input −3 dB:
+Second round, with Input −3 dB:
 
-- il dataset è registrato in modo orange, non red: il condensatore da 1 µF manda a massa metà
-  del carico di placca di V7b (22k invece di 104k). Con lui l'errore d'inviluppo, cioè la
-  dinamica dell'attacco, si dimezza (da 1,3 a 0,65);
-- `PowerValues::resonance` toglie una parte della controreazione sotto una frequenza, come il
-  Resonance del finale vero; 0,5 a 150 Hz va meglio (il valore sul pannello non è noto). Per
-  gli stili esistenti vale 0: lo score NAM non cambia (+0,00);
-- su 25 impostazioni il timbro sta in media entro 0,75 dB (prima 0,96) e il volume entro
-  ±0,6 dB;
-- restano: 1,5–2,5 dB in meno a 125–200 Hz; da 8 a 12,8 kHz 2–4 dB in più a gain da 5 in su
-  (non è aliasing: a 8x è uguale; più probabile la forma del cutoff del 12AX7, passo DBR-177);
-  il nostro è meno dinamico sui picchi (crest 1–2 dB in meno).
+- the dataset is recorded in orange mode, not red: the 1 µF capacitor grounds half of V7b's
+  plate load (22k instead of 104k). With it the envelope error, that is the attack dynamics,
+  halves (from 1.3 to 0.65);
+- `PowerValues::resonance` removes part of the feedback below a frequency, like the real
+  power amp's Resonance; 0.5 at 150 Hz works best (the panel value is unknown). For the
+  existing styles it is 0: the NAM score does not change (+0.00);
+- over 25 settings the tone is on average within 0.75 dB (before 0.96) and the loudness
+  within ±0.6 dB;
+- remaining: 1.5–2.5 dB less at 125–200 Hz; from 8 to 12.8 kHz 2–4 dB more at gain 5 and up
+  (not aliasing: it is the same at 8x; more likely the shape of the 12AX7 cutoff, step
+  DBR-177); ours is less dynamic on the peaks (crest 1–2 dB lower).
 
-I dataset, le fonti e le licenze sono in RIFERIMENTI.md. I file restano nei file del
-progetto (`datasets/`), fuori dal repository.
+The datasets, sources and licences are in REFERENCES.md. The files stay in the project files
+(`datasets/`), outside the repository.
 
-## Procedura per un modello nuovo
+## Procedure for a new model
 
-1. Scrivi il circuito in `chain.rs` con i valori dello schema.
-2. Genera il profilo, fallo passare nel riferimento, confronta.
-3. Correggi prima ciò che è topologia (uno stadio sbagliato, un carico mancante: le armoniche
-   e la risposta lo dicono), poi tara con `fit` le manopole e la spinta del finale
-   (`drive_db`). Tieni un margine: Master a 10 deve spingere più del riferimento.
-4. Ascolta: i numeri scelgono la direzione, l'orecchio decide.
+1. Write the circuit in `chain.rs` with the schematic's values.
+2. Generate the profile, run it through the reference, compare.
+3. Fix topology first (a wrong stage, a missing load: the harmonics and the response tell),
+   then fit the knobs and the power amp's push (`drive_db`) with `fit`. Keep a margin:
+   Master at 10 must push harder than the reference.
+4. Listen: the numbers pick the direction, the ear decides.

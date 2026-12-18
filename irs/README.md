@@ -1,22 +1,22 @@
-# IR per i test d'ascolto
+# IRs for listening tests
 
-Questa cartella è ignorata da git, tranne questo file e `fetch.sh`. Gli IR servono solo a
-generare i WAV di prova con `amp-cli --cab`. Il plugin e l'app leggono gli IR da un'altra
-cartella, `~/Music/Oxidize Amps/IR` (vedi `docs/MAC.md`).
+This folder is ignored by git, except this file and `fetch.sh`. The IRs are only used to make
+test WAVs with `amp-cli --cab`. The plugin and the app read IRs from another folder,
+`~/Music/Oxidize Amps/IR` (see `docs/MAC.md`).
 
 ```sh
-irs/fetch.sh                                   # scarica i quattro IR e ne verifica l'hash
+irs/fetch.sh                                   # downloads the four IRs and checks their hashes
 cargo run -p amp-cli -- in.wav out.wav --archetype crunch --cab
 ```
 
-| File | Archetipo | IR | Fonte | Licenza |
+| File | Archetype | IR | Source | Licence |
 | --- | --- | --- | --- | --- |
-| `chime.wav` | Top Boost 30 | `DY VX AC30C C`: Vox AC30, 2x12 | campioni gratuiti DYNAX (dynax-japan.com) | download gratuito; ridistribuzione non concessa |
-| `clean.wav` | Blackface Twin | `DY Fend Twin Rev A`: Fender Twin Reverb, 2x12 | come sopra | come sopra |
-| `crunch.wav` | Plexi 59 | `DY Mars 412 1960AHW A`: Marshall 1960AHW, 4x12 Greenback | come sopra | come sopra |
-| `lead.wav` | Brit 800 | `SMG_UK_V30 57_dc`: 4x12 britannico con Vintage 30, SM57 | SMG, download gratuito | come sopra |
+| `chime.wav` | Top Boost 30 | `DY VX AC30C C`: Vox AC30, 2x12 | DYNAX free samples (dynax-japan.com) | free download; redistribution not granted |
+| `clean.wav` | Blackface Twin | `DY Fend Twin Rev A`: Fender Twin Reverb, 2x12 | as above | as above |
+| `crunch.wav` | Plexi 59 | `DY Mars 412 1960AHW A`: Marshall 1960AHW, 4x12 Greenback | as above | as above |
+| `lead.wav` | Brit 800 | `SMG_UK_V30 57_dc`: British 4x12 with Vintage 30, SM57 | SMG, free download | as above |
 
-Scelti perché si spengono in fretta: nei medi il 90% dell'energia arriva entro 2–4 ms. Gli
-IR dell'Allure Pack usati prima avevano riflessioni (7,6 ms nel Crunch, un'eco di 17 ms nel
-Chime) che spalmavano l'attacco delle note. Mono, 24 bit, 48 kHz (il Lead 96 kHz), 0,5 s.
-Copia di riferimento: https://github.com/fnpngn/IR (cartelle `DYNAX` e `0Miscellaneous`).
+Chosen because they die away fast: in the mids 90% of the energy arrives within 2–4 ms. The
+Allure Pack IRs used before had reflections (7.6 ms in the Crunch, a 17 ms echo in the Chime)
+that smeared the notes' attack. Mono, 24 bit, 48 kHz (the Lead 96 kHz), 0.5 s.
+Reference copy: https://github.com/fnpngn/IR (folders `DYNAX` and `0Miscellaneous`).

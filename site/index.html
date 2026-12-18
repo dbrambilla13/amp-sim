@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en" data-lang="en">
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Oxidize Amps: circuit-modelled guitar amp, VST3 and app</title>
-<meta name="description" content="A guitar amplifier simulated from the circuit, in real time. Free VST3 plugin and standalone app for Mac and Windows. · Amplificatore per chitarra simulato dal circuito: plugin VST3 e app gratuiti per Mac e Windows.">
+<meta name="description" content="A guitar amplifier simulated from the circuit, in real time. Free VST3 plugin and standalone app for Mac and Windows.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23000'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M16 16 L16 8' stroke='%23f2b33d' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -13,135 +13,104 @@
 
 <header class="top">
   <div class="brand"><b>OXIDIZE AMPS</b> · VST3 · APP</div>
-  <nav class="links"><a href="guide.html" lang="en">User guide</a><a href="guide.html" lang="it">Guida</a></nav>
-  <div class="langs" role="group" aria-label="Language / Lingua">
-    <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
-    <button type="button" data-set-lang="it" aria-pressed="false">IT</button>
-  </div>
+  <nav class="links"><a href="guide.html">User guide</a></nav>
 </header>
 
 <main>
   <div class="hero">
-    <h1 lang="en">A guitar amp, simulated from its circuit<span class="dot">.</span></h1>
-    <h1 lang="it">Un ampli per chitarra, simulato dal suo circuito<span class="dot">.</span></h1>
-    <p class="lead" lang="en">Tubes, tone stack, power amp and speaker load, modelled stage by stage and run in real time. It feels like an amp under your fingers: it cleans up when you play softly and breaks up when you dig in.</p>
-    <p class="lead" lang="it">Valvole, tone stack, finale e carico dell'altoparlante, modellati stadio per stadio e calcolati in tempo reale. Sotto le dita risponde come un ampli: pulisce quando suoni piano e rompe quando attacchi forte.</p>
-
+    <h1>A guitar amp, simulated from its circuit<span class="dot">.</span></h1>
+    <p class="lead">Tubes, tone stack, power amp and speaker load, modelled stage by stage and run in real time. It feels like an amp under your fingers: it cleans up when you play softly and breaks up when you dig in.</p>
     <div class="downloads">
       <a class="btn" id="dl-mac" href="https://github.com/dbrambilla13/amp-sim/releases/latest">
-        <strong lang="en">Download for Mac</strong><strong lang="it">Scarica per Mac</strong>
+        <strong>Download for Mac</strong>
         <small>Intel · Apple Silicon · VST3 + app</small>
       </a>
       <a class="btn" id="dl-win" href="https://github.com/dbrambilla13/amp-sim/releases/latest">
-        <strong lang="en">Download for Windows</strong><strong lang="it">Scarica per Windows</strong>
+        <strong>Download for Windows</strong>
         <small>64-bit · VST3 + app</small>
       </a>
     </div>
     <div class="version" id="version">
-      <span lang="en">Free and open source · <a href="https://github.com/dbrambilla13/amp-sim/releases">all versions</a></span>
-      <span lang="it">Gratuito e open source · <a href="https://github.com/dbrambilla13/amp-sim/releases">tutte le versioni</a></span>
+      <span>Free and open source · <a href="https://github.com/dbrambilla13/amp-sim/releases">all versions</a></span>
     </div>
-
     <figure class="shot">
       <img src="rack.png" width="1624" height="344" alt="Oxidize Amps's window: overdrive, amp, cabinet, delay and reverb blocks between In and Out">
-      <figcaption lang="en">The plugin window: the chain of blocks between In and Out.</figcaption>
-      <figcaption lang="it">La finestra del plugin: la catena di blocchi tra In e Out.</figcaption>
+      <figcaption>The plugin window: the chain of blocks between In and Out.</figcaption>
     </figure>
   </div>
 
   <section id="features">
-    <h2><span class="n">01</span><span lang="en">What's inside</span><span lang="it">Cosa c'è</span></h2>
+    <h2><span class="n">01</span><span>What's inside</span></h2>
     <div class="grid">
       <div class="card">
-        <h3 lang="en">Eight amp styles</h3><h3 lang="it">Otto stili d'ampli</h3>
-        <p lang="en">From glassy chime to modern high gain, each with its own preamp, tone stack and power amp.</p>
-        <p lang="it">Dal chime cristallino all'high gain moderno, ognuno con il suo preamplificatore, tone stack e finale.</p>
+        <h3>Eight amp styles</h3>
+        <p>From glassy chime to modern high gain, each with its own preamp, tone stack and power amp.</p>
         <div class="styles"><span>Top Boost 30</span><span>Blackface Twin</span><span>Plexi 59</span><span>Brit 800</span><span>Wreck Express</span><span>Lead 6160</span><span>Solo 100</span><span>Little Box</span></div>
-        <p lang="en"><a href="guide.html#amps">What each one is modelled on</a></p>
-        <p lang="it"><a href="guide.html#amps">Da che cosa nasce ognuno</a></p>
+        <p><a href="guide.html#amps">What each one is modelled on</a></p>
       </div>
       <div class="card">
-        <h3 lang="en">Touch first</h3><h3 lang="it">Prima di tutto il tocco</h3>
-        <p lang="en">Power-supply sag, a power amp with negative feedback and presence, and a simulated speaker load: the dynamics come from the circuit, not from a curve.</p>
-        <p lang="it">Sag dell'alimentazione, finale con controreazione e presence, carico di altoparlante simulato: la dinamica viene dal circuito, non da una curva.</p>
+        <h3>Touch first</h3>
+        <p>Power-supply sag, a power amp with negative feedback and presence, and a simulated speaker load: the dynamics come from the circuit, not from a curve.</p>
       </div>
       <div class="card">
-        <h3 lang="en">Plugin and app</h3><h3 lang="it">Plugin e app</h3>
-        <p lang="en">A VST3 for Reaper and other hosts, with no added latency, plus a standalone app with its own audio settings for playing without a DAW.</p>
-        <p lang="it">Un VST3 per Reaper e gli altri host, senza latenza aggiunta, e un'app standalone con la sua configurazione audio per suonare senza DAW.</p>
+        <h3>Plugin and app</h3>
+        <p>A VST3 for Reaper and other hosts, with no added latency, plus a standalone app with its own audio settings for playing without a DAW.</p>
       </div>
       <div class="card">
-        <h3 lang="en">Levels that look after themselves</h3><h3 lang="it">Livelli che si regolano da soli</h3>
-        <p lang="en"><b>Auto</b> sets the input from how you play, and brings every style to the same loudness.</p>
-        <p lang="it"><b>Auto</b> regola l'ingresso da come suoni e porta tutti gli stili allo stesso volume.</p>
+        <h3>Levels that look after themselves</h3>
+        <p><b>Auto</b> sets the input from how you play, and brings every style to the same loudness.</p>
       </div>
       <div class="card">
-        <h3 lang="en">Your cabinet</h3><h3 lang="it">La tua cassa</h3>
-        <p lang="en">Load any impulse response (<code>.wav</code>). On Mac the installer fetches four free ones to start with.</p>
-        <p lang="it">Carica l'impulse response che vuoi (<code>.wav</code>). Su Mac l'installer ne scarica quattro gratuite per iniziare.</p>
+        <h3>Your cabinet</h3>
+        <p>Load any impulse response (<code>.wav</code>). On Mac the installer fetches four free ones to start with.</p>
       </div>
       <div class="card">
-        <h3 lang="en">Free software</h3><h3 lang="it">Software libero</h3>
-        <p lang="en">GPLv3, written in Rust. Read the code, change it, share it: <a href="https://github.com/dbrambilla13/amp-sim">github.com/dbrambilla13/amp-sim</a>.</p>
-        <p lang="it">GPLv3, scritto in Rust. Leggi il codice, modificalo, condividilo: <a href="https://github.com/dbrambilla13/amp-sim">github.com/dbrambilla13/amp-sim</a>.</p>
+        <h3>Free software</h3>
+        <p>GPLv3, written in Rust. Read the code, change it, share it: <a href="https://github.com/dbrambilla13/amp-sim">github.com/dbrambilla13/amp-sim</a>.</p>
       </div>
     </div>
   </section>
 
   <section id="install">
-    <h2><span class="n">02</span><span lang="en">Install</span><span lang="it">Installazione</span></h2>
+    <h2><span class="n">02</span><span>Install</span></h2>
     <div class="steps">
       <div class="card">
         <h3>Mac</h3>
-        <ol lang="en">
+        <ol>
           <li>Download and open the zip.</li>
           <li>Double-click <b>Install Oxidize Amps.command</b>: it installs the plugin and the app and downloads four cabinet IRs.</li>
           <li>If macOS refuses (“unidentified developer”): in the Terminal type <code>bash </code>, drag the file in and press Return.</li>
           <li>Reaper: <i>Settings › Plug-ins › VST › Re-scan</i>, then add <b>VST3: Oxidize Amps</b>.</li>
         </ol>
-        <ol lang="it">
-          <li>Scarica e apri lo zip.</li>
-          <li>Doppio clic su <b>Install Oxidize Amps.command</b>: installa plugin e app e scarica quattro IR di casse.</li>
-          <li>Se macOS lo rifiuta («sviluppatore non identificato»): nel Terminale scrivi <code>bash </code>, trascina dentro il file e premi Invio.</li>
-          <li>Reaper: <i>Settings › Plug-ins › VST › Re-scan</i>, poi aggiungi <b>VST3: Oxidize Amps</b>.</li>
-        </ol>
       </div>
       <div class="card">
         <h3>Windows</h3>
-        <ol lang="en">
+        <ol>
           <li>Download and unzip.</li>
           <li>Copy the <b>Oxidize Amps.vst3</b> folder into <code>C:\Program Files\Common Files\VST3</code>.</li>
           <li><b>Oxidize Amps.exe</b> is the app: no installation. If SmartScreen warns, click <i>More info › Run anyway</i>.</li>
           <li>Put cabinet IRs in <code>Music\Oxidize Amps\IR</code>: the README in the zip says where to find free ones.</li>
-        </ol>
-        <ol lang="it">
-          <li>Scarica e decomprimi.</li>
-          <li>Copia la cartella <b>Oxidize Amps.vst3</b> in <code>C:\Program Files\Common Files\VST3</code>.</li>
-          <li><b>Oxidize Amps.exe</b> è l'app: nessuna installazione. Se SmartScreen avvisa, premi <i>Ulteriori informazioni › Esegui comunque</i>.</li>
-          <li>Metti gli IR delle casse in <code>Musica\Oxidize Amps\IR</code>: il LEGGIMI nello zip dice dove trovarne di gratuiti.</li>
         </ol>
       </div>
     </div>
   </section>
 
   <section id="notes">
-    <h2><span class="n">03</span><span lang="en">What's new</span><span lang="it">Novità</span></h2>
+    <h2><span class="n">03</span><span>What's new</span></h2>
     <div class="card" id="notes-body">
-      <p lang="en">The release notes are on <a href="https://github.com/dbrambilla13/amp-sim/releases">GitHub</a>.</p>
-      <p lang="it">Le note di versione sono su <a href="https://github.com/dbrambilla13/amp-sim/releases">GitHub</a>.</p>
+      <p>The release notes are on <a href="https://github.com/dbrambilla13/amp-sim/releases">GitHub</a>.</p>
     </div>
   </section>
 </main>
 
 <footer>
-  <p lang="en">Oxidize Amps is free software under the <a href="https://github.com/dbrambilla13/amp-sim/blob/main/LICENSE">GNU GPL v3</a>.</p>
-  <p lang="it">Oxidize Amps è software libero sotto licenza <a href="https://github.com/dbrambilla13/amp-sim/blob/main/LICENSE">GNU GPL v3</a>.</p>
-  <p><a href="https://github.com/dbrambilla13/amp-sim">Source</a> · <a href="https://github.com/dbrambilla13/amp-sim/releases">Releases</a> · <a href="https://github.com/dbrambilla13/amp-sim/issues" lang="en">Report a problem</a><a href="https://github.com/dbrambilla13/amp-sim/issues" lang="it">Segnala un problema</a></p>
+  <p>Oxidize Amps is free software under the <a href="https://github.com/dbrambilla13/amp-sim/blob/main/LICENSE">GNU GPL v3</a>.</p>
+
+  <p><a href="https://github.com/dbrambilla13/amp-sim">Source</a> · <a href="https://github.com/dbrambilla13/amp-sim/releases">Releases</a> · <a href="https://github.com/dbrambilla13/amp-sim/issues">Report a problem</a></p>
 </footer>
 
 </div>
 
-<script src="lang.js"></script>
 <script>
 (() => {
   const REPO = "dbrambilla13/amp-sim";
@@ -162,37 +131,24 @@
 
   function showRelease(rel) {
     const date = new Date(rel.published_at);
-    const fmt = (lang) => date.toLocaleDateString(lang === "it" ? "it-IT" : "en-GB", { day: "numeric", month: "long", year: "numeric" });
+    const when = date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
     const v = escapeHtml(rel.tag_name);
     const url = escapeAttr(rel.html_url);
     document.getElementById("version").innerHTML =
-      `<span lang="en">Version ${v} · ${fmt("en")} · free and open source · <a href="https://github.com/${REPO}/releases">all versions</a></span>` +
-      `<span lang="it">Versione ${v} · ${fmt("it")} · gratuito e open source · <a href="https://github.com/${REPO}/releases">tutte le versioni</a></span>`;
-
+      `Version ${v} · ${when} · free and open source · <a href="https://github.com/${REPO}/releases">all versions</a>`;
     // Asset names changed with the project's name: link whatever the latest release holds.
     for (const a of rel.assets || []) {
       if (/-macOS\.zip$/.test(a.name)) document.getElementById("dl-mac").href = a.browser_download_url;
       if (/-Windows\.zip$/.test(a.name)) document.getElementById("dl-win").href = a.browser_download_url;
     }
-
-    const parts = splitByLanguage(rel.body || "");
-    const body = (lang) => (parts[lang] || parts.en || parts.it || "");
-    document.getElementById("notes-body").innerHTML = ["en", "it"].map((lang) =>
-      `<div lang="${lang}"><p class="when">${v} · ${fmt(lang)}</p>${markdown(body(lang))}` +
-      `<p><a href="${url}">${lang === "it" ? "Tutti i dettagli della versione" : "Full release details"}</a></p></div>`).join("");
+    document.getElementById("notes-body").innerHTML =
+      `<p class="when">${v} · ${when}</p>${markdown(english(rel.body || ""))}<p><a href="${url}">Full release details</a></p>`;
   }
 
-  // CHANGELOG sections hold "### English" and "### Italiano".
-  function splitByLanguage(md) {
-    const out = {};
-    let cur = null;
-    for (const line of md.split(/\r?\n/)) {
-      const h = line.match(/^###\s+(English|Italiano)\s*$/i);
-      if (h) { cur = h[1].toLowerCase() === "english" ? "en" : "it"; out[cur] = ""; continue; }
-      if (cur) out[cur] += line + "\n";
-    }
-    if (!cur) out.en = md;
-    return out;
+  // Releases up to 0.3.0-beta.4 hold "### English" and "### Italiano" sections: keep the English.
+  function english(md) {
+    const m = md.match(/^###\s+English\s*$([\s\S]*?)(?=^###\s+Italiano\s*$|(?![\s\S]))/im);
+    return m ? m[1] : md;
   }
 
   // Enough Markdown for release notes: paragraphs, "- " lists (with indented continuation

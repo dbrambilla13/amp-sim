@@ -1,4 +1,4 @@
-Oxidize Amps for Mac (Intel and Apple Silicon)          Italiano: LEGGIMI.txt
+Oxidize Amps for Mac (Intel and Apple Silicon)
 =========================================
 
 VST3 plugin and standalone app. Free software under the GPLv3 (LICENSE.txt);
@@ -14,7 +14,7 @@ Double-click "Install Oxidize Amps.command". It opens the Terminal and:
 If the Mac refuses to open it ("unidentified developer"): open the Terminal, type bash
 followed by a space, drag "Install Oxidize Amps.command" into the window and press Return.
 Plugin and app are not signed by Apple: the script removes the quarantine flag and signs
-them on this Mac, so macOS accepts them. (The script's messages are in Italian.)
+them on this Mac, so macOS accepts them.
 
 In Reaper: Settings › Plug-ins › VST › Re-scan, then FX › "VST3: Oxidize Amps".
 The app: allow microphone access the first time, then choose your interface in

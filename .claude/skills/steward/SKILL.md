@@ -52,4 +52,4 @@ session opened, or that a person opened, never merges. Nobody enables auto-merge
 
 ## Language
 
-Commit messages, code and comments are in English. Pull request descriptions and messages to the owner are in Italian.
+Everything in the repository is in English: code, comments, commit messages, docs, the website and pull request descriptions and comments.

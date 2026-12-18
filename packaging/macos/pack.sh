@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pack the source of a commit into a zip that installs Oxidize Amps on a Mac with no GitHub
-# account: unzip it and open "Installa Oxidize Amps.command", which runs install.sh --source on the
+# account: unzip it and open "Install Oxidize Amps.command", which runs install.sh --source on the
 # source inside. Runs on Linux or macOS, from anywhere in the repository.
 #
 #   bash packaging/macos/pack.sh [REV] [OUT_DIR]     # default: HEAD, the current directory
@@ -17,31 +17,31 @@ name="amp-sim-$sha"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 dir="$tmp/$name"
-mkdir -p "$dir/codice"
-git -C "$root" archive --format=tar "$rev" | tar -x -C "$dir/codice"
-git -C "$root" log -1 --date=short --format='%h del %ad: %s' "$rev" >"$dir/codice/COMMIT"
+mkdir -p "$dir/source"
+git -C "$root" archive --format=tar "$rev" | tar -x -C "$dir/source"
+git -C "$root" log -1 --date=short --format='%h of %ad: %s' "$rev" >"$dir/source/COMMIT"
 
-cat >"$dir/Installa Oxidize Amps.command" <<'EOF'
+cat >"$dir/Install Oxidize Amps.command" <<'EOF'
 #!/bin/bash
 # Builds and installs Oxidize Amps from the source next to this file. No GitHub account needed.
 here="$(cd "$(dirname "$0")" && pwd)"
-bash "$here/codice/packaging/macos/install.sh" --source "$here/codice" "$@"
+bash "$here/source/packaging/macos/install.sh" --source "$here/source" "$@"
 status=$?
 echo
-read -n 1 -s -r -p "Premi un tasto per chiudere questa finestra."
+read -n 1 -s -r -p "Press any key to close this window."
 exit $status
 EOF
-chmod +x "$dir/Installa Oxidize Amps.command"
+chmod +x "$dir/Install Oxidize Amps.command"
 
-cat >"$dir/LEGGIMI.txt" <<EOF
-Oxidize Amps, commit $(cat "$dir/codice/COMMIT")
+cat >"$dir/README.txt" <<EOF
+Oxidize Amps, commit $(cat "$dir/source/COMMIT")
 
-Doppio clic su «Installa Oxidize Amps.command»: compila e installa il plugin VST3, l'app e gli IR.
-La prima volta installa Rust e ci mette qualche minuto; i pacchetti successivi
-ricompilano solo quello che è cambiato.
+Double-click "Install Oxidize Amps.command": it builds and installs the VST3 plugin, the app and the IRs.
+The first time it installs Rust and takes a few minutes; later packages
+rebuild only what changed.
 
-Se il Mac non lo apre («sviluppatore non identificato»), apri il Terminale e scrivi
-bash seguito da uno spazio, trascina dentro il file «Installa Oxidize Amps.command» e premi Invio.
+If the Mac refuses to open it ("unidentified developer"), open the Terminal and type
+bash followed by a space, drag in the file "Install Oxidize Amps.command" and press Return.
 EOF
 
 mkdir -p "$out"

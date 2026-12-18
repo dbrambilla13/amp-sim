@@ -11,7 +11,7 @@ name: Release
 # pre-release, so `releases/latest` and the website keep pointing at the last stable one. When
 # GitHub's macOS runners don't start, a pre-release can tick "Windows only" and ship without the
 # Mac package.
-# Steps: docs/DESIGN.md, "Rilasci".
+# Steps: docs/DESIGN.md, "Releases and website".
 
 on:
   workflow_dispatch:
@@ -115,8 +115,6 @@ jobs:
             {
               echo
               echo "This pre-release has no Mac package: on a Mac, build main with packaging/macos/install.sh."
-              echo
-              echo "Questa pre-release non ha il pacchetto per Mac: sul Mac si compila main con packaging/macos/install.sh."
             } >> notes.md
           else
             assets=(Oxidize-Amps-macOS.zip "${assets[@]}")
