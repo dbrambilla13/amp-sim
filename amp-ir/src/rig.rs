@@ -13,6 +13,10 @@ use crate::CabStage;
 /// The rig works in chunks of at most this many samples.
 pub const RIG_BLOCK: usize = 512;
 
+/// Fade out before a new grid and fade in after it, in ms.
+const DUCK_DOWN_MS: f32 = 5.0;
+const DUCK_UP_MS: f32 = 10.0;
+
 /// Copies of each kind of block the rig holds ([`BlockKind::copies`]).
 pub const PEDALS: usize = BlockKind::Overdrive.copies() as usize;
 pub const AMPS: usize = BlockKind::Amp.copies() as usize;
@@ -72,6 +76,14 @@ pub struct Rig {
     branches: [Vec<f32>; MAX_ROWS],
     /// The stereo bus at Out.
     out: [Vec<f32>; 2],
+    /// The grid in use. A new one is not run at once: the output fades down on the old one, the
+    /// blocks are cleared (what they hold belongs to the old order) and it fades up.
+    active: Option<Grid>,
+    next: Option<Grid>,
+    /// Output gain of that fade, and its step per sample down and up.
+    duck: f32,
+    duck_down: f32,
+    duck_up: f32,
 }
 
 impl Rig {
@@ -89,6 +101,11 @@ impl Rig {
             faders: std::array::from_fn(|_| Fader::new(sample_rate)),
             branches: std::array::from_fn(|_| vec![0.0; RIG_BLOCK]),
             out: std::array::from_fn(|_| vec![0.0; RIG_BLOCK]),
+            active: None,
+            next: None,
+            duck: 1.0,
+            duck_down: 0.0,
+            duck_up: 0.0,
         };
         rig.set_sample_rate(sample_rate);
         rig
@@ -117,7 +134,15 @@ impl Rig {
         for f in &mut self.faders {
             f.set_sample_rate(sample_rate);
         }
+        self.duck_down = 1.0 / (DUCK_DOWN_MS * 1e-3 * sample_rate);
+        self.duck_up = 1.0 / (DUCK_UP_MS * 1e-3 * sample_rate);
         self.reset();
+    }
+
+    /// Fade out, clear every block and fade back in, as when the grid changes: for a new
+    /// preset. Real-time safe.
+    pub fn restart(&mut self) {
+        self.next = self.active;
     }
 
     /// Real-time safe.
@@ -180,9 +205,45 @@ impl Rig {
         while done < left.len() {
             let n = (left.len() - done).min(RIG_BLOCK);
             let l = &mut left[done..done + n];
-            let r = right.as_deref_mut().map(|r| &mut r[done..done + n]);
-            self.process_chunk(grid, l, r);
+            let mut r = right.as_deref_mut().map(|r| &mut r[done..done + n]);
+            let active = *self.active.get_or_insert(*grid);
+            if self.next.is_none() && active != *grid {
+                self.next = Some(*grid);
+            }
+            self.process_chunk(&active, l, r.as_deref_mut());
+            self.fade(l, r);
             done += n;
+        }
+    }
+
+    /// Ramp the chunk down while a new grid waits, swap it in at silence, ramp up after.
+    fn fade(&mut self, left: &mut [f32], mut right: Option<&mut [f32]>) {
+        let mut swapped = false;
+        for i in 0..left.len() {
+            if swapped {
+                // The rest of the chunk was run on the old grid with nothing left to hear.
+                left[i] = 0.0;
+                if let Some(r) = right.as_deref_mut() {
+                    r[i] = 0.0;
+                }
+                continue;
+            }
+            if self.next.is_some() {
+                self.duck = (self.duck - self.duck_down).max(0.0);
+            } else {
+                self.duck = (self.duck + self.duck_up).min(1.0);
+            }
+            left[i] *= self.duck;
+            if let Some(r) = right.as_deref_mut() {
+                r[i] *= self.duck;
+            }
+            if self.duck == 0.0
+                && let Some(next) = self.next.take()
+            {
+                self.active = Some(next);
+                self.reset();
+                swapped = true;
+            }
         }
     }
 
@@ -283,6 +344,33 @@ mod tests {
             amps: [amp; AMPS],
             ..RigControls::default()
         }
+    }
+
+    /// Moving a block while playing must not click: no sample step beyond what the steady
+    /// signal already has, and no peak above its own.
+    #[test]
+    fn changing_the_grid_does_not_jump() {
+        let mut rig = Rig::new(48_000.0);
+        rig.set_controls(&controls());
+        let a = Grid::default();
+        let mut b = a;
+        assert!(b.remove(0, 1));
+        let x: Vec<f32> = (0..48_000)
+            .map(|i| 0.3 * (i as f32 * 0.0586).sin())
+            .collect();
+        let mut y = x.clone();
+        for (k, chunk) in y.chunks_mut(480).enumerate() {
+            rig.process(if (50..70).contains(&k) { &b } else { &a }, chunk, None);
+        }
+        let peak = y[..20_000].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let step = |r: &[f32]| r.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        let steady = step(&y[10_000..20_000]);
+        assert!(
+            step(&y[20_000..]) <= steady * 1.5,
+            "{} {steady}",
+            step(&y[20_000..])
+        );
+        assert!(y.iter().all(|v| v.abs() <= peak * 1.5));
     }
 
     /// An empty grid, amp off: the guitar reaches both sides as it came in.
