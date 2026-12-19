@@ -951,6 +951,12 @@ the reverb, the main row's pan balances the two sides of its stereo signal. On a
 everything is summed. New host parameters: `row0_lvl`…`row3_lvl`, `row0_pan`…`row3_pan`
 (row 0 the main one).
 
+**Changing the grid while playing.** Moving, adding or removing a block changes what every
+block downstream receives, and their states (filters, supply, delay lines) belong to the old
+order: swapping at once is a loud jump. `Rig` keeps the grid in use; when the one it is given
+differs, it fades the output down over 5 ms on the old grid, then swaps, clears every block
+(tails included) and fades up over 10 ms. `Rig::restart` does the same for a new preset.
+
 **Copies** (`Host::select`). Each copy of a block is a block of its own, with its own
 parameters: the first keeps the old ids (`style`, `gain`…, `od_on`…, `cab`, `amp_on`,
 `jumped`, IR in `cab-ir`), the others have new ones with a prefix: `amp2_…` for the second
