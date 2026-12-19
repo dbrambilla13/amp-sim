@@ -9,7 +9,7 @@ edition = "2024"
 rust-version = "1.95"
 publish = false
 license = "LicenseRef-Proprietary"
-repository = "https://github.com/dbrambilla13/amp-sim"
+repository = "https://github.com/dbrambilla13/oxidize-amps"
 
 [workspace.dependencies]
 amp-core = { path = "amp-core" }

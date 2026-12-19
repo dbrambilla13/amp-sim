@@ -14,7 +14,7 @@ the Terminal type `bash ` (with the space), drag the file in and press Return.
 To update to the latest published version, from the Terminal:
 
 ```sh
-bash <(curl -fsSL https://raw.githubusercontent.com/dbrambilla13/amp-sim/main/packaging/macos/install.sh) --release
+bash <(curl -fsSL https://raw.githubusercontent.com/dbrambilla13/oxidize-amps/main/packaging/macos/install.sh) --release
 ```
 
 Published versions come out now and then; to try `main` or a PR earlier, use the methods
@@ -51,18 +51,18 @@ If `gh` is already installed and signed in (after the first run), one line in th
 enough, without downloading anything:
 
 ```sh
-bash <(gh api -H 'Accept: application/vnd.github.raw' repos/dbrambilla13/amp-sim/contents/packaging/macos/install.sh)
+bash <(gh api -H 'Accept: application/vnd.github.raw' repos/dbrambilla13/oxidize-amps/contents/packaging/macos/install.sh)
 ```
 
 So you do not have to remember it, add it once as the `ampsim-update` command:
 
 ```sh
-echo "alias ampsim-update=\"bash <(gh api -H 'Accept: application/vnd.github.raw' repos/dbrambilla13/amp-sim/contents/packaging/macos/install.sh)\"" >> ~/.zshrc
+echo "alias ampsim-update=\"bash <(gh api -H 'Accept: application/vnd.github.raw' repos/dbrambilla13/oxidize-amps/contents/packaging/macos/install.sh)\"" >> ~/.zshrc
 ```
 
 The first time, or without `gh`:
 
-1. On GitHub open `packaging/macos/install.sh` in the `amp-sim` repository and press
+1. On GitHub open `packaging/macos/install.sh` in the `oxidize-amps` repository and press
    **Download raw file** (the arrow icon at the top right of the file).
 2. In the Terminal:
 
@@ -90,7 +90,7 @@ Without the script, these are the steps by hand (they need a build on the Action
 
 ## 1. Download the plugin
 
-1. On GitHub open the `amp-sim` repository, **Actions** tab, **macOS VST3** workflow.
+1. On GitHub open the `oxidize-amps` repository, **Actions** tab, **macOS VST3** workflow.
 2. Open the latest run with the green tick on the `main` branch.
 3. At the bottom, under **Artifacts**, download **Oxidize-Amps-VST3-macOS**.
 4. Open the downloaded zip and then the zip inside it: the `Oxidize Amps.vst3` folder comes
