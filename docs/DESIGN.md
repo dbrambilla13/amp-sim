@@ -956,7 +956,7 @@ block downstream receives, and their states (filters, supply, delay lines) belon
 order: swapping at once is a loud jump. `Rig` keeps the grid in use; when the one it is given
 differs, it fades the output down over 5 ms on the old grid, then swaps, clears every block
 (tails included) and fades up over 10 ms. An amp's change of style (or jumped channels) rebuilds its stages, so `Rig::set_controls`
-holds those controls for the same fade; `Rig::restart` forces one.
+holds those controls for the same fade.
 
 **Presets** (`amp_ui::preset`, `amp_ui_egui::PresetBar`). A preset is read from and written to
 a `Host` through the same bindings the window uses, so the app and the plugin share one format

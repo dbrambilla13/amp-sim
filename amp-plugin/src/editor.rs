@@ -61,6 +61,10 @@ struct Gui {
     dir: PathBuf,
     irs: Vec<String>,
     selected: Selected,
+    /// The style just chosen for each amp, until the host has taken it: a parameter set from
+    /// the window reads back its old value for a while (CLAP and VST3 hosts echo it later),
+    /// and a preset sets the style and then the knobs that belong to it.
+    style: [Option<(Style, Instant)>; amp_ir::AMPS],
     /// The last calibration's outcome, and when it came.
     message: Option<(String, Instant)>,
 }
@@ -114,12 +118,24 @@ enum Target<'a> {
     PedalType(&'a EnumParam<PedalType>),
 }
 
+/// How long a style set from the window is trusted over the parameter's value.
+const STYLE_PENDING: Duration = Duration::from_secs(1);
+
 impl PluginHost<'_> {
+    /// The chosen amp's style, as just set if the host has not caught up.
+    fn style(&self) -> Style {
+        let amp = self.gui.selected.amp;
+        match self.gui.style[amp] {
+            Some((style, at)) if at.elapsed() < STYLE_PENDING => style,
+            _ => self.params.amp(amp).style.value(),
+        }
+    }
+
     fn target(&self, binding: Binding) -> Target<'_> {
         let p = self.params;
         let sel = self.gui.selected;
         let amp = p.amp(sel.amp);
-        let k = amp.chosen();
+        let k = amp.knobs(self.style());
         let pedal = p.pedal(sel.pedal);
         let delay = p.delay(sel.delay);
         let reverb = p.reverb(sel.reverb);
@@ -257,7 +273,7 @@ impl Host for PluginHost<'_> {
     }
 
     fn archetype(&self) -> Archetype {
-        self.params.amp(self.gui.selected.amp).style.value().into()
+        self.style().into()
     }
 
     fn set_archetype(&mut self, archetype: Archetype) {
@@ -265,6 +281,7 @@ impl Host for PluginHost<'_> {
         self.setter.begin_set_parameter(param);
         self.setter.set_parameter(param, style_of(archetype));
         self.setter.end_set_parameter(param);
+        self.gui.style[self.gui.selected.amp] = Some((style_of(archetype), Instant::now()));
     }
 
     fn grid(&self) -> Grid {
@@ -343,6 +360,7 @@ pub fn create(
             dir: cab::ir_dir(),
             irs: Vec::new(),
             selected: Selected::default(),
+            style: [None; amp_ir::AMPS],
             message: None,
         },
         presets: PresetBar::new(amp_ir::preset_dir()),
