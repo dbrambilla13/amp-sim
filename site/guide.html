@@ -27,7 +27,7 @@
     <a href="#levels">Levels</a> ·
     <a href="#amps">The amps</a> ·
     <a href="#blocks">The other blocks</a> ·
-    <a href="#presets">Presets</a> ·
+    <a href="#presets">Presets and scenes</a> ·
     <a href="#app">Standalone app</a>
   </p>
 
@@ -149,10 +149,11 @@
   </section>
 
   <section id="presets">
-    <h2><span class="n">06</span><span>Presets</span></h2>
+    <h2><span class="n">06</span><span>Presets and scenes</span></h2>
     <ul>
-      <li>The strip at the bottom right has <b>8 banks</b> (A to H) of <b>8 presets</b>. Pick a bank with the arrows and a slot with its number: a filled slot loads at once, an empty one is where <b>Save</b> will write.</li>
-      <li>A preset is the whole sound: the blocks in the chain and their order, every knob and switch, the amp style and the cabinet's IR file name, the gate, the Out filters and the path levels. <b>Input</b> is not saved: it belongs to your guitar and interface, not to the sound.</li>
+      <li>The bottom bar holds the quick strip: arrows to step through your presets, a menu with the current bank's eight slots (and the banks A to H), and eight <b>scene</b> pads. Click a preset or a scene and the sound changes at once, with a short fade so there is no click.</li>
+      <li><b>Settings &gt; Presets</b> is where you manage them: eight banks of eight presets, each with a name. <b>Save current sound here</b> stores the chain, every knob and switch, the amp style and the cabinet's IR file name; on a filled slot the button says <b>Replace</b>. <b>Input</b> is not saved: it belongs to your guitar and interface, not to the sound.</li>
+      <li>A preset holds up to eight <b>scenes</b>: variations of the same sound, such as clean, crunch and lead. Scene 1 is the sound you saved; pick another pad and <b>Save scene</b> to keep the knobs and block lights as they are now. A scene never moves blocks or changes the cabinet.</li>
       <li>The plugin and the app share the same presets, saved as text files in <code>Music/Oxidize Amps/Presets</code>, one file per bank. Copy them to share or back them up. The plugin's own state still travels with your DAW project as before.</li>
       <li>Moving or changing blocks while you play fades the sound out and in for a few milliseconds, so there is no click.</li>
     </ul>
@@ -162,7 +163,7 @@
   <section id="app">
     <h2><span class="n">07</span><span>Standalone app</span></h2>
     <ul>
-      <li><b>Audio settings</b> (top) chooses the input and output devices, which input carries the guitar, the outputs, sample rate and buffer size. A smaller buffer means less latency but more CPU.</li>
+      <li><b>Settings &gt; Audio</b> (top right) chooses the input and output devices, which input carries the guitar, the outputs, sample rate and buffer size. A smaller buffer means less latency but more CPU.</li>
       <li>The <b>CPU</b> meter shows how much of each buffer's time the processing takes; above 80% it turns red, close to dropouts: raise the buffer size.</li>
       <li>Your settings are saved and come back the next time you open the app.</li>
     </ul>
