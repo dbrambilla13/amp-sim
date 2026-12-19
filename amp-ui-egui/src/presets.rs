@@ -100,14 +100,17 @@ impl PresetBar {
                 "" => format!("{}{}", bank_name(self.bank), self.slot + 1),
                 n => n.to_string(),
             };
-            self.slots.slots[self.slot] = Some(Preset::capture(host, &name));
+            let preset = Preset::capture(host, &name);
             self.name = name;
-            match self.slots.save(&self.dir, self.bank) {
-                Ok(()) => self.say(format!(
-                    "Saved in {}{}",
-                    bank_name(self.bank),
-                    self.slot + 1
-                )),
+            match Bank::save_slot(&self.dir, self.bank, self.slot, preset) {
+                Ok(bank) => {
+                    self.slots = bank;
+                    self.say(format!(
+                        "Saved in {}{}",
+                        bank_name(self.bank),
+                        self.slot + 1
+                    ));
+                }
                 Err(e) => self.say(format!("Could not save: {e}")),
             }
         }

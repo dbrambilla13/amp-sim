@@ -210,8 +210,7 @@ impl Preset {
             {
                 host.set_archetype(a);
             }
-            // A file name only: a shared preset must not point outside the IR folder.
-            if let Some(ir) = state.ir.as_ref().filter(|n| !n.contains(['/', '\\'])) {
+            if let Some(ir) = state.ir.as_ref().filter(|n| is_file_name(n)) {
                 host.select_ir(ir);
             }
             for (key, value) in &state.values {
@@ -226,6 +225,20 @@ impl Preset {
             }
         }
     }
+}
+
+/// A plain file name: a shared preset must not point outside the IR folder, by a path or a
+/// Windows drive such as `C:x.wav`. (An empty name means no IR.)
+fn is_file_name(name: &str) -> bool {
+    use std::path::{Component, Path};
+    // Presets travel between systems: judge the name by every system's separators.
+    let mut parts = Path::new(name).components();
+    name.is_empty()
+        || (!name.contains(['/', '\\', ':'])
+            && matches!(
+                (parts.next(), parts.next()),
+                (Some(Component::Normal(_)), None)
+            ))
 }
 
 fn set(host: &mut dyn Host, binding: Binding, value: f32) {
@@ -243,14 +256,36 @@ pub struct Bank {
 }
 
 impl Bank {
-    /// The bank in `dir`, empty if there is none or it does not read.
+    /// The bank in `dir`, empty if there is none. A file that does not read (damaged, or from a
+    /// newer version) is moved aside to `bank-x.json.bad` instead of being overwritten by the
+    /// next save. Slots a newer version added are kept.
     pub fn load(dir: &Path, bank: usize) -> Self {
-        let mut b: Bank = std::fs::read_to_string(dir.join(bank_file(bank)))
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
-        b.slots.resize(SLOTS, None);
+        let path = dir.join(bank_file(bank));
+        let mut b = match std::fs::read_to_string(&path) {
+            Err(_) => Bank::default(),
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
+                let _ = std::fs::rename(&path, path.with_extension("json.bad"));
+                Bank::default()
+            }),
+        };
+        if b.slots.len() < SLOTS {
+            b.slots.resize(SLOTS, None);
+        }
         b
+    }
+
+    /// Writes `preset` in `slot` of the bank as it is on disk now, so that a bank saved by
+    /// another instance in the meantime keeps its other slots.
+    pub fn save_slot(
+        dir: &Path,
+        bank: usize,
+        slot: usize,
+        preset: Preset,
+    ) -> std::io::Result<Self> {
+        let mut b = Self::load(dir, bank);
+        b.slots[slot] = Some(preset);
+        b.save(dir, bank)?;
+        Ok(b)
     }
 
     /// Writes the bank through a temporary file, so a crash never leaves half a bank.
@@ -418,8 +453,21 @@ mod tests {
         bank.save(&dir, 3).unwrap();
         assert_eq!(Bank::load(&dir, 3), bank);
         assert!(dir.join("bank-d.json").exists());
+        // Two instances: a save keeps what the other one wrote.
+        let other = Preset::capture(&mut sample(), "Other");
+        Bank::save_slot(&dir, 3, 5, other.clone()).unwrap();
+        let both = Bank::load(&dir, 3);
+        assert_eq!(both.slots[2], bank.slots[2]);
+        assert_eq!(both.slots[5], Some(other));
+        // A damaged file is kept aside, not overwritten.
         std::fs::write(dir.join("bank-d.json"), "{broken").unwrap();
         assert_eq!(Bank::load(&dir, 3).slots, vec![None; SLOTS]);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("bank-d.json.bad")).unwrap(),
+            "{broken"
+        );
+        assert!(is_file_name("cab.wav") && is_file_name(""));
+        assert!(!is_file_name("C:x.wav") && !is_file_name("a/b.wav") && !is_file_name(".."));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

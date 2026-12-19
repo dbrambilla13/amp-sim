@@ -142,14 +142,8 @@ impl Rig {
         self.reset();
     }
 
-    /// Fade out, clear every block and fade back in, as when the grid changes: for a new
-    /// preset. Real-time safe.
-    pub fn restart(&mut self) {
-        self.next = self.active;
-    }
-
     /// Real-time safe. A change of an amp's style (or its jumped channels) rebuilds its stages,
-    /// which is not glitch-free: it waits for the fade of [`Rig::restart`].
+    /// which is not glitch-free: it waits for the same fade as a grid change.
     pub fn set_controls(&mut self, rig: &RigControls) {
         let rebuilds = self.amps.iter().zip(rig.amps).any(|(amp, c)| {
             let now = amp.controls();
