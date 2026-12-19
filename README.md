@@ -32,7 +32,7 @@ cargo run --release -p amp-core --example realtime   # real-time cost per block
 `spice/` holds the ngspice netlists used to validate the stages.
 
 **Download** plugin and app for Mac and Windows from the website, https://oxidize-amps.vercel.app/,
-or from the [releases](https://github.com/dbrambilla13/amp-sim/releases). What's new:
+or from the [releases](https://github.com/dbrambilla13/oxidize-amps/releases). What's new:
 [`CHANGELOG.md`](CHANGELOG.md). How a version is published: "Releases and website" in
 [`docs/DESIGN.md`](docs/DESIGN.md).
 
@@ -54,4 +54,4 @@ under that licence. Third-party components keep their own licences:
 
 This project has a single author and does not accept external pull requests: pull requests are
 limited to collaborators. Bug reports and requests are welcome as
-[issues](https://github.com/dbrambilla13/amp-sim/issues).
+[issues](https://github.com/dbrambilla13/oxidize-amps/issues).

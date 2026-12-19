@@ -27,14 +27,14 @@
 #
 # Or straight from GitHub, without downloading this file first (once gh is signed in):
 #
-#   bash <(gh api -H 'Accept: application/vnd.github.raw' repos/dbrambilla13/amp-sim/contents/packaging/macos/install.sh)
+#   bash <(gh api -H 'Accept: application/vnd.github.raw' repos/dbrambilla13/oxidize-amps/contents/packaging/macos/install.sh)
 #
 # The first build installs Rust (rustup) and takes a few minutes; later ones only rebuild what
 # changed. The source is kept in ~/Library/Caches/amp-sim/src. With --ci: build artifacts are
 # kept 30 days; if the last run is older, run the "macOS VST3" workflow on GitHub first.
 set -euo pipefail
 
-REPO="dbrambilla13/amp-sim"
+REPO="dbrambilla13/oxidize-amps"
 WORKFLOW="macos.yml"
 VST3_DIR="$HOME/Library/Audio/Plug-Ins/VST3"
 IR_DIR="$HOME/Music/Oxidize Amps/IR"

@@ -16,7 +16,7 @@
   <p><small>Counts come from GitHub, per release file, and include every download (site button and Releases page). Visits: Analytics tab of the Vercel project.</small></p>
 </main>
 <script>
-const REPO = "dbrambilla13/amp-sim";
+const REPO = "dbrambilla13/oxidize-amps";
 fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`)
   .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
   .then(rel => {
