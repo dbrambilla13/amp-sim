@@ -80,6 +80,8 @@ pub struct Rig {
     /// blocks are cleared (what they hold belongs to the old order) and it fades up.
     active: Option<Grid>,
     next: Option<Grid>,
+    /// Controls that wait for the same fade: an amp's style change rebuilds its stages.
+    held: Option<RigControls>,
     /// Output gain of that fade, and its step per sample down and up.
     duck: f32,
     duck_down: f32,
@@ -103,6 +105,7 @@ impl Rig {
             out: std::array::from_fn(|_| vec![0.0; RIG_BLOCK]),
             active: None,
             next: None,
+            held: None,
             duck: 1.0,
             duck_down: 0.0,
             duck_up: 0.0,
@@ -145,8 +148,22 @@ impl Rig {
         self.next = self.active;
     }
 
-    /// Real-time safe.
+    /// Real-time safe. A change of an amp's style (or its jumped channels) rebuilds its stages,
+    /// which is not glitch-free: it waits for the fade of [`Rig::restart`].
     pub fn set_controls(&mut self, rig: &RigControls) {
+        let rebuilds = self.amps.iter().zip(rig.amps).any(|(amp, c)| {
+            let now = amp.controls();
+            now.archetype != c.archetype || now.jumped != c.jumped
+        });
+        if self.active.is_some() && (self.held.is_some() || rebuilds) {
+            self.held = Some(*rig);
+            self.next.get_or_insert(self.active.unwrap_or_default());
+            return;
+        }
+        self.apply_controls(rig);
+    }
+
+    fn apply_controls(&mut self, rig: &RigControls) {
         self.gate.set_controls(rig.gate);
         for (pedal, c) in self.pedals.iter_mut().zip(rig.pedals) {
             pedal.set_controls(c, rig.input_db);
@@ -207,8 +224,11 @@ impl Rig {
             let l = &mut left[done..done + n];
             let mut r = right.as_deref_mut().map(|r| &mut r[done..done + n]);
             let active = *self.active.get_or_insert(*grid);
-            if self.next.is_none() && active != *grid {
-                self.next = Some(*grid);
+            // A fade already on its way goes to the latest grid.
+            match &mut self.next {
+                Some(next) => *next = *grid,
+                None if active != *grid => self.next = Some(*grid),
+                None => {}
             }
             self.process_chunk(&active, l, r.as_deref_mut());
             self.fade(l, r);
@@ -241,6 +261,9 @@ impl Rig {
                 && let Some(next) = self.next.take()
             {
                 self.active = Some(next);
+                if let Some(held) = self.held.take() {
+                    self.apply_controls(&held);
+                }
                 self.reset();
                 swapped = true;
             }
@@ -329,6 +352,7 @@ impl Rig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use amp_core::Archetype;
     use amp_ui::{BlockId, Span};
 
     fn sine(n: usize) -> Vec<f32> {
@@ -371,6 +395,36 @@ mod tests {
             step(&y[20_000..])
         );
         assert!(y.iter().all(|v| v.abs() <= peak * 1.5));
+    }
+
+    /// A preset that changes an amp's style rebuilds its stages: the fade must hide it.
+    #[test]
+    fn changing_an_amp_style_does_not_jump() {
+        let on = |archetype| {
+            let amp = Controls {
+                archetype,
+                amp_on: true,
+                ..Controls::default()
+            };
+            RigControls {
+                amps: [amp; AMPS],
+                ..RigControls::default()
+            }
+        };
+        let (a, b) = (on(Archetype::AmericanClean), on(Archetype::BritishLead));
+        let mut rig = Rig::new(48_000.0);
+        let grid = Grid::default();
+        let x: Vec<f32> = (0..96_000)
+            .map(|i| 0.3 * (i as f32 * 0.0586).sin())
+            .collect();
+        let mut y = x.clone();
+        for (k, chunk) in y.chunks_mut(480).enumerate() {
+            rig.set_controls(if k < 100 { &a } else { &b });
+            rig.process(&grid, chunk, None);
+        }
+        let step = |r: &[f32]| r.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        let steady = step(&y[30_000..40_000]).max(step(&y[80_000..]));
+        assert!(step(&y[40_000..80_000]) <= steady * 1.5, "{steady}");
     }
 
     /// An empty grid, amp off: the guitar reaches both sides as it came in.

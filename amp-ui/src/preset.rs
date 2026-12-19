@@ -1,0 +1,425 @@
+//! Presets: the whole sound as data, the same file in the app and in the plugin.
+//!
+//! A preset is read from a [`Host`] and written back to one, through the same bindings the
+//! window uses, so the two hosts need nothing of their own. It holds the grid, every block in
+//! it (its copy, its values as the binding's `0.0..=1.0` travel, an amp's style, a cabinet's IR
+//! file name) and the settings that belong to no block (gate, Out filters, speaker load, path
+//! levels and pans). Input is not in it: it matches the guitar and the interface, not the
+//! sound. Files are JSON; `version` is 1, and a reader skips the keys it does not know, so a
+//! newer file opens with what this version understands.
+//!
+//! [`Bank`] is the unit stored on disk: [`SLOTS`] presets in one file.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use amp_core::Archetype;
+use serde::{Deserialize, Serialize};
+
+use crate::grid::MAX_ROWS;
+use crate::{Binding, BlockId, BlockKind, Grid, Host};
+
+/// Presets in a bank.
+pub const SLOTS: usize = 8;
+/// Banks, named A to H.
+pub const BANKS: usize = 8;
+const VERSION: u32 = 1;
+
+/// A bank's presets, in a file named after it: `bank-a.json`.
+pub fn bank_file(bank: usize) -> String {
+    format!("bank-{}.json", bank_name(bank).to_lowercase())
+}
+
+/// `A` for bank 0.
+pub fn bank_name(bank: usize) -> String {
+    char::from(b'A' + bank.min(BANKS - 1) as u8).to_string()
+}
+
+/// A block's bindings by their stored key. Keys are saved in files: never rename one.
+fn bindings(kind: BlockKind) -> &'static [(&'static str, Binding)] {
+    use crate::AmpControl::*;
+    match kind {
+        BlockKind::Overdrive => &[
+            ("on", Binding::PedalOn),
+            ("type", Binding::PedalType),
+            ("drive", Binding::PedalDrive),
+            ("tone", Binding::PedalTone),
+            ("level", Binding::PedalLevel),
+        ],
+        BlockKind::Amp => &[
+            ("on", Binding::AmpOn),
+            ("jumped", Binding::Jumped),
+            ("gain", Binding::Amp(Gain)),
+            ("bass", Binding::Amp(Bass)),
+            ("mid", Binding::Amp(Mid)),
+            ("treble", Binding::Amp(Treble)),
+            ("presence", Binding::Amp(Presence)),
+            ("master", Binding::Amp(Master)),
+            ("output", Binding::Output),
+        ],
+        BlockKind::Cab => &[("on", Binding::CabOn)],
+        BlockKind::Delay => &[
+            ("on", Binding::DelayOn),
+            ("kind", Binding::DelayKind),
+            ("time", Binding::DelayTime),
+            ("feedback", Binding::DelayFeedback),
+            ("tone", Binding::DelayTone),
+            ("mix", Binding::DelayMix),
+        ],
+        BlockKind::Reverb => &[
+            ("on", Binding::ReverbOn),
+            ("type", Binding::ReverbType),
+            ("decay", Binding::ReverbDecay),
+            ("tone", Binding::ReverbTone),
+            ("mix", Binding::ReverbMix),
+        ],
+    }
+}
+
+/// The bindings that belong to no block.
+fn globals() -> Vec<(String, Binding)> {
+    let mut all: Vec<(String, Binding)> = [
+        ("gate_on", Binding::GateOn),
+        ("gate_threshold", Binding::GateThreshold),
+        ("gate_release", Binding::GateRelease),
+        ("high_pass_on", Binding::HighPassOn),
+        ("high_pass_hz", Binding::HighPassHz),
+        ("low_pass_on", Binding::LowPassOn),
+        ("low_pass_hz", Binding::LowPassHz),
+        ("speaker_load", Binding::SpeakerLoad),
+    ]
+    .map(|(k, b)| (k.to_string(), b))
+    .into();
+    for row in 0..MAX_ROWS as u8 {
+        all.push((format!("path{row}_level"), Binding::PathLevel(row)));
+        all.push((format!("path{row}_pan"), Binding::PathPan(row)));
+    }
+    all
+}
+
+fn kind_name(kind: BlockKind) -> &'static str {
+    match kind {
+        BlockKind::Overdrive => "overdrive",
+        BlockKind::Amp => "amp",
+        BlockKind::Cab => "cab",
+        BlockKind::Delay => "delay",
+        BlockKind::Reverb => "reverb",
+    }
+}
+
+/// Archetypes are stored by these names: never rename one.
+fn archetype_name(a: Archetype) -> &'static str {
+    match a {
+        Archetype::BritishChime => "british_chime",
+        Archetype::AmericanClean => "american_clean",
+        Archetype::BritishCrunch => "british_crunch",
+        Archetype::BritishLead => "british_lead",
+        Archetype::BoutiqueCrunch => "boutique_crunch",
+        Archetype::ModernHighGain => "modern_high_gain",
+        Archetype::AmericanLead => "american_lead",
+        Archetype::BoutiqueLead => "boutique_lead",
+    }
+}
+
+/// One block's part of a preset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BlockState {
+    pub block: String,
+    pub copy: u8,
+    /// An amp's style.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// A cabinet's IR file name; empty for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ir: Option<String>,
+    #[serde(default)]
+    pub values: BTreeMap<String, f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Preset {
+    pub version: u32,
+    pub name: String,
+    /// [`Grid::encode`].
+    pub grid: String,
+    #[serde(default)]
+    pub blocks: Vec<BlockState>,
+    #[serde(default)]
+    pub globals: BTreeMap<String, f32>,
+}
+
+impl Preset {
+    /// The host's current sound.
+    pub fn capture(host: &mut dyn Host, name: &str) -> Self {
+        let grid = host.grid();
+        let mut blocks = Vec::new();
+        for kind in BlockKind::ALL {
+            for copy in 0..kind.copies() {
+                if !grid.contains(BlockId::new(kind, copy)) {
+                    continue;
+                }
+                host.select(BlockId::new(kind, copy));
+                blocks.push(BlockState {
+                    block: kind_name(kind).into(),
+                    copy,
+                    style: (kind == BlockKind::Amp)
+                        .then(|| archetype_name(host.archetype()).to_string()),
+                    ir: (kind == BlockKind::Cab).then(|| host.ir()),
+                    values: bindings(kind)
+                        .iter()
+                        .map(|(key, b)| (key.to_string(), host.value(*b)))
+                        .collect(),
+                });
+            }
+        }
+        let globals = globals()
+            .into_iter()
+            .map(|(key, b)| (key, host.value(b)))
+            .collect();
+        Self {
+            version: VERSION,
+            name: name.to_string(),
+            grid: grid.encode(),
+            blocks,
+            globals,
+        }
+    }
+
+    /// Set the host to this sound. What the file does not hold, or a version of the app does
+    /// not know, stays as it is. Nothing the file says can break the grid's rules: an
+    /// unreadable grid is skipped, and values are clamped to `0.0..=1.0`.
+    pub fn apply(&self, host: &mut dyn Host) {
+        if let Some(grid) = Grid::decode(&self.grid) {
+            host.set_grid(grid);
+        }
+        for state in &self.blocks {
+            let Some(kind) = BlockKind::ALL
+                .into_iter()
+                .find(|k| kind_name(*k) == state.block)
+            else {
+                continue;
+            };
+            if state.copy >= kind.copies() {
+                continue;
+            }
+            host.select(BlockId::new(kind, state.copy));
+            // The style first: an amp's knobs belong to the chosen style.
+            if let Some(a) = Archetype::ALL
+                .into_iter()
+                .find(|a| Some(archetype_name(*a)) == state.style.as_deref())
+            {
+                host.set_archetype(a);
+            }
+            // A file name only: a shared preset must not point outside the IR folder.
+            if let Some(ir) = state.ir.as_ref().filter(|n| !n.contains(['/', '\\'])) {
+                host.select_ir(ir);
+            }
+            for (key, value) in &state.values {
+                if let Some((_, b)) = bindings(kind).iter().find(|(k, _)| k == key) {
+                    set(host, *b, *value);
+                }
+            }
+        }
+        for (key, b) in globals() {
+            if let Some(value) = self.globals.get(&key) {
+                set(host, b, *value);
+            }
+        }
+    }
+}
+
+fn set(host: &mut dyn Host, binding: Binding, value: f32) {
+    if value.is_finite() {
+        host.begin(binding);
+        host.set(binding, value.clamp(0.0, 1.0));
+        host.end(binding);
+    }
+}
+
+/// [`SLOTS`] presets, `None` for an empty slot.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Bank {
+    pub slots: Vec<Option<Preset>>,
+}
+
+impl Bank {
+    /// The bank in `dir`, empty if there is none or it does not read.
+    pub fn load(dir: &Path, bank: usize) -> Self {
+        let mut b: Bank = std::fs::read_to_string(dir.join(bank_file(bank)))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        b.slots.resize(SLOTS, None);
+        b
+    }
+
+    /// Writes the bank through a temporary file, so a crash never leaves half a bank.
+    pub fn save(&self, dir: &Path, bank: usize) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let path = dir.join(bank_file(bank));
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, json)?;
+        std::fs::rename(tmp, path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AmpControl, Binding};
+    use std::collections::HashMap;
+
+    /// A host over a map, with one value per binding, copy and kind.
+    #[derive(Default)]
+    struct Mock {
+        values: HashMap<(BlockKind, u8, Binding), f32>,
+        selected: HashMap<BlockKind, u8>,
+        styles: HashMap<u8, Archetype>,
+        irs: HashMap<u8, String>,
+        grid: Grid,
+        log: Vec<&'static str>,
+    }
+
+    impl Mock {
+        fn kind_of(b: Binding) -> BlockKind {
+            [
+                BlockKind::Overdrive,
+                BlockKind::Amp,
+                BlockKind::Cab,
+                BlockKind::Delay,
+                BlockKind::Reverb,
+            ]
+            .into_iter()
+            .find(|k| bindings(*k).iter().any(|(_, x)| *x == b))
+            // Globals: one slot, copy 0 of the amp.
+            .unwrap_or(BlockKind::Amp)
+        }
+        fn key(&self, b: Binding) -> (BlockKind, u8, Binding) {
+            let kind = Self::kind_of(b);
+            let copy = if globals().iter().any(|(_, x)| *x == b) {
+                0
+            } else {
+                self.selected.get(&kind).copied().unwrap_or(0)
+            };
+            (kind, copy, b)
+        }
+    }
+
+    impl Host for Mock {
+        fn value(&self, b: Binding) -> f32 {
+            self.values.get(&self.key(b)).copied().unwrap_or(0.0)
+        }
+        fn default_value(&self, _: Binding) -> f32 {
+            0.0
+        }
+        fn begin(&mut self, _: Binding) {}
+        fn set(&mut self, b: Binding, v: f32) {
+            let k = self.key(b);
+            self.values.insert(k, v);
+        }
+        fn end(&mut self, _: Binding) {}
+        fn select(&mut self, block: BlockId) {
+            self.selected.insert(block.kind, block.copy);
+        }
+        fn archetype(&self) -> Archetype {
+            self.styles
+                .get(&self.selected.get(&BlockKind::Amp).copied().unwrap_or(0))
+                .copied()
+                .unwrap_or_default()
+        }
+        fn set_archetype(&mut self, a: Archetype) {
+            self.log.push("style");
+            let c = self.selected.get(&BlockKind::Amp).copied().unwrap_or(0);
+            self.styles.insert(c, a);
+        }
+        fn grid(&self) -> Grid {
+            self.grid
+        }
+        fn set_grid(&mut self, grid: Grid) {
+            self.grid = grid;
+        }
+        fn irs(&self) -> &[String] {
+            &[]
+        }
+        fn ir(&self) -> String {
+            let c = self.selected.get(&BlockKind::Cab).copied().unwrap_or(0);
+            self.irs.get(&c).cloned().unwrap_or_default()
+        }
+        fn select_ir(&mut self, name: &str) {
+            let c = self.selected.get(&BlockKind::Cab).copied().unwrap_or(0);
+            self.irs.insert(c, name.to_string());
+        }
+        fn rescan_irs(&mut self) {}
+        fn open_ir_folder(&self) {}
+        fn ir_status(&self) -> String {
+            String::new()
+        }
+    }
+
+    fn sample() -> Mock {
+        let mut m = Mock::default();
+        m.styles.insert(0, Archetype::BritishLead);
+        m.irs.insert(0, "cab.wav".into());
+        m.selected.insert(BlockKind::Amp, 0);
+        m.selected.insert(BlockKind::Cab, 0);
+        m.values
+            .insert((BlockKind::Amp, 0, Binding::Amp(AmpControl::Gain)), 0.8);
+        m.values.insert((BlockKind::Amp, 0, Binding::Output), 0.25);
+        m.values.insert((BlockKind::Amp, 0, Binding::GateOn), 1.0);
+        m
+    }
+
+    #[test]
+    fn a_preset_brings_the_sound_back() {
+        let mut a = sample();
+        let preset = Preset::capture(&mut a, "Lead");
+        let json = serde_json::to_string(&preset).unwrap();
+        let back: Preset = serde_json::from_str(&json).unwrap();
+        let mut b = Mock::default();
+        back.apply(&mut b);
+        assert_eq!(b.grid, a.grid);
+        assert_eq!(b.styles[&0], Archetype::BritishLead);
+        assert_eq!(b.irs[&0], "cab.wav");
+        assert_eq!(
+            b.values[&(BlockKind::Amp, 0, Binding::Amp(AmpControl::Gain))],
+            0.8
+        );
+        assert_eq!(b.values[&(BlockKind::Amp, 0, Binding::Output)], 0.25);
+        assert_eq!(b.values[&(BlockKind::Amp, 0, Binding::GateOn)], 1.0);
+        assert_eq!(Preset::capture(&mut b, "Lead"), preset);
+    }
+
+    /// Files from a newer version, or damaged ones, must not break the host.
+    #[test]
+    fn unknown_or_bad_content_is_skipped() {
+        let json = r#"{"version":9,"name":"x","grid":"nonsense","future":1,
+            "blocks":[{"block":"flanger","copy":0},{"block":"amp","copy":7},
+            {"block":"amp","copy":0,"style":"new_amp","values":{"gain":7.5,"nope":1}}],
+            "globals":{"gate_on":1}}"#;
+        let p: Preset = serde_json::from_str(json).unwrap();
+        let mut m = Mock::default();
+        let grid = m.grid;
+        p.apply(&mut m);
+        assert_eq!(m.grid, grid);
+        assert!(m.log.is_empty());
+        assert_eq!(
+            m.values[&(BlockKind::Amp, 0, Binding::Amp(AmpControl::Gain))],
+            1.0
+        );
+    }
+
+    #[test]
+    fn a_bank_survives_the_disk_and_a_missing_file_is_empty() {
+        let dir = std::env::temp_dir().join(format!("oxidize-bank-{}", std::process::id()));
+        assert_eq!(Bank::load(&dir, 0).slots, vec![None; SLOTS]);
+        let mut bank = Bank::load(&dir, 3);
+        bank.slots[2] = Some(Preset::capture(&mut sample(), "Lead"));
+        bank.save(&dir, 3).unwrap();
+        assert_eq!(Bank::load(&dir, 3), bank);
+        assert!(dir.join("bank-d.json").exists());
+        std::fs::write(dir.join("bank-d.json"), "{broken").unwrap();
+        assert_eq!(Bank::load(&dir, 3).slots, vec![None; SLOTS]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

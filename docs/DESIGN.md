@@ -955,7 +955,20 @@ everything is summed. New host parameters: `row0_lvl`…`row3_lvl`, `row0_pan`�
 block downstream receives, and their states (filters, supply, delay lines) belong to the old
 order: swapping at once is a loud jump. `Rig` keeps the grid in use; when the one it is given
 differs, it fades the output down over 5 ms on the old grid, then swaps, clears every block
-(tails included) and fades up over 10 ms. `Rig::restart` does the same for a new preset.
+(tails included) and fades up over 10 ms. An amp's change of style (or jumped channels) rebuilds its stages, so `Rig::set_controls`
+holds those controls for the same fade; `Rig::restart` forces one.
+
+**Presets** (`amp_ui::preset`, `amp_ui_egui::PresetBar`). A preset is read from and written to
+a `Host` through the same bindings the window uses, so the app and the plugin share one format
+and one implementation: the grid text, each block in the grid (copy, values as the binding's
+`0.0..=1.0` travel, an amp's style, a cabinet's IR file name) and the settings of no block
+(gate, Out filters, speaker load, path levels and pans). Input is left out: it is calibrated
+to the guitar and the interface. Files are JSON with `version: 1`; a reader skips what it
+does not know and clamps values, and an IR name with a path is ignored. Banks of 8 presets
+(8 banks, A to H) are `bank-a.json`… in `amp_ir::preset_dir()` (`~/Music/Oxidize Amps/Presets`),
+written through a temporary file. Preset values are set as gestures, one per binding. Keys in
+files (`bindings()`, style names) are never renamed. Scenes (8 per preset) and cloud sync
+build on this file format.
 
 **Copies** (`Host::select`). Each copy of a block is a block of its own, with its own
 parameters: the first keeps the old ids (`style`, `gain`…, `od_on`…, `cab`, `amp_on`,

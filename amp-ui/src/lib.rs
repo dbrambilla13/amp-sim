@@ -7,6 +7,7 @@ pub mod face;
 pub mod faces;
 pub mod grid;
 pub mod icon;
+pub mod preset;
 pub mod theme;
 
 use amp_core::Archetype;

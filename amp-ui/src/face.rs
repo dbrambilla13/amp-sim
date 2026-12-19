@@ -122,8 +122,12 @@ impl AmpControl {
 pub enum Binding {
     /// One of the chosen amp's knobs.
     Amp(AmpControl),
+    /// The chosen amp's Output, in dB: its place in the level the amps share.
+    Output,
     /// Both channels of a 1959-style amp fed together.
     Jumped,
+    /// The simulated speaker load behind the amps.
+    SpeakerLoad,
     /// The amp block on, or bypassed.
     AmpOn,
     PedalOn,
@@ -253,7 +257,8 @@ impl Binding {
         let s = self.scale();
         let delay = DelayControls::default();
         match self {
-            Binding::AmpOn | Binding::CabOn => 1.0,
+            Binding::AmpOn | Binding::CabOn | Binding::SpeakerLoad => 1.0,
+            Binding::Output => s.travel(0.0),
             Binding::DelayKind => s.travel(delay_kind_index(delay.kind) as f32),
             Binding::DelayTime => s.travel(delay.time_ms),
             Binding::DelayFeedback => delay.feedback,
@@ -304,6 +309,7 @@ impl Binding {
             },
             Binding::DelayOn
             | Binding::Jumped
+            | Binding::SpeakerLoad
             | Binding::AmpOn
             | Binding::PedalOn
             | Binding::CabOn
@@ -337,6 +343,11 @@ impl Binding {
                 unit: "dB",
             },
             Binding::PathPan(_) => Scale::Pan,
+            Binding::Output => Scale::Linear {
+                min: amp_core::OUTPUT_DB_RANGE.0,
+                max: amp_core::OUTPUT_DB_RANGE.1,
+                unit: "dB",
+            },
         }
     }
 }
