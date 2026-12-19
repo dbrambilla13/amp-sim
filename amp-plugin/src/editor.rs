@@ -21,8 +21,8 @@ use crate::{AmpParams, DelayType, InputChannel, PedalType, ReverbType, Style};
 use amp_core::{Archetype, Calibration};
 use amp_ir::{self as cab, CABS, CabShared, CalibrationState, LevelShared};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
-use amp_ui_egui::PresetBar;
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
+use amp_ui_egui::{Dialog, PresetBar, Tab};
 
 const BAR_H: f32 = 48.0;
 const MARGIN: f32 = 16.0;
@@ -364,6 +364,7 @@ pub fn create(
             message: None,
         },
         presets: PresetBar::new(amp_ir::preset_dir()),
+        dialog: Dialog::default(),
     };
     create_egui_editor(
         default_state(),
@@ -382,6 +383,7 @@ pub struct App {
     repaint: RepaintNotifier,
     gui: Gui,
     presets: PresetBar,
+    dialog: Dialog,
 }
 
 impl NiceEguiApp for App {
@@ -406,12 +408,13 @@ impl NiceEguiApp for App {
             return;
         };
         let setter = &context.param_setter();
-        let (params, shared, levels, gui, presets) = (
+        let (params, shared, levels, gui, presets, dialog) = (
             &self.params,
             &self.shared,
             &self.levels,
             &mut self.gui,
             &mut self.presets,
+            &mut self.dialog,
         );
         let ctx = ui.ctx().clone();
         for cab in shared {
@@ -500,13 +503,14 @@ impl NiceEguiApp for App {
                     }
                     // Right to left: added from the window's edge inwards.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        choices(
-                            ui,
-                            setter,
-                            &params.input_channel,
-                            &[(InputChannel::Two, "IN 2"), (InputChannel::One, "IN 1")],
-                        );
-                        caption(ui, "GUITAR ON");
+                        let label = RichText::new("Settings").color(if dialog.open {
+                            ACCENT
+                        } else {
+                            WHITE
+                        });
+                        if ui.button(label).clicked() {
+                            dialog.open = !dialog.open;
+                        }
                     });
                 });
             });
@@ -559,7 +563,7 @@ impl NiceEguiApp for App {
                                 shared,
                                 gui,
                             };
-                            presets.show(ui, &mut host);
+                            presets.quick(ui, &mut host);
                         });
                         gui.selected = selected;
                         if ui.available_width() > 360.0 {
@@ -587,6 +591,37 @@ impl NiceEguiApp for App {
                 };
                 amp_ui_egui::chain(ui, &mut host);
             });
+
+        dialog.show(&ctx, |ui, tab| match tab {
+            // The host owns the audio device: only the guitar's channel is the plugin's.
+            Tab::Audio => {
+                ui.horizontal(|ui| {
+                    caption(ui, "GUITAR ON");
+                    choices(
+                        ui,
+                        setter,
+                        &params.input_channel,
+                        &[(InputChannel::One, "IN 1"), (InputChannel::Two, "IN 2")],
+                    );
+                });
+                ui.add_space(6.0);
+                caption(
+                    ui,
+                    "The sample rate, buffer size and devices are set by your host.",
+                );
+            }
+            Tab::Presets => {
+                let selected = gui.selected;
+                let mut host = PluginHost {
+                    params,
+                    setter,
+                    shared,
+                    gui,
+                };
+                presets.manage(ui, &mut host);
+                host.gui.selected = selected;
+            }
+        });
         // Redraw continuously (~60 fps, the notifier's poll rate), as nih-plug's window did: host
         // automation and the IR loader change what is drawn without an input event, and on macOS
         // baseview 0.4 drops the repaints egui asks for while it draws (they don't set
