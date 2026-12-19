@@ -36,6 +36,15 @@ pub fn ir_dir() -> PathBuf {
     ir_dir_in(&home_dir().join("Music"))
 }
 
+/// The folder of the saved presets, next to the IR folder: `~/Music/Oxidize Amps/Presets`, or
+/// `AMP_SIM_PRESET_DIR` if set.
+pub fn preset_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("AMP_SIM_PRESET_DIR") {
+        return PathBuf::from(dir);
+    }
+    ir_dir_in(&home_dir().join("Music")).with_file_name("Presets")
+}
+
 /// `music/Oxidize Amps/IR`, or the folder of the project's old name while only that one exists,
 /// so the rename keeps the user's IRs.
 fn ir_dir_in(music: &Path) -> PathBuf {

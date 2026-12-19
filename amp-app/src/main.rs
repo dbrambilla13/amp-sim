@@ -88,6 +88,8 @@ struct App {
     cpu: f32,
     /// Which copy of each block bindings refer to.
     selected: Selected,
+    /// The preset strip; taken out while it draws, because it drives the app as a [`Host`].
+    presets: Option<amp_ui_egui::PresetBar>,
 }
 
 /// Which copy of each block bindings refer to ([`Host::select`]). Between frames the chain
@@ -123,6 +125,7 @@ impl App {
             meters: (-90.0, -90.0),
             cpu: 0.0,
             selected: Selected::default(),
+            presets: Some(amp_ui_egui::PresetBar::new(amp_ir::preset_dir())),
         };
         for copy in 0..CABS {
             if app.settings.amp.cab(copy).1.is_empty()
@@ -475,6 +478,8 @@ impl Host for App {
                 AmpControl::Presence => k.presence / 10.0,
                 AmpControl::Master => k.master / 10.0,
             },
+            Binding::Output => binding.scale().travel(k.output_db),
+            Binding::SpeakerLoad => f32::from(u8::from(amp.speaker_load)),
             Binding::Jumped => f32::from(u8::from(model.jumped)),
             Binding::PedalOn => f32::from(u8::from(pedal.on)),
             Binding::PedalType => binding.scale().travel(pedal.kind.index() as f32),
@@ -537,6 +542,10 @@ impl Host for App {
                     AmpControl::Master => k.master = knob,
                 }
             }
+            Binding::Output => {
+                amp.model_mut(sel.amp).knobs_mut().output_db = binding.scale().plain(value);
+            }
+            Binding::SpeakerLoad => amp.speaker_load = on,
             Binding::Jumped => amp.model_mut(sel.amp).jumped = on,
             Binding::PedalOn => amp.pedal_mut(sel.pedal).on = on,
             Binding::PedalType => {
@@ -811,10 +820,19 @@ impl eframe::App for App {
                         || self.shared.levels.start_output_calibration(),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        caption(
-                            ui,
-                            "Knobs: drag up or down, Shift for finer, double-click to reset",
-                        );
+                        let left_to_right = egui::Layout::left_to_right(egui::Align::Center);
+                        if let Some(mut bar) = self.presets.take() {
+                            let selected = self.selected;
+                            ui.with_layout(left_to_right, |ui| bar.show(ui, self));
+                            self.selected = selected;
+                            self.presets = Some(bar);
+                        }
+                        if ui.available_width() > 360.0 {
+                            caption(
+                                ui,
+                                "Knobs: drag up or down, Shift for finer, double-click to reset",
+                            );
+                        }
                     });
                 });
             });
@@ -856,6 +874,7 @@ mod tests {
             meters: (-90.0, -90.0),
             cpu: 0.0,
             selected: Selected::default(),
+            presets: None,
         }
     }
 

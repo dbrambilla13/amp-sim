@@ -13,7 +13,9 @@ use egui::{
 };
 
 mod chain;
+mod presets;
 pub use chain::chain;
+pub use presets::PresetBar;
 
 /// `amp_ui::theme`'s tokens as egui colours, and egui's own widgets in the same look.
 pub mod theme {

@@ -21,6 +21,7 @@ use crate::{AmpParams, DelayType, InputChannel, PedalType, ReverbType, Style};
 use amp_core::{Archetype, Calibration};
 use amp_ir::{self as cab, CABS, CabShared, CalibrationState, LevelShared};
 use amp_ui::{AmpControl, Binding, BlockId, BlockKind, Grid, Host, face};
+use amp_ui_egui::PresetBar;
 use amp_ui_egui::theme::{ACCENT, GREY, WHITE};
 
 const BAR_H: f32 = 48.0;
@@ -131,6 +132,8 @@ impl PluginHost<'_> {
                 AmpControl::Presence => &k.presence,
                 AmpControl::Master => &k.master,
             }),
+            Binding::Output => Target::Float(&k.output_db),
+            Binding::SpeakerLoad => Target::Switch(&p.speaker_load),
             Binding::Jumped => Target::Switch(&amp.jumped),
             Binding::PedalOn => Target::Switch(&pedal.on),
             Binding::PedalType => Target::PedalType(&pedal.kind),
@@ -342,6 +345,7 @@ pub fn create(
             selected: Selected::default(),
             message: None,
         },
+        presets: PresetBar::new(amp_ir::preset_dir()),
     };
     create_egui_editor(
         default_state(),
@@ -359,6 +363,7 @@ pub struct App {
     context: Option<GuiContext>,
     repaint: RepaintNotifier,
     gui: Gui,
+    presets: PresetBar,
 }
 
 impl NiceEguiApp for App {
@@ -383,8 +388,13 @@ impl NiceEguiApp for App {
             return;
         };
         let setter = &context.param_setter();
-        let (params, shared, levels, gui) =
-            (&self.params, &self.shared, &self.levels, &mut self.gui);
+        let (params, shared, levels, gui, presets) = (
+            &self.params,
+            &self.shared,
+            &self.levels,
+            &mut self.gui,
+            &mut self.presets,
+        );
         let ctx = ui.ctx().clone();
         for cab in shared {
             cab.collect();
@@ -522,10 +532,24 @@ impl NiceEguiApp for App {
                         levels.start_output_calibration();
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        caption(
-                            ui,
-                            "Knobs: drag up or down, Shift for finer, double-click to reset",
-                        );
+                        let left_to_right = egui::Layout::left_to_right(egui::Align::Center);
+                        let selected = gui.selected;
+                        ui.with_layout(left_to_right, |ui| {
+                            let mut host = PluginHost {
+                                params,
+                                setter,
+                                shared,
+                                gui,
+                            };
+                            presets.show(ui, &mut host);
+                        });
+                        gui.selected = selected;
+                        if ui.available_width() > 360.0 {
+                            caption(
+                                ui,
+                                "Knobs: drag up or down, Shift for finer, double-click to reset",
+                            );
+                        }
                     });
                 });
             });
